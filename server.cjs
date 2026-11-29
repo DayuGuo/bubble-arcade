@@ -203,7 +203,11 @@ function checkpoint(room, seat, data) {
   room.lastCheckpoint=Date.now();
   if (room.game.result) {
     room.handoff={phase:'ended'}; finishHandoff(room);
-  } else if (room.handoff && seat===0 && data.final) finishHandoff(room);
+  } else if (room.handoff && seat===0 && data.final && room.seats[0].epoch===room.directHostEpoch) {
+    // Only the original host stream can confirm its journal is complete.
+    // A replacement tab may have seen an older snapshot than the guest.
+    finishHandoff(room);
+  }
 }
 function peerCommand(room,seat,command,data) {
   const actor=room.seats[seat];
@@ -238,6 +242,7 @@ function chooseTransport(room) {
   room.frame=0;
   room.handoff=null;
   room.direct=peerReady(room);
+  room.directHostEpoch=room.seats[0].epoch;
   room.directAt=performance.now();
   room.lastCheckpoint=Date.now();
 }

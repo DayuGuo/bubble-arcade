@@ -249,7 +249,9 @@
     ensureLink(next);
     if (next.direct && next.players.length===2 && P && next.rules===replayVersion) {
       if (!direct || direct.round!==next.round || direct.turn!==next.turn) {
-        if (!next.handingOff) initDirect(next);
+        // A seat lookup on reload can predate the stream's handoff barrier.
+        // Only a live producer has an input journal worth submitting.
+        if (status==='connected' && !next.handingOff) initDirect(next);
       } else if (next.frame<=direct.frame && state) {
         next={...next,frame:direct.frame,game:state.game,sounds:state.sounds};
       }
@@ -513,7 +515,12 @@
       if(!session)return;
       const target=session;
       try {await request(endpoint(target,'leave'),{token:target.token,data:{}});}
-      finally {if(session===target)unbind('closed');}
+      catch(error) {
+        // The stream can confirm departure before the HTTP reply arrives.
+        if(session!==target)return;
+        if(![401,404].includes(error.status))throw error;
+      }
+      if(session===target)unbind('closed');
     },
   };
 })();

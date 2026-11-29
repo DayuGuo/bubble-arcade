@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { setImmediate: flush } = require('node:timers/promises');
 
-test('music follows played time and a delayed download cannot undo mute or pause', async () => {
+test('music follows played time, retries interrupted downloads and respects mute and pause', async () => {
   const requests = new Map(), sources = [], gains = [];
   const browser = { window: {}, fetch: url => new Promise(resolve => requests.set(url, resolve)) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../music.js'), 'utf8'), browser);
@@ -26,8 +26,12 @@ test('music follows played time and a delayed download cannot undo mute or pause
     async decodeAudioData(key) { return { key, duration: 42 }; },
   };
   const music = browser.window.createBubbleMusic(context, 60);
-  async function deliver(name) {
-    requests.get('assets/music/' + name + '.mp3')({ ok: true, arrayBuffer: async () => name });
+  async function deliver(name, ok = true) {
+    const url = 'assets/music/' + name + '.mp3';
+    const resolve = requests.get(url);
+    assert.ok(resolve, 'expected a request for ' + name);
+    requests.delete(url);
+    resolve({ ok, arrayBuffer: async () => name });
     await flush();
   }
 
@@ -42,15 +46,23 @@ test('music follows played time and a delayed download cannot undo mute or pause
   assert.ok(gains[0].value > 0 && gains[0].value < 0.1);
   music(true, 59, 65);
   assert.equal(sources.length, 1);
+  await deliver('rush', false); // The preload and the first transition can both hit an outage.
   music(true, 60, 65);
-  music(true, 60.1, 0);
+  await deliver('rush', false);
+  assert.ok(!sources[0].stopped);
+  context.currentTime += 1;
+  music(true, 61, 65);
+  assert.equal(requests.size, 0);
+  context.currentTime += 5;
+  music(true, 66, 65);
+  music(true, 66.1, 0);
   await deliver('rush');
   assert.equal(sources.length, 1);
   assert.ok(sources[0].stopped);
-  music(true, 64, 65);
+  music(true, 67, 65);
   await flush();
   assert.equal(sources[1].buffer.key, 'rush');
-  assert.equal(sources[1].offset, 4);
-  music(false, 64, 65);
+  assert.equal(sources[1].offset, 7);
+  music(false, 67, 65);
   assert.ok(sources[1].stopped);
 });

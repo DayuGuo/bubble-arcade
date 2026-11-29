@@ -2588,7 +2588,9 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   const PROJECTED_HEIGHT = 54;
   const scenes = ['sakura', 'harbor', 'garden', 'market', 'reef', 'snow', 'ruins', 'orchard', 'lava'];
   const images = new Map();
-  const backdrops = new Map();
+  // Thumbnails copy their pixels synchronously. Only the active arena needs
+  // a full-size backing canvas after the gallery has been painted.
+  let backdrop, backdropKey;
   let loaded = false;
 
   function load(name) {
@@ -2662,11 +2664,12 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     if (!loaded) return null;
     const {map, columns, rows, width, height, tileWidth, tileHeight} = camera;
     const key = map + '/' + columns + '/' + rows;
-    if (backdrops.has(key)) return backdrops.get(key);
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
+    if (backdropKey === key) return backdrop;
+    const canvas = backdrop || (backdrop = document.createElement('canvas'));
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
     const ctx = canvas.getContext('2d'), main = map === 'sakura';
+    ctx.clearRect(0, 0, width, height);
     const plate = images.get(map), tiles = main ? images.get('grass') : plate;
     ctx.imageSmoothingEnabled = false;
     const cols = columns - 2, fieldRows = rows - 2;
@@ -2681,7 +2684,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       }
     }
     paintPerimeter(ctx,plate,camera,main);
-    backdrops.set(key,canvas);
+    backdropKey = key;
     return canvas;
   }
 
@@ -3469,7 +3472,9 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     ensureLink(next);
     if (next.direct && next.players.length===2 && P && next.rules===replayVersion) {
       if (!direct || direct.round!==next.round || direct.turn!==next.turn) {
-        if (!next.handingOff) initDirect(next);
+        // A seat lookup on reload can predate the stream's handoff barrier.
+        // Only a live producer has an input journal worth submitting.
+        if (status==='connected' && !next.handingOff) initDirect(next);
       } else if (next.frame<=direct.frame && state) {
         next={...next,frame:direct.frame,game:state.game,sounds:state.sounds};
       }
@@ -3733,7 +3738,12 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       if(!session)return;
       const target=session;
       try {await request(endpoint(target,'leave'),{token:target.token,data:{}});}
-      finally {if(session===target)unbind('closed');}
+      catch(error) {
+        // The stream can confirm departure before the HTTP reply arrives.
+        if(session!==target)return;
+        if(![401,404].includes(error.status))throw error;
+      }
+      if(session===target)unbind('closed');
     },
   };
 })();
@@ -3752,6 +3762,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     master.connect(context.destination);
     const buffers = new Map();
     let wanted = null, active = null, elapsed = 0, level = -1, preloadedRush = false;
+    let retryAt = Infinity;
 
     function load(name) {
       if (!buffers.has(name)) {
@@ -3786,8 +3797,9 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
         preloadedRush = true;
         load('rush').catch(() => buffers.delete('rush'));
       }
-      if (wanted === track) return;
+      if (wanted === track && context.currentTime < retryAt) return;
       wanted = track;
+      retryAt = Infinity;
       if (!track) { fadeOut(0.06); return; }
       load(track).then(buffer => {
         if (wanted !== track || active?.track === track) return;
@@ -3804,9 +3816,9 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
         source.start(now, Math.max(0, elapsed) % buffer.duration);
         active = { source, gain, track };
       }).catch(() => {
-        // Let a later resume or round retry a failed download.
         buffers.delete(track);
-        if (wanted === track) fadeOut(0.1);
+        // Keep the current loop until its replacement is available.
+        if (wanted === track) retryAt = context.currentTime + 5;
       });
     };
   };
@@ -3844,7 +3856,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   const names = ['赤狐', '蓝獭', '金雀', '青蛙'];
   const itemGuide = {
     capacity: ['水泡 +1', '多放一个水泡，最多可同时放置 5 个。'],
-    power: ['水滴', '认准肌肉手臂图标。每拾取一个，水柱向四个方向各延伸 1 格，最远 8 格。'],
+    power: ['力量', '每拾取一个，水柱向四个方向各延伸 1 格，最远 8 格。'],
     speed: ['跑鞋', '提高本局的基础移动速度。'],
     shield: ['盾牌', '抵挡水柱，持续 6 秒。'],
     needle: ['自救针', '被困时按放泡键，消耗一枚即可脱身。'],
@@ -4275,7 +4287,9 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   function openHelp(){openPanel('guide-dialog');}
 
   function frame(stamp) {
-    const dt=lastTime ? Math.min(.06,(stamp-lastTime)/1000) : 1/60;
+    // The local simulation subdivides elapsed time. Keep the clock and fuses
+    // on time at low frame rates, while bounding catch-up after a device stalls.
+    const dt=lastTime ? Math.min(1,(stamp-lastTime)/1000) : 1/60;
     lastTime=stamp;
     if(phase==='playing') {
       const inputs=[{dx:0,dy:0,drop:drops.has(0)},{dx:0,dy:0,drop:drops.has(1)}];

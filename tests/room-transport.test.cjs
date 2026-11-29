@@ -30,12 +30,13 @@ test('the room resumes a direct game exactly once from overlapping input journal
   const seatState=async()=> (await (await fetch(origin+endpoint+'seat',{
     headers:{Authorization:'Bearer '+host.token},
   })).json()).state;
-  for(const seat of [host,guest]){
+  async function connect(seat) {
     const controller=new AbortController();
     controllers.push(controller);
     const stream=await fetch(origin+endpoint+'stream',{signal:controller.signal,headers:{Authorization:'Bearer '+seat.token}});
     assert.equal(stream.status,200);
   }
+  for(const seat of [host,guest]) await connect(seat);
   assert.equal(host.publicOrigin,'https://example.test');
   let state=await seatState();
   // A fast Start initially uses the VPS; a completed handshake moves this
@@ -83,4 +84,25 @@ test('the room resumes a direct game exactly once from overlapping input journal
   // An acknowledged HTTP retry from the previous segment must be harmless.
   await cmd(host,'checkpoint',packet(0,frames,true));
   assert.equal((await seatState()).frame,0);
+
+  // On refresh the new host tab has only the server snapshot. Its empty
+  // final journal can arrive before the guest finishes uploading live steps.
+  const guestGame=createGame({snapshot:resumed.game});
+  peer.advance(guestGame,frame);
+  await connect(host);
+  const refreshPacket={round,turn:resumed.turn,first:0,final:true};
+  assert.equal((await cmd(host,'checkpoint',{...refreshPacket,frames:[]})).status,200);
+  assert.equal((await seatState()).handingOff,true);
+  assert.equal((await cmd(guest,'checkpoint',{...refreshPacket,frames:[frame]})).status,200);
+  const deadline=performance.now()+3000;
+  let recovered;
+  do {
+    recovered=await seatState();
+    if (!recovered.direct) break;
+    await delay(40);
+  } while (performance.now()<deadline);
+  assert.equal(recovered.phase,'paused');
+  assert.equal(recovered.reason,'disconnect');
+  assert.equal(recovered.frame,1);
+  assert.deepEqual(recovered.game,JSON.parse(JSON.stringify(peer.snapshot(guestGame))));
 });

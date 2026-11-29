@@ -9,6 +9,7 @@
     master.connect(context.destination);
     const buffers = new Map();
     let wanted = null, active = null, elapsed = 0, level = -1, preloadedRush = false;
+    let retryAt = Infinity;
 
     function load(name) {
       if (!buffers.has(name)) {
@@ -43,8 +44,9 @@
         preloadedRush = true;
         load('rush').catch(() => buffers.delete('rush'));
       }
-      if (wanted === track) return;
+      if (wanted === track && context.currentTime < retryAt) return;
       wanted = track;
+      retryAt = Infinity;
       if (!track) { fadeOut(0.06); return; }
       load(track).then(buffer => {
         if (wanted !== track || active?.track === track) return;
@@ -61,9 +63,9 @@
         source.start(now, Math.max(0, elapsed) % buffer.duration);
         active = { source, gain, track };
       }).catch(() => {
-        // Let a later resume or round retry a failed download.
         buffers.delete(track);
-        if (wanted === track) fadeOut(0.1);
+        // Keep the current loop until its replacement is available.
+        if (wanted === track) retryAt = context.currentTime + 5;
       });
     };
   };

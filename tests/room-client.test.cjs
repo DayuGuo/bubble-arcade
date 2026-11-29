@@ -1,0 +1,81 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const peer = require('../peer.js');
+const game = require('../game.js');
+const script = fs.readFileSync(path.join(__dirname, '../net.js'), 'utf8');
+const storageKey = 'bubble-arcade-room-v1';
+
+function browserRoom(state, leave) {
+  const seat = {code:state.code, token:'host-seat', seat:0};
+  const saved = new Map([[storageKey, JSON.stringify(seat)]]);
+  const commands = [];
+  let events;
+  const window = {BubblePeer:peer, BubbleGame:game, addEventListener() {}};
+  const fetch = async (url, options) => {
+    const action = url.split('/').pop();
+    if (action === 'seat') return Response.json({...seat, state});
+    if (action === 'stream') {
+      const body = new ReadableStream({start(controller) { events = controller; }});
+      options.signal.addEventListener('abort', () => events.close(), {once:true});
+      return new Response(body);
+    }
+    commands.push({action, data:JSON.parse(options.body)});
+    if (action === 'leave' && leave) return leave();
+    return Response.json({ok:true});
+  };
+  vm.runInNewContext(script, {window, location:new URL('https://rooms.example/'), document:{addEventListener() {}},
+    URL, URLSearchParams, AbortController, performance, TextDecoder, fetch,
+    sessionStorage:{getItem:k=>saved.get(k), setItem:(k,v)=>saved.set(k,v), removeItem:k=>saved.delete(k)},
+    setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {},
+  });
+  async function event(name, data) {
+    events.enqueue(new TextEncoder().encode('event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n'));
+    await new Promise(resolve=>setImmediate(resolve));
+  }
+  return {net:window.BubbleNet, event, commands, saved};
+}
+
+test('a failed leave preserves the seat for retry after a network interruption', async () => {
+  let calls = 0;
+  const {net, event, saved} = browserRoom({code:'ABC234', phase:'lobby', players:[], turn:0}, () => {
+    if (!calls++) throw new TypeError('temporarily offline');
+    return Response.json({ok:true});
+  });
+  assert(await net.reconnect());
+  await event('welcome', {epoch:2});
+  await assert.rejects(net.leave());
+  assert.equal(net.session?.code, 'ABC234');
+  assert(saved.has(storageKey));
+  await net.leave();
+  assert.equal(net.session, null);
+  assert(!saved.has(storageKey));
+});
+
+test('leaving an already expired seat clears its saved credentials', async () => {
+  for (const status of [401,404]) {
+    const {net, saved} = browserRoom({code:'ABC234', phase:'lobby', players:[], turn:0},
+      () => Response.json({error:'座位已失效'}, {status}));
+    await net.reconnect();
+    await net.leave();
+    assert.equal(net.session, null);
+    assert(!saved.has(storageKey));
+  }
+});
+
+test('a reloaded host leaves the final journal to browsers that ran the direct turn', async () => {
+  const state = {code:'ABC234', phase:'playing', players:[{connected:true},{connected:true}], revision:4,
+    round:1, turn:1, frame:24, direct:true, handingOff:false, rules:peer.rulesVersion, link:3, sounds:[], soundId:0,
+    game:peer.snapshot(game.createGame({mode:'versus', countdown:0, seed:7}))};
+  const {net, event, commands} = browserRoom(state);
+  assert(await net.reconnect());
+  await event('welcome', {epoch:3});
+  await event('state', {...state, revision:5, link:4, handingOff:true});
+  assert.equal(net.state.handingOff, true);
+  assert.equal(commands.some(c=>c.action==='checkpoint'), false);
+  await net.leave();
+});

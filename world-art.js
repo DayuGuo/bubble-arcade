@@ -7,7 +7,9 @@
   const PROJECTED_HEIGHT = 54;
   const scenes = ['sakura', 'harbor', 'garden', 'market', 'reef', 'snow', 'ruins', 'orchard', 'lava'];
   const images = new Map();
-  const backdrops = new Map();
+  // Thumbnails copy their pixels synchronously. Only the active arena needs
+  // a full-size backing canvas after the gallery has been painted.
+  let backdrop, backdropKey;
   let loaded = false;
 
   function load(name) {
@@ -81,11 +83,12 @@
     if (!loaded) return null;
     const {map, columns, rows, width, height, tileWidth, tileHeight} = camera;
     const key = map + '/' + columns + '/' + rows;
-    if (backdrops.has(key)) return backdrops.get(key);
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
+    if (backdropKey === key) return backdrop;
+    const canvas = backdrop || (backdrop = document.createElement('canvas'));
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
     const ctx = canvas.getContext('2d'), main = map === 'sakura';
+    ctx.clearRect(0, 0, width, height);
     const plate = images.get(map), tiles = main ? images.get('grass') : plate;
     ctx.imageSmoothingEnabled = false;
     const cols = columns - 2, fieldRows = rows - 2;
@@ -100,7 +103,7 @@
       }
     }
     paintPerimeter(ctx,plate,camera,main);
-    backdrops.set(key,canvas);
+    backdropKey = key;
     return canvas;
   }
 

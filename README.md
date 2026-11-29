@@ -19,7 +19,7 @@
 | 道具 | 捡起来有什么用 |
 | --- | --- |
 | <img src="docs/item-capacity.png" width="32" height="32" alt=""> 水泡 +1 | 同时可放的水泡多 1 个，最多 5 个。 |
-| <img src="docs/item-power.png" width="32" height="32" alt=""> 水滴（肌肉手臂图标） | 水柱向上、下、左、右各多延伸 1 格，每个方向最多 8 格。 |
+| <img src="docs/item-power.png" width="32" height="32" alt=""> 力量 | 水柱向上、下、左、右各多延伸 1 格，每个方向最多 8 格。 |
 | <img src="docs/item-speed.png" width="32" height="32" alt=""> 跑鞋 | 本局移动速度变快，可以重复拾取。 |
 | <img src="docs/item-shield.png" width="32" height="32" alt=""> 盾牌 | 保护你 6 秒，期间碰到水柱也不会被困。再捡一面会重新计时。 |
 | <img src="docs/item-needle.png" width="32" height="32" alt=""> 自救针（粉色底） | 每捡一枚就存一枚。被水泡困住时，按自己的放泡键或点放泡按钮，消耗一枚即可脱身。 |

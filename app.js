@@ -28,7 +28,7 @@
   const names = ['赤狐', '蓝獭', '金雀', '青蛙'];
   const itemGuide = {
     capacity: ['水泡 +1', '多放一个水泡，最多可同时放置 5 个。'],
-    power: ['水滴', '认准肌肉手臂图标。每拾取一个，水柱向四个方向各延伸 1 格，最远 8 格。'],
+    power: ['力量', '每拾取一个，水柱向四个方向各延伸 1 格，最远 8 格。'],
     speed: ['跑鞋', '提高本局的基础移动速度。'],
     shield: ['盾牌', '抵挡水柱，持续 6 秒。'],
     needle: ['自救针', '被困时按放泡键，消耗一枚即可脱身。'],
@@ -459,7 +459,9 @@
   function openHelp(){openPanel('guide-dialog');}
 
   function frame(stamp) {
-    const dt=lastTime ? Math.min(.06,(stamp-lastTime)/1000) : 1/60;
+    // The local simulation subdivides elapsed time. Keep the clock and fuses
+    // on time at low frame rates, while bounding catch-up after a device stalls.
+    const dt=lastTime ? Math.min(1,(stamp-lastTime)/1000) : 1/60;
     lastTime=stamp;
     if(phase==='playing') {
       const inputs=[{dx:0,dy:0,drop:drops.has(0)},{dx:0,dy:0,drop:drops.has(1)}];
