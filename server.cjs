@@ -25,7 +25,11 @@ const publicOrigin = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).or
 const maps = new Set(mapIds);
 const emotes = new Set(['wave','heart','cheer','gg']);
 const modes = new Set(['versus', 'duo']);
-const files = new Set(['index.html', 'app.js', 'game.js', 'draw.js', 'hero.js', 'style.css', 'net.js', 'atlas.js', 'peer.js', '泡泡大作战.html']);
+const files = new Set(['index.html', 'app.js', 'game.js', 'draw.js', 'hero.js', 'style.css', 'net.js',
+  'atlas.js', 'world-art.js', 'actors-art.js', 'object-art.js', 'peer.js', '泡泡大作战.html']);
+for (const name of systemFiles.readdirSync(path.join(__dirname, 'assets/art'))) {
+  if (/^[a-z][a-z0-9-]*\.png$/.test(name)) files.add('assets/art/' + name);
+}
 const rooms = new Map();
 const quotas = new Map();
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -408,10 +412,19 @@ async function route(req, res) {
     check(req.method==='GET' || req.method==='HEAD', 405,'请求方式无效。');
     const file = pathname==='/' ? 'index.html' : pathname.slice(1);
     check(files.has(file), 404, '文件不存在。');
-    const data = await fs.readFile(path.join(__dirname,file));
+    const filename = path.join(__dirname,file);
     const ext = path.extname(file);
-    const mime = {'.html':'text/html', '.js':'text/javascript', '.css':'text/css'}[ext];
-    res.writeHead(200,{'Content-Type':mime+'; charset=utf-8','Cache-Control':'no-cache','Content-Length':data.length});
+    if (ext === '.png') {
+      const info = await fs.stat(filename);
+      const etag = 'W/"' + info.size + '-' + Math.floor(info.mtimeMs) + '"';
+      res.setHeader('ETag',etag);
+      res.setHeader('Cache-Control','public, no-cache');
+      if (req.headers['if-none-match'] === etag) { res.writeHead(304); res.end(); return; }
+    } else res.setHeader('Cache-Control','no-cache');
+    const data = await fs.readFile(filename);
+    const mime = {'.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8',
+      '.css':'text/css; charset=utf-8', '.png':'image/png'}[ext];
+    res.writeHead(200,{'Content-Type':mime,'Content-Length':data.length});
     res.end(req.method==='HEAD' ? undefined : data);
     return;
   }

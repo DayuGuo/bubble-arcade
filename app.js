@@ -1,5 +1,16 @@
-(() => {
+(async () => {
   'use strict';
+  const loading = document.getElementById('loading-art');
+  try {
+    await Promise.all([window.BubbleArt.ready, document.querySelector('[data-game-logo]').decode()]);
+  } catch (error) {
+    loading.firstElementChild.textContent = '庭院素材载入失败，请重新载入。';
+    const retry = document.getElementById('retry-art');
+    retry.hidden = false;
+    retry.addEventListener('click', () => location.reload());
+    console.error(error);
+    return;
+  }
 
   const $ = id => document.getElementById(id);
   const maps = {
@@ -23,7 +34,7 @@
     shield: ['盾牌', '抵挡水柱，持续 6 秒。'],
     needle: ['自救针', '被困时按放泡键，消耗一枚即可脱身。'],
   };
-  const emoticons = {wave:['👋','你好'], heart:['♥','比心'], cheer:['★','加油'], gg:['GG','好局']};
+  const emoticons = {wave:'你好', heart:'比心', cheer:'加油', gg:'好局'};
   const emotes = new Map();
   let inspectedSeat = null, volume = 65, reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let conflictingInvite = '', lastEmoteAt = -Infinity;
@@ -53,7 +64,7 @@
   const sharedKeyboard = () => !onlineView && (mode === 'duo' || mode === 'versus');
   let audio;
   let soundEnabled = true;
-  let helpResume = false;
+  let resumeAfterPanels = false;
   let lastTime = 0, lastPaint = 0;
   let rosterState = '', inventoryState = '';
   const effects = {
@@ -94,70 +105,7 @@
     }
   }
 
-  function icon(canvas, name) {
-    const ctx = canvas.getContext('2d');
-    const size = name === 'logo' ? 24 : 16;
-    canvas.width = size; canvas.height = size;
-    const rect = (x,y,w,h,c) => {ctx.fillStyle=c;ctx.fillRect(x,y,w,h);};
-    const navy = '#263c56', sky = '#4ebae6', white = '#f8ffff', pale = '#c7ecfa';
-    if (name === 'logo') {
-      const colors = {n:'#243d58',b:'#1881b9',a:'#34b0e7',l:'#8ae4fb',w:'#f8ffff',t:'#ffd65d'};
-      const rows = [
-        '.................nn.....','................nttn....','..........nnn....nn.....','........nnbbbnn.........',
-        '......nnbbaaabbnn.......','.....nbbaaaaaalabn......','....nbaalllalllaabn.....','...nbaalwwwlalaaaabn....',
-        '...naalwwlllaaaaaabn....','..nbalwwlllaaaaaaaabn...','..nallwllaaaaaaaaaabn...',
-        '..nalllaaaaaaaaaaaabn...','..nallaaaaaaaaaaaaabn...','..naaaaaaaaaaaaaaabbn...',
-        '..nbaaaaaaaaaaaaalbbn...','...nbaaaaaaaaaaaalbn....','...nbbaaaaaaaaallbbn....',
-        '....nbbaaaaaalllbbn.....','.....nbbbaaaaabbbn......','......nnbbbbbbbnn.......',
-        '........nnnnnnn.........',
-      ];
-      rows.forEach((row,y) => [...row].forEach((c,x) => { if (colors[c]) rect(x,y+1,1,1,colors[c]); }));
-      return;
-    }
-    if (name === 'volume' || name === 'mute') {
-      rect(2,6,3,4,pale); rect(5,5,2,6,pale); rect(7,3,2,10,white);
-      if(name === 'volume') {
-        rect(10,5,1,2,pale);rect(11,7,1,2,pale);rect(10,9,1,2,pale);
-        rect(12,3,1,2,pale);rect(13,5,1,2,pale);rect(14,7,1,2,pale);rect(13,9,1,2,pale);rect(12,11,1,2,pale);
-      } else { for(let i=0;i<5;i++){rect(10+i,6+i,1,1,'#f4bb97');rect(10+i,10-i,1,1,'#f4bb97');} }
-    } else if(name === 'smile') {
-      rect(3,2,10,12,pale);rect(2,4,12,8,pale);rect(5,5,2,2,navy);rect(10,5,2,2,navy);
-      rect(5,9,1,1,navy);rect(6,10,4,1,navy);rect(10,9,1,1,navy);
-    } else if(name === 'gear') {
-      rect(6,1,4,14,pale);rect(1,6,14,4,pale);rect(3,3,10,10,pale);
-      rect(5,5,6,6,navy);rect(7,6,2,4,pale);rect(6,7,4,2,pale);
-    } else if(name === 'bag') {
-      rect(4,1,8,2,navy);rect(4,3,2,3,navy);rect(10,3,2,3,navy);
-      rect(2,5,12,9,navy);rect(4,14,8,1,navy);rect(3,6,10,6,'#c99560');
-      rect(4,8,8,4,'#efd4a7');rect(6,7,4,3,'#8b6953');rect(7,7,2,2,'#f4c95d');
-    } else if(name === 'expand' || name === 'shrink') {
-      for(const [x,y,dx,dy] of [[2,2,1,1],[13,2,-1,1],[2,13,1,-1],[13,13,-1,-1]]) {
-        for(let n=0;n<5;n++){rect(x+n*dx,y+(name==='shrink'?3:0)*dy,1,2,pale);rect(x+(name==='shrink'?3:0)*dx,y+n*dy,2,1,pale);}
-      }
-    } else if (name === 'pad') {
-      rect(4,3,8,1,navy);rect(2,4,12,2,navy);rect(1,6,14,6,navy);rect(2,12,4,1,navy);rect(10,12,4,1,navy);
-      rect(3,5,10,6,sky);rect(2,7,12,4,sky);rect(3,6,5,1,pale);
-      rect(4,7,1,3,navy);rect(3,8,3,1,navy);rect(10,8,2,2,'#fdcf58');rect(12,6,1,2,'#fbf7d8');
-    } else if(name === 'tune') {
-      for(const [y,x] of [[3,5],[7,10],[11,5]]) {rect(1,y+1,14,2,navy);rect(x-1,y-1,4,5,navy);rect(x,y,2,3,sky);}
-    } else if(name === 'map') {
-      rect(1,3,5,11,navy);rect(6,2,5,11,navy);rect(11,3,4,11,navy);
-      rect(2,4,3,8,'#9ad2ac');rect(6,3,4,8,'#ffdf83');rect(11,4,3,8,'#79c9db');rect(7,5,2,2,'#b65e42');
-    } else if(name === 'keyboard') {
-      rect(1,3,14,10,navy);rect(2,4,12,8,'#aacbe1');rect(3,5,10,6,'#e9f2f4');
-      for(let x=3;x<=12;x+=3){rect(x,6,2,1,navy);rect(x,8,2,1,navy);}rect(5,10,6,1,navy);
-    } else if(name === 'clock') {
-      rect(6,1,5,2,'#f3cd68');rect(7,3,3,2,pale);rect(4,5,8,1,white);rect(3,6,10,6,white);rect(4,12,8,1,white);
-      rect(5,6,6,6,'#365371');rect(7,7,1,3,'#ffe28d');rect(8,9,2,1,'#ffe28d');
-    } else if(name === 'play') {
-      for(let i=0;i<7;i++)rect(3+i,2+i,1,13-2*i,navy);
-    } else if(name === 'pause') {
-      rect(3,2,4,12,navy);rect(9,2,4,12,navy);rect(4,3,1,9,sky);rect(10,3,1,9,sky);
-    } else if(name === 'cup') {
-      rect(1,2,14,5,navy);rect(2,3,12,3,'#ffc44d');rect(3,4,10,2,'#fff8d1');rect(4,2,8,6,'#e9a228');
-      rect(5,2,6,6,'#ffcd4a');rect(5,3,2,4,'#fff29b');rect(6,8,4,2,navy);rect(7,10,2,2,'#c58a30');rect(4,12,8,2,navy);
-    }
-  }
+  const icon = window.HudArt.icon;
 
   function mapThumbnail() {
     BubbleArt.drawMapThumb($('map-thumb'), map);
@@ -175,7 +123,7 @@
       $('map').add(new Option(name, key));
       const button=document.createElement('button');
       button.type='button'; button.className='map-tile'; button.dataset.map=key;
-      const art=document.createElement('canvas'); art.width=80; art.height=44; art.setAttribute('aria-hidden','true');
+      const art=document.createElement('canvas'); art.width=192; art.height=108; art.setAttribute('aria-hidden','true');
       const title=document.createElement('span');title.textContent=name;
       button.append(art,title); $('map-gallery').append(button);
       BubbleArt.drawMapThumb(art,key);
@@ -222,11 +170,11 @@
       const el=document.createElement('button');
       el.type='button';el.dataset.seat=p.id;el.className='player'+(!p.alive?' dead':p.trapped?' trapped':'');
       el.setAttribute('aria-pressed',String(p.id===selected));
-      const av=document.createElement('canvas');av.width=32;av.height=32;av.className='avatar';av.setAttribute('aria-hidden','true');
+      const av=document.createElement('canvas');av.width=96;av.height=96;av.className='avatar';av.setAttribute('aria-hidden','true');
       const text=document.createElement('span'), name=document.createElement('b'), tag=document.createElement('small'), count=document.createElement('span');
-      name.textContent=names[p.id];tag.textContent='P'+(p.id+1)+' · '+status;
+      name.textContent='P'+(p.id+1);tag.textContent=status;
       count.className='picked';count.textContent='拾取 '+p.items;
-      el.title='查看'+names[p.id]+'的道具口袋';el.setAttribute('aria-controls','inventory');
+      el.title=names[p.id]+' · '+status+' · 查看道具口袋';el.setAttribute('aria-controls','inventory');
       text.append(name,tag);el.append(av,text,count);roster.append(el);BubbleArt.drawPortrait(av,p.id,{face:true});
       if(String(p.id)===focused)el.focus({preventScroll:true});
     }
@@ -268,21 +216,15 @@
     const labels=teamPlay?['一队','二队']:mode==='solo'?['P1','最高对手']:['P1','P2'];
     for(const [i,id] of ['score-home','score-away'].entries()) {
       const node=$(id);
-      if(node.firstChild?.textContent===labels[i] && node.lastChild.textContent===String(sides[i]))continue;
-      const label=document.createElement('small'), score=document.createElement('b');
-      label.textContent=labels[i];score.textContent=sides[i];node.replaceChildren(label,score);
+      if(node.dataset.label===labels[i] && node.dataset.score===String(sides[i]))continue;
+      const emblem=document.createElement('canvas'), score=document.createElement('b');
+      emblem.setAttribute('aria-hidden','true');icon(emblem,i?'away':'home');
+      score.textContent=sides[i];node.replaceChildren(emblem,score);
+      node.dataset.label=labels[i];node.dataset.score=sides[i];
       node.title=labels[i]+'击败 '+sides[i]+' 人';node.setAttribute('aria-label',node.title);
     }
   }
 
-  const countGlyphs = {
-    '1':['00100','01100','00100','00100','00100','00100','01110'],
-    '2':['01110','11011','00011','00110','01100','11000','11111'],
-    '3':['11110','00011','00011','01110','00011','00011','11110'],
-    G:['01111','11000','11000','11011','11001','11001','01111'],
-    O:['01110','11011','11011','11011','11011','11011','01110'],
-    '!':['1','1','1','1','1','0','1'],
-  };
   let introText='';
   function updateRoundIntro() {
     const node=$('round-intro');
@@ -291,19 +233,7 @@
     if(value===introText)return;
     introText=value;node.hidden=!value;
     if(!value)return;
-    const glyphs=[...value].map(letter=>countGlyphs[letter]);
-    const width=glyphs.reduce((sum,g)=>sum+g[0].length+1, -1);
-    const digits=$('round-digit');digits.width=width+5;
-    const ctx=digits.getContext('2d');
-    const strokes=[];
-    let pos=2;
-    for(const glyph of glyphs) {
-      for(let y=0;y<glyph.length;y++)for(let x=0;x<glyph[y].length;x++)if(glyph[y][x]==='1')strokes.push([pos+x,y+1]);
-      pos+=glyph[0].length+1;
-    }
-    ctx.clearRect(0,0,digits.width,digits.height);
-    ctx.fillStyle='#1d3551';for(const [x,y] of strokes)ctx.fillRect(x-1,y-1,3,4);
-    for(const [x,y] of strokes){ctx.fillStyle=y<4?'#fff2a0':'#ffca4a';ctx.fillRect(x,y,1,1);}
+    $('round-digit').textContent=value;
     const label=value==='GO!'?'开战！':sharedKeyboard()?'看好 1P 和 2P 的位置':'你是 '+(mySeat()+1)+'P · '+names[mySeat()];
     $('round-call').textContent=label;
     announce(value==='GO!'?'开战':value+'，'+label);
@@ -325,7 +255,10 @@
     if($('live-player').textContent!==playerStatus)$('live-player').textContent=playerStatus;
     const dropLabel=$('touch-drop').lastElementChild;
     const action=p.trapped && p.needles?'用自救针':'放水泡';
-    if(dropLabel.textContent!==action)dropLabel.textContent=action;
+    if(dropLabel.textContent!==action){
+      dropLabel.textContent=action;
+      $('touch-drop').classList.toggle('use-needle',action==='用自救针');
+    }
   }
 
   function paint(time) {
@@ -358,6 +291,10 @@
     clearInput(); phase=value;document.body.dataset.phase=phase;updateRoundIntro();
     const badge=$('phase-badge');badge.dataset.phase=phase;
     badge.lastElementChild.textContent={ready:'准备中',playing:'对战中',paused:'已暂停',ended:'已结束'}[phase];
+    $('field-pause').hidden=phase!=='playing';
+    $('match-room').hidden=!net.session || phase==='ready';
+    if(phase==='playing' && $('room-panel').open)$('room-panel').close();
+    if(phase==='playing')window.scrollTo(0,0);
     $('setup').hidden=phase!=='ready';$('live-panel').hidden=phase==='ready';
     $('setting-title').lastElementChild.textContent=phase==='ready'?'对局设置':'对局信息';
     $('live-desc').textContent=maps[map][0]+' · '+modes[mode];
@@ -400,14 +337,18 @@
   }
   function returnLobby() {
     if(net?.session){if(mySeat()===0)roomAction(()=>net.lobby());else showMessage('请等房主返回房间，或点「离开」退出。');return;}
-    newGame();changePhase('ready');$('start').focus({preventScroll:true});
+    newGame();changePhase('ready');$('quick-start').focus({preventScroll:true});
   }
-  function openHelp(){
-    helpResume=phase==='playing' && !net?.session;
+  function openPanel(id) {
+    const panel=$(id), previous=document.querySelector('dialog[open]');
+    if(previous===panel)return;
     clearInput();
-    if(helpResume) pause();
-    $('guide-dialog').showModal();
+    if(phase==='playing' && !net.session){pause();resumeAfterPanels=true;}
+    if(previous)previous.close();
+    $('field-notice').hidden=true;
+    panel.showModal();
   }
+  function openHelp(){openPanel('guide-dialog');}
 
   function frame(stamp) {
     const dt=lastTime ? Math.min(.06,(stamp-lastTime)/1000) : 1/60;
@@ -449,6 +390,9 @@
     const element=$('room-message');
     element.textContent=message || '';
     element.hidden=!message;
+    const notice=$('field-notice');
+    notice.textContent=message || '';
+    notice.hidden=!message || $('room-panel').open;
   }
 
   function renderTransport() {
@@ -457,6 +401,7 @@
     const rtt=Number.isFinite(route.rttMs)?' · '+Math.round(route.rttMs)+' ms':'';
     const text=roomStatus==='reconnecting'?'正在重连…':(names[route.kind]||'房间服务器')+rtt;
     if(node.textContent!==text)node.textContent=text;
+    $('match-room').textContent=text;
     node.dataset.route=route.kind;
     node.title='当前对战数据线路与实测往返时间';
   }
@@ -478,6 +423,7 @@
     $('join-form').hidden=!onlineView || offline || !!session;
     $('join-form').querySelector('button').disabled=busy;
     $('room-banner').hidden=!session;
+    $('match-room').hidden=!session || phase==='ready';
     renderTransport();
     $('local-tab').disabled=busy;
     $('net-tab').disabled=busy;
@@ -508,7 +454,7 @@
     $('start-label').textContent=action;
     $('start').disabled=busy || guest || missing || reconnecting || (onlineView&&offline);
     $('quick-start').disabled=$('start').disabled;
-    $('quick-start').textContent=onlineView && !session?'建房':'▶ 开始';
+    $('quick-start').textContent=action;
     $('pause').disabled=$('overlay-primary').disabled=busy || (!!session && (missing || reconnecting || (guest && phase==='ended')));
     if(guest && phase==='ended') $('pause').textContent=$('overlay-primary').textContent='等待房主再来一局';
     if(phase==='paused' && session && state?.reason==='disconnect') {
@@ -592,8 +538,7 @@
     const signature=[state.code,state.round,state.phase,state.reason,mode,map,
       ...state.players.map(p=>Number(p.connected)+':'+Number(p.occupied))].join('-');
     if(signature!==lobbySignature) {lobbySignature=signature;renderRoomControls();}
-    if(firstRoom && incoming==='ready' && window.innerWidth<=740)
-      $('room-banner').scrollIntoView({block:'nearest'});
+    if(firstRoom && incoming==='ready')openRoom();
   }
 
   function clearRoom() {
@@ -622,12 +567,24 @@
 
   $('local-tab').addEventListener('click',()=>selectView(false));
   $('net-tab').addEventListener('click',()=>selectView(true));
-  $('friends-link').addEventListener('click',()=>{
-    if(phase==='playing' && !net?.session){pause();return;}
-    if(phase!=='ready' && !net?.session)returnLobby();
-    if(!net?.session)selectView(true);
-    document.querySelector('.settings').scrollIntoView({block:'nearest'});
-  });
+  function openRoom(){openPanel('room-panel');}
+  $('settings-open').addEventListener('click',openRoom);
+  $('match-room').addEventListener('click',openRoom);
+  $('field-pause').addEventListener('click',pause);
+  $('friends-link').addEventListener('click',openRoom);
+  for(const button of document.querySelectorAll('[data-close]')) {
+    button.addEventListener('click',()=>$(button.dataset.close).close());
+  }
+  for(const dialog of document.querySelectorAll('dialog')){
+    dialog.addEventListener('close',()=>{
+      if(document.querySelector('dialog[open]'))return;
+      if(resumeAfterPanels){
+        resumeAfterPanels=false;
+        if(phase==='paused' && !document.hidden && !net.session)resume();
+      }
+      if(phase==='playing')$('board').focus({preventScroll:true});
+    });
+  }
   document.querySelectorAll('[name="room-mode"]').forEach(r=>r.addEventListener('change',e=>{
     const selected=e.target.value;
     if(net.session)roomAction(()=>net.configure({mode:selected,map}));
@@ -674,7 +631,7 @@
   function showEmote({seat,id}) {
     if(!Object.hasOwn(emoticons,id) || !game?.players[seat])return;
     emotes.set(seat,{id,until:performance.now()+2300});
-    announce(names[seat]+'：'+emoticons[id][1]);
+    announce(names[seat]+'：'+emoticons[id]);
     if(phase==='paused')paint(game.stats.elapsed);
   }
   net.on('emote',showEmote);
@@ -691,7 +648,7 @@
   });
 
   document.querySelectorAll('[data-icon]').forEach(c=>icon(c,c.dataset.icon));
-  window.drawGardenBanner($('hero-art'));
+
   const remember=(key,value)=>{try{localStorage.setItem('bubble-arcade-'+key,String(value));}catch{}};
   try {
     soundEnabled=localStorage.getItem('bubble-arcade-audio')!=='false';
@@ -717,9 +674,10 @@
     if(!menu.hidden)menu.firstChild.focus({preventScroll:true});
   });
   document.addEventListener('click',event=>{if(!event.target.closest('.emote-tool'))closeEmotes();});
-  for(const [id,[glyph,label]] of Object.entries(emoticons)) {
+  for(const [id,label] of Object.entries(emoticons)) {
     const button=document.createElement('button');button.type='button';button.dataset.emote=id;
-    button.textContent=glyph+' '+label;
+    const symbol=document.createElement('canvas');symbol.setAttribute('aria-hidden','true');
+    icon(symbol,id);button.append(symbol,document.createTextNode(label));
     button.addEventListener('click',async()=>{
       closeEmotes();$('board').focus({preventScroll:true});
       if(performance.now()-lastEmoteAt<1200)return;
@@ -730,19 +688,13 @@
     });
     $('emote-menu').append(button);
   }
-  $('preferences').addEventListener('click',()=>{
-    helpResume=phase==='playing' && !net.session;clearInput();
-    if(helpResume)pause();
-    $('pref-dialog').showModal();
-  });
+  $('preferences').addEventListener('click',()=>openPanel('pref-dialog'));
   $('close-prefs').addEventListener('click',()=>$('pref-dialog').close());
-  $('pref-dialog').addEventListener('close',()=>{if(helpResume && !document.hidden)resume();helpResume=false;});
   $('roster').addEventListener('click',e=>{
     const player=e.target.closest('button[data-seat]');
     if(!player)return;
     inspectedSeat=Number(player.dataset.seat);updateRoster();updatePocket();
-    if(window.matchMedia('(max-width:700px)').matches && phase!=='playing')document.querySelector('.satchel').scrollIntoView({block:'nearest'});
-    else if(phase==='playing')$('board').focus({preventScroll:true});
+    openPanel('bag-dialog');
   });
   for(const [type,[name,detail]] of Object.entries(itemGuide)) {
     const item=document.createElement('div');item.className='inventory-item';item.dataset.item=type;item.title=detail;
@@ -765,7 +717,10 @@
   $('map').addEventListener('change',e=>selectMap(e.target.value));
   document.querySelectorAll('[name="mode"]').forEach(r=>r.addEventListener('change',e=>{if(phase==='ready'){mode=e.target.value;newGame();}}));
   $('start').addEventListener('click',startGame);
-  $('quick-start').addEventListener('click',startGame);
+  $('quick-start').addEventListener('click',()=>{
+    if(onlineView && !net.session)openRoom();
+    startGame();
+  });
   $('pause').addEventListener('click',()=>phase==='ended'?startGame():phase==='playing'?pause():resume());
   $('overlay-primary').addEventListener('click',()=>phase==='ended'?startGame():resume());
   $('back-lobby').addEventListener('click',returnLobby);
@@ -775,14 +730,13 @@
     else window.scrollTo({top:0});
   }
   $('lobby-link').addEventListener('click',visitLobby);
-  document.querySelector('.brand').addEventListener('click',visitLobby);
+
   document.querySelectorAll('[data-help]').forEach(b=>b.addEventListener('click',openHelp));
   for(const id of ['got-it','close-help']) $(id).addEventListener('click',()=>$('guide-dialog').close());
-  $('guide-dialog').addEventListener('close',()=>{if(helpResume && !document.hidden)resume();helpResume=false;});
   $('guide-dialog').addEventListener('click',e=>{if(e.target===$('guide-dialog')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
 
   window.addEventListener('keydown',e=>{
-    if($('guide-dialog').open || $('pref-dialog').open || e.metaKey || e.ctrlKey || e.altKey)return;
+    if(document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey)return;
     if(!$('emote-menu').hidden && e.code==='Escape'){e.preventDefault();closeEmotes();$('emote-toggle').focus();return;}
     if(e.code==='Escape' && (phase==='playing'||phase==='paused')){e.preventDefault();if(!e.repeat){if(phase==='playing')pause();else resume();}return;}
     if(phase!=='playing')return;
@@ -808,6 +762,7 @@
   });
   buildGallery();
   selectView(onlineView);
+  loading.hidden=true;
   requestAnimationFrame(frame);
   if(!offline) connectOnOpen();
 })();

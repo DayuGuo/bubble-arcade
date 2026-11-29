@@ -3,50 +3,22 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-    <meta name="theme-color" content="#faf7ef">
+    <meta name="theme-color" content="#252a40">
     <title>泡泡大作战 · Bubble Arcade</title>
     <link rel="stylesheet" href="style.css">
   </head>
   <body>
-    <header class="topbar">
-      <div class="bar-content">
-        <a href="#lobby" class="brand" aria-label="Bubble Arcade 游戏大厅">
-          <canvas class="brand-mark" data-icon="logo" width="24" height="24" aria-hidden="true"></canvas>
-          <span>Bubble Arcade</span>
-        </a>
-        <nav aria-label="主导航">
-          <button class="nav-active" id="lobby-link" type="button">游戏大厅</button>
-          <button id="friends-link" type="button">好友联机</button>
-          <button data-help type="button">玩法指南</button>
-        </nav>
-        <div class="system-buttons">
-          <div class="emote-tool">
-            <button id="emote-toggle" type="button" class="system-btn" aria-label="发送表情" title="发送表情" aria-controls="emote-menu" aria-expanded="false">
-              <canvas data-icon="smile" width="16" height="16" aria-hidden="true"></canvas>
-            </button>
-            <div id="emote-menu" class="popover" aria-label="选择表情" hidden></div>
-          </div>
-          <button id="sound-toggle" class="system-btn" aria-label="关闭音效" aria-pressed="true" title="关闭音效" type="button">
-            <canvas data-icon="volume" width="16" height="16" aria-hidden="true"></canvas>
-          </button>
-          <button id="preferences" class="system-btn" aria-label="游戏设置" title="游戏设置" type="button">
-            <canvas data-icon="gear" width="16" height="16" aria-hidden="true"></canvas>
-          </button>
-        </div>
-      </div>
-    </header>
     <main id="lobby" class="page">
-      <section class="hero" aria-labelledby="game-title">
-        <canvas id="hero-art" width="640" height="112" aria-hidden="true"></canvas>
-        <div class="hero-copy"><h1 id="game-title">泡泡大作战</h1><p>和好友一对一，或组队挑战电脑。</p></div>
-      </section>
-      <div class="layout">
-        <section id="arena" class="panel arena" aria-labelledby="arena-title">
-          <header class="arena-head">
-            <div class="arena-heading">
-              <h2 id="arena-title">春日庭院</h2>
-              <span id="phase-badge" class="badge"><i></i><span>准备中</span></span>
-            </div>
+      <h1 class="sr-only">泡泡大作战</h1>
+      <section id="arena" aria-labelledby="arena-title">
+        <div class="scene">
+          <div class="board-viewport">
+            <canvas id="board" width="1024" height="684" tabindex="0" aria-label="游戏场地，方向键移动，空格放水泡或用自救针。"></canvas>
+          </div>
+          <header class="hud-head">
+            <button id="lobby-link" type="button" class="brand" aria-label="泡泡大作战大厅">
+              <img data-game-logo alt="Bubble Arcade" width="196" height="86">
+            </button>
             <div class="scoreboard" aria-label="本局击败数和剩余时间">
               <span class="score-side home" id="score-home"></span>
               <span class="clock">
@@ -55,130 +27,153 @@
               </span>
               <span class="score-side away" id="score-away"></span>
             </div>
-            <button type="button" id="quick-start">建房</button>
+            <div class="system-buttons">
+              <div class="emote-tool">
+                <button id="emote-toggle" type="button" class="system-btn" aria-label="发送表情" title="发送表情" aria-controls="emote-menu" aria-expanded="false">
+                  <canvas data-icon="smile" width="16" height="16" aria-hidden="true"></canvas>
+                </button>
+                <div id="emote-menu" class="popover" aria-label="选择表情" hidden></div>
+              </div>
+              <button id="sound-toggle" class="system-btn" aria-label="关闭音效" aria-pressed="true" title="关闭音效" type="button">
+                <canvas data-icon="volume" width="16" height="16" aria-hidden="true"></canvas>
+              </button>
+              <button id="preferences" class="system-btn" aria-label="游戏设置" title="游戏设置" type="button">
+                <canvas data-icon="gear" width="16" height="16" aria-hidden="true"></canvas>
+              </button>
+            </div>
           </header>
-          <div class="stage">
-            <div class="board-wrap">
-              <canvas id="board" width="448" height="386" tabindex="0" aria-label="游戏场地，方向键移动，空格放水泡或用自救针。"></canvas>
-              <div id="round-intro" class="round-intro" hidden>
-                <div><canvas id="round-digit" width="32" height="12" aria-hidden="true"></canvas><span id="round-call"></span></div>
-              </div>
-              <div id="board-overlay" class="overlay" hidden>
-                <div class="overlay-card">
-                  <canvas id="overlay-icon" data-icon="pause" width="22" height="22" aria-hidden="true"></canvas>
-                  <h3 id="overlay-title">对局暂停</h3>
-                  <p id="overlay-text"></p>
-                  <button class="button-primary" id="overlay-primary" type="button">继续对战</button>
-                  <button class="text-btn" id="back-lobby" type="button">返回大厅</button>
-                </div>
-              </div>
-            </div>
-            <div class="touch-controls" aria-label="触屏操作">
-              <div class="dpad">
-                <button type="button" data-move="up" aria-label="向上">▲</button>
-                <button type="button" data-move="left" aria-label="向左">◀</button>
-                <button type="button" data-move="down" aria-label="向下">▼</button>
-                <button type="button" data-move="right" aria-label="向右">▶</button>
-              </div>
-              <button type="button" id="touch-drop" class="drop-button">
-                <canvas data-icon="logo" width="22" height="22" aria-hidden="true"></canvas>
-                <span>放水泡</span>
-              </button>
-            </div>
-            <div class="roster-area"><h3>出场角色</h3><div class="roster" id="roster" aria-label="角色与拾取总数，选择角色查看道具明细"></div></div>
+          <div class="roster-area"><div class="roster" id="roster" aria-label="出场角色，选择角色查看拾取记录"></div></div>
+          <div class="ready-actions">
+            <button id="settings-open" class="rim-button" type="button">对局设置</button>
+            <button id="quick-start" class="rim-button primary" type="button">创建双人房</button>
           </div>
-        </section>
-        <aside class="sidebar">
-          <section class="panel settings" aria-labelledby="setting-title">
-            <header class="panel-head">
-              <h2 id="setting-title"><canvas data-icon="pad" width="20" height="20" aria-hidden="true"></canvas><span>对局设置</span></h2>
-            </header>
-            <div id="room-banner" hidden>
-              <div class="room-banner-top">
-                <strong>双人房 <span id="room-code"></span></strong>
-                <button class="mini-link" id="leave-room" type="button">离开</button>
-              </div>
-              <div class="room-seats" id="room-seats"></div>
-              <p id="transport" class="transport"></p>
-              <button class="secondary-btn" id="copy-invite" type="button">复制邀请链接</button>
-              <p class="offline-tip" id="invite-tip" hidden>请从两人都能打开的地址建房，或在服务器配置 PUBLIC_URL 或 LAN_URL。好友也可在同一大厅输入房间码。</p>
-              <input id="invite-link" class="invite-field" aria-label="邀请链接" readonly hidden>
+          <button class="match-room rim-button" id="match-room" type="button" hidden>房间</button>
+          <button class="match-pause" id="field-pause" type="button" title="暂停对战" aria-label="暂停对战" hidden>
+            <canvas data-icon="pause" aria-hidden="true"></canvas>
+          </button>
+          <div id="round-intro" class="round-intro" hidden>
+            <div><strong id="round-digit" aria-hidden="true"></strong><span id="round-call"></span></div>
+          </div>
+          <div id="board-overlay" class="overlay" hidden>
+            <div class="overlay-card">
+              <canvas id="overlay-icon" data-icon="pause" width="22" height="22" aria-hidden="true"></canvas>
+              <h3 id="overlay-title">对局暂停</h3>
+              <p id="overlay-text"></p>
+              <button class="button-primary" id="overlay-primary" type="button">继续对战</button>
+              <button class="text-btn" id="back-lobby" type="button">返回大厅</button>
             </div>
-            <div class="setting-body" id="setup">
-              <div class="play-tabs" id="play-tabs" role="group" aria-label="游玩方式">
-                <button type="button" id="net-tab" aria-pressed="true">好友联机</button>
-                <button type="button" id="local-tab" aria-pressed="false">本地游玩</button>
-              </div>
-              <fieldset id="local-modes">
-                <legend>对战模式</legend>
-                <div class="mode-options">
-                  <label><input type="radio" name="mode" value="team" checked><span>组队战</span></label>
-                  <label><input type="radio" name="mode" value="solo"><span>大乱斗</span></label>
-                  <label><input type="radio" name="mode" value="duo"><span>双人合作</span></label>
-                  <label><input type="radio" name="mode" value="versus"><span>双人对战</span></label>
-                </div>
-              </fieldset>
-              <fieldset id="room-modes" hidden>
-                <legend>房间玩法</legend>
-                <div class="mode-options">
-                  <label><input type="radio" name="room-mode" value="versus" checked><span>双人对战</span></label>
-                  <label><input type="radio" name="room-mode" value="duo"><span>合作打电脑</span></label>
-                </div>
-              </fieldset>
-              <div class="map-group">
-                <label class="field-label" for="map">对战地图</label>
-                <div class="map-select">
-                  <canvas id="map-thumb" width="52" height="36" aria-hidden="true"></canvas>
-                  <div class="map-names"><b id="map-name">春日庭院</b><small id="map-en" lang="en">Spring Courtyard</small></div>
-                  <span class="chevron" aria-hidden="true"></span>
-                  <select id="map"></select>
-                </div>
-              </div>
-              <button id="start" class="button-primary start-button" type="button">
-                <span id="start-label">创建双人房</span>
-                <span aria-hidden="true">→</span>
-              </button>
-              <form id="join-form" hidden>
-                <label for="join-code" class="field-label">加入好友的房间</label>
-                <div class="join-row">
-                  <input id="join-code" placeholder="房间码或邀请链接" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-                  <button class="secondary-btn" type="submit">加入</button>
-                </div>
-              </form>
-              <div class="offline-tip" id="offline-tip" hidden>在电脑上双击联机包里的「启动双人联机.command」，让好友打开同一 Wi-Fi 下的邀请链接。</div>
-            </div>
-            <div id="live-panel" class="setting-body" hidden>
-              <div class="live-map"><strong id="live-desc"></strong><p id="live-player"></p></div>
-              <button id="pause" class="secondary-btn" type="button">暂停对战</button>
-            </div>
-            <p id="room-message" role="status" hidden></p>
-            <button type="button" id="switch-invite" class="secondary-btn" hidden>离开此房并加入邀请</button>
-          </section>
-          <section class="panel satchel" aria-labelledby="bag-title">
-            <header class="panel-head">
-              <h2 id="bag-title"><canvas data-icon="bag" width="20" height="20" aria-hidden="true"></canvas>道具口袋</h2>
-              <button type="button" class="help-circle" data-help aria-label="查看道具说明">?</button>
-            </header>
-            <div class="bag-body">
-              <div class="bag-summary"><span id="inventory-label"></span><strong id="bag-total"></strong></div>
-              <div id="inventory" aria-label="各道具累计拾取数量"></div>
-              <p id="abilities"></p>
-              <p id="effect-state" hidden></p>
-            </div>
-          </section>
-          <section class="panel controls" aria-labelledby="controls-title">
-            <header class="panel-head">
-              <h2 id="controls-title"><canvas data-icon="keyboard" width="20" height="20" aria-hidden="true"></canvas>操作指南</h2>
-            </header>
-            <div class="controls-body" id="key-guide"></div>
-          </section>
-        </aside>
-      </div>
+          </div>
+          <p id="field-notice" role="status" hidden></p>
+          <div class="loading-art" id="loading-art" role="status">
+            <span>正在载入庭院…</span>
+            <button type="button" id="retry-art" hidden>重新载入</button>
+          </div>
+        </div>
+        <div class="touch-controls" aria-label="触屏操作">
+          <div class="dpad">
+            <button type="button" data-move="up" aria-label="向上"></button>
+            <button type="button" data-move="left" aria-label="向左"></button>
+            <button type="button" data-move="down" aria-label="向下"></button>
+            <button type="button" data-move="right" aria-label="向右"></button>
+          </div>
+          <button type="button" id="touch-drop" class="drop-button">
+            <i class="drop-art" aria-hidden="true"></i>
+            <span>放水泡</span>
+          </button>
+        </div>
+        <div class="scene-caption">
+          <h2 id="arena-title">春日庭院</h2>
+          <span id="phase-badge" class="badge"><i></i><span>准备中</span></span>
+          <button type="button" data-help>玩法指南</button>
+        </div>
+      </section>
       <section class="panel atlas" id="atlas" aria-labelledby="atlas-title">
         <header class="panel-head"><h2 id="atlas-title">地图手册</h2><span class="map-count" id="map-count"></span></header>
         <div class="map-gallery" id="map-gallery"></div>
       </section>
     </main>
+    <dialog id="room-panel" aria-labelledby="setting-title">
+      <section class="panel settings" aria-labelledby="setting-title">
+        <header class="panel-head">
+          <h2 id="setting-title"><span>对局设置</span></h2>
+          <button class="close-dialog" data-close="room-panel" type="button" aria-label="关闭房间设置">×</button>
+        </header>
+        <div id="room-banner" hidden>
+          <div class="room-banner-top">
+            <strong>双人房 <span id="room-code"></span></strong>
+            <button class="mini-link" id="leave-room" type="button">离开</button>
+          </div>
+          <div class="room-seats" id="room-seats"></div>
+          <p id="transport" class="transport"></p>
+          <button class="secondary-btn" id="copy-invite" type="button">复制邀请链接</button>
+          <p class="offline-tip" id="invite-tip" hidden>请从两人都能打开的地址建房，或在服务器配置 PUBLIC_URL 或 LAN_URL。好友也可在同一大厅输入房间码。</p>
+          <input id="invite-link" class="invite-field" aria-label="邀请链接" readonly hidden>
+        </div>
+        <div class="setting-body" id="setup">
+          <div class="play-tabs" id="play-tabs" role="group" aria-label="游玩方式">
+            <button type="button" id="net-tab" aria-pressed="true">好友联机</button>
+            <button type="button" id="local-tab" aria-pressed="false">本地游玩</button>
+          </div>
+          <fieldset id="local-modes">
+            <legend>对战模式</legend>
+            <div class="mode-options">
+              <label><input type="radio" name="mode" value="team" checked><span>组队战</span></label>
+              <label><input type="radio" name="mode" value="solo"><span>大乱斗</span></label>
+              <label><input type="radio" name="mode" value="duo"><span>双人合作</span></label>
+              <label><input type="radio" name="mode" value="versus"><span>双人对战</span></label>
+            </div>
+          </fieldset>
+          <fieldset id="room-modes" hidden>
+            <legend>房间玩法</legend>
+            <div class="mode-options">
+              <label><input type="radio" name="room-mode" value="versus" checked><span>双人对战</span></label>
+              <label><input type="radio" name="room-mode" value="duo"><span>合作打电脑</span></label>
+            </div>
+          </fieldset>
+          <div class="map-group">
+            <label class="field-label" for="map">对战地图</label>
+            <div class="map-select">
+              <canvas id="map-thumb" width="52" height="36" aria-hidden="true"></canvas>
+              <div class="map-names"><b id="map-name">春日庭院</b><small id="map-en" lang="en">Spring Courtyard</small></div>
+              <span class="chevron" aria-hidden="true"></span>
+              <select id="map"></select>
+            </div>
+          </div>
+          <button id="start" class="button-primary start-button" type="button">
+            <span id="start-label">创建双人房</span>
+            <span aria-hidden="true">→</span>
+          </button>
+          <form id="join-form" hidden>
+            <label for="join-code" class="field-label">加入好友的房间</label>
+            <div class="join-row">
+              <input id="join-code" placeholder="房间码或邀请链接" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+              <button class="secondary-btn" type="submit">加入</button>
+            </div>
+          </form>
+          <div class="offline-tip" id="offline-tip" hidden>在电脑上双击联机包里的「启动双人联机.command」，让好友打开同一 Wi-Fi 下的邀请链接。</div>
+        </div>
+        <div id="live-panel" class="setting-body" hidden>
+          <div class="live-map"><strong id="live-desc"></strong><p id="live-player"></p></div>
+          <button id="pause" class="secondary-btn" type="button">暂停对战</button>
+        </div>
+        <p id="room-message" role="status" hidden></p>
+        <button type="button" id="switch-invite" class="secondary-btn" hidden>离开此房并加入邀请</button>
+      </section>
+    </dialog>
+    <dialog id="bag-dialog" aria-labelledby="bag-title">
+      <section class="panel satchel" aria-labelledby="bag-title">
+        <header class="panel-head">
+          <h2 id="bag-title">道具口袋</h2>
+          <button class="close-dialog" data-close="bag-dialog" type="button" aria-label="关闭道具口袋">×</button>
+        </header>
+        <div class="bag-body">
+          <div class="bag-summary"><span id="inventory-label"></span><strong id="bag-total"></strong></div>
+          <div id="inventory" aria-label="各道具累计拾取数量"></div>
+          <p id="abilities"></p>
+          <p id="effect-state" hidden></p>
+        </div>
+      </section>
+    </dialog>
     <dialog id="guide-dialog" aria-labelledby="guide-title">
       <div class="dialog-head">
         <h2 id="guide-title">玩法指南</h2>
@@ -194,6 +189,10 @@
         <h3>好友联机</h3>
         <p>创建双人房，复制邀请链接发给好友。两人到齐后由房主开局。同一网络下会尝试直接连接，房间内可以查看当前线路。</p>
         <p id="guide-keys"></p>
+        <section class="panel controls" aria-labelledby="controls-title">
+          <header class="panel-head"><h2 id="controls-title">操作指南</h2></header>
+          <div class="controls-body" id="key-guide"></div>
+        </section>
         <button class="button-primary" id="got-it" type="button">知道了</button>
       </div>
     </dialog>
@@ -203,6 +202,10 @@
         <button class="close-dialog" id="close-prefs" type="button" aria-label="关闭">×</button>
       </div>
       <div class="dialog-body preferences-body">
+        <div class="pref-actions">
+          <button id="friends-link" type="button" class="secondary-btn">房间与对局</button>
+          <button type="button" class="secondary-btn" data-help>玩法指南</button>
+        </div>
         <label for="volume">音效音量 <output id="volume-value" for="volume"></output></label>
         <input type="range" id="volume" min="0" max="100" step="5">
         <label class="check-label"><input type="checkbox" id="reduce-motion">减少装饰动画</label>
@@ -216,6 +219,9 @@
     <script src="game.js"></script>
     <script src="atlas.js"></script>
     <script src="hero.js"></script>
+    <script src="world-art.js"></script>
+    <script src="actors-art.js"></script>
+    <script src="object-art.js"></script>
     <script src="draw.js"></script>
     <script src="peer.js"></script>
     <script src="net.js"></script>

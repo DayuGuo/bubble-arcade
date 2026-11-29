@@ -5,3 +5,4 @@
 .env*
 *.zip
 __pycache__
+.bubble-build-*/

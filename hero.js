@@ -1,84 +1,28 @@
-/* A spring morning at the garden entrance, using the arena's own sprite sheet. */
+/* Interface artwork shares the same raster pipeline as the actors and props. */
 (() => {
   'use strict';
-  function drawGardenBanner(canvas) {
-    if(!canvas)return;
-    const a=window.GardenAtlas, w=640, h=112;
-    canvas.width=w;canvas.height=h;
-    const g=canvas.getContext('2d');g.imageSmoothingEnabled=false;
-    const r=(color,x,y,w,h)=>a.box(g,color,x,y,w,h);
-    const path=(color,...points)=>a.poly(g,color,points);
-    const rng=a.seeded(413);
-    r('#f5ead3',0,0,w,h);
-    r('#eae6d0',292,0,w-292,h);
-    // Painted mist separates the far hills into broad bands; the left clearing
-    // holds the accessible heading provided by the page.
-    path('#efe8d1',[90,72],[125,63],[147,63],[169,56],[201,59],[231,52],[257,52],[287,36],[318,35],
-      [341,31],[375,28],[420,33],[454,26],[482,24],[516,40],[640,38],[640,112],[90,112]);
-    a.oval(g,'#f3d7a7',485,24,14,14);
-    path('#c8d4bc',[251,60],[275,51],[286,51],[299,41],[307,41],[318,35],[329,38],[343,32],[350,32],
-      [375,17],[382,16],[395,26],[404,28],[415,35],[433,42],[452,40],[466,34],[486,31],[506,43],
-      [530,45],[547,37],[565,36],[588,27],[600,29],[640,42],[640,77],[251,77]);
-    path('#f6ecd3',[360,26],[375,17],[382,16],[395,26],[390,25],[385,21],[382,22],[379,20],
-      [375,24],[373,22],[368,25],[367,24]);
-    path('#b9c8ac',[201,71],[221,66],[237,67],[260,57],[283,58],[298,51],[312,51],[325,45],
-      [345,46],[364,39],[383,40],[400,47],[417,46],[438,54],[452,51],[465,43],[483,46],
-      [507,53],[527,49],[545,41],[568,44],[585,37],[610,42],[640,33],[640,86],[201,86]);
-    path('#a6bc9f',[258,75],[283,63],[309,61],[326,55],[345,59],[359,53],[379,53],[398,60],
-      [417,55],[439,59],[457,66],[487,58],[510,63],[543,56],[560,60],[584,52],[609,58],
-      [640,55],[640,86],[258,86]);
-    for(const [x,y,l] of [[271,23,20],[326,17,25],[421,29,16],[524,18,25]]) {
-      r('#f6edd8',x,y,l,2);r('#f7efdd',x+3,y-2,l-7,2);r('#e5e3cb',x+5,y+2,l,1);
-    }
-    // The hillside hamlet. Offset houses follow the far river bank.
-    for(const [x,y,sc] of [[329,52,.46],[356,48,.56],[407,54,.38],[441,47,.56],[575,48,.50]])a.shrine(g,x,y,sc);
-    path('#bcc797',[230,82],[262,72],[288,74],[307,66],[347,68],[372,64],[409,65],[445,71],[479,67],[522,65],
-      [548,66],[568,61],[607,60],[640,65],[640,87],[230,87]);
-    a.tree(g,317,72,.44,true,4);a.tree(g,392,67,.45,false,3);a.tree(g,422,72,.36,true,4);
-    a.tree(g,552,63,.47,false,2);a.tree(g,600,60,.42,true,3);
-    path('#d3d6a9',[115,94],[146,89],[180,89],[209,80],[247,79],[263,77],[302,78],[327,74],[366,74],
-      [391,70],[421,73],[451,69],[486,71],[508,68],[533,66],[572,66],[600,61],[640,59],[640,112],[115,112]);
-    path('#88b9b1',[118,112],[151,106],[173,105],[202,98],[239,94],[279,89],[319,87],[353,82],[407,82],
-      [442,77],[487,76],[535,70],[594,68],[640,61],[640,112]);
-    for(let i=0;i<88;i++) {
-      const x=160+rng()*480|0,y=70+rng()*43|0;
-      if(y<107-(x-160)*.083)continue;
-      r(i%3?'#abd0c0':'#6ca7a5',x,y,2+(rng()*7|0),1);
-    }
-    for(const [x,y] of [[273,106],[348,95],[600,90],[560,106]])a.lilies(g,x,y);
-    // Warm bank and waterside pavilion on the right.
-    path('#768f80',[469,91],[488,90],[520,82],[563,83],[581,77],[603,79],[619,77],[640,77],[640,112],[469,112]);
-    path('#b9c087',[469,91],[488,88],[519,80],[562,80],[581,75],[603,77],[624,74],[640,74],[640,89],
-      [615,92],[596,90],[585,92],[555,91],[525,98],[491,101],[469,101]);
-    a.shrine(g,535,38,1);a.lantern(g,551,54);a.lantern(g,603,54);
-    for(const [x,y] of [[578,90],[618,92],[522,91],[596,84]]) {
-      a.bush(g,(x+y)%2,x,y);
-    }
-
-    // Arched red footbridge with the two players meeting at its crest.
-    a.bridge(g,367,96,104,1.18);
-    a.character(g,1,'right',1,'idle',383,33,48,72);
-    a.character(g,0,'left',2,'victory',449,28,48,72);
-    a.oval(g,'#619caa',441,88,11,2);
-    a.oval(g,'#4e8faf',441,67,11,12);a.oval(g,'#a3e1e5',441,66,10,11);
-    a.oval(g,'#6cc3de',441,68,9,9);a.oval(g,'#9edee8',439,64,7,6);
-    r('#f1fff0',435,61,4,2);r('#fffdeb',434,63,2,2);r('#d3f3e9',445,71,3,1);
-    r('#467e98',439,53,4,4);r('#bce9df',440,53,2,1);
-    a.sparkle(g,'#fff6d1',428,54,2);a.sparkle(g,'#fff6d1',452,59,2);
-    // Large blossoms and the little sloped roof frame the river view.
-    a.tree(g,633,42,1.24,false,9);a.tree(g,634,112,1.05,false,12);
-    for(let i=0;i<28;i++){
-      const x=329+(rng()*311|0),y=rng()*94|0;
-      if(x>381&&x<505&&y>34&&y<96)continue;
-      r('#e4acb5',x,y,2,1);if(i%2)r('#fbd0ca',x+1,y-1,2,1);
-    }
-    // Soft stepped edge of the clearing, with a trace of grass at the bottom.
-    path('#f5ead3',[0,0],[280,0],[280,12],[271,12],[271,28],[263,28],[263,48],[249,48],[249,62],
-      [230,62],[230,73],[206,73],[206,84],[171,84],[171,93],[140,93],[140,101],[112,101],[112,112],[0,112]);
-    path('#ece7ca',[0,112],[0,109],[36,108],[68,109],[101,104],[126,104],[145,100],[163,100],
-      [170,96],[176,96],[152,104],[135,105],[111,111],[129,112]);
-    canvas.style.imageRendering='pixelated';
+  const cells = {
+    smile: 0, volume: 1, gear: 2, mute: 3, pause: 4, expand: 5, shrink: 5,
+    home: 6, away: 7, clock: 8, wave: 9, heart: 10, cheer: 11, gg: 0,
+    logo: 7, cup: 11,
+  };
+  let atlas;
+  const ready = window.loadBubblePNG('assets/art/hud-icons.png').then(image => { atlas = image; });
+  function draw(ctx, name, x, y, width, height = width) {
+    const index = cells[name];
+    if (!atlas || index === undefined) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(atlas, index % 6 * 96, Math.floor(index / 6) * 96, 96, 96,
+      Math.round(x), Math.round(y), width, height);
   }
-  window.drawGardenBanner=drawGardenBanner;
-  window.drawHarborBanner=drawGardenBanner;
+  function icon(canvas, name) {
+    canvas.width = canvas.height = 96;
+    draw(canvas.getContext('2d'), name, 0, 0, 96);
+  }
+  document.documentElement.style.setProperty('--hud-panels',
+    'url("' + window.BubbleAssetURL('assets/art/hud-panels.png') + '")');
+  document.documentElement.style.setProperty('--hud-touch',
+    'url("' + window.BubbleAssetURL('assets/art/hud-touch.png') + '")');
+  document.querySelector('[data-game-logo]').src = window.BubbleAssetURL('assets/art/hud-logo.png');
+  window.HudArt = { ready, draw, icon };
 })();

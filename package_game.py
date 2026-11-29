@@ -1,5 +1,7 @@
 """Build the offline HTML and the portable multiplayer bundle using Python's standard library."""
 
+import base64
+import json
 import os
 import re
 import tempfile
@@ -23,6 +25,10 @@ def build():
     if not styles or not scripts:
         raise ValueError('index.html must link stylesheets and scripts')
 
+    assets = [path.relative_to(ROOT).as_posix() for path in sorted((ROOT / 'assets/art').glob('*.png'))]
+    if not assets:
+        raise ValueError('No PNG sprite atlases found')
+
     def inline_style(match):
         css = (ROOT / match[1]).read_text(encoding='utf-8')
         return '<style>\n' + css + '\n</style>'
@@ -30,13 +36,18 @@ def build():
     def inline_script(match):
         js = (ROOT / match[1]).read_text(encoding='utf-8')
         js = re.sub(r'</script', lambda _: r'<\/script', js, flags=re.IGNORECASE)
+        if match[1] == 'atlas.js':
+            embedded = {name: 'data:image/png;base64,' + base64.b64encode((ROOT / name).read_bytes()).decode('ascii')
+                        for name in assets}
+            js = 'window.BubbleEmbeddedArt=' + json.dumps(embedded, separators=(',', ':')) + ';\n' + js
         return '<script>\n' + js + '\n</script>'
 
     standalone = SCRIPT.sub(inline_script, STYLESHEET.sub(inline_style, template))
     license_text = (ROOT / 'LICENSE').read_text(encoding='utf-8').rstrip()
     standalone = standalone.replace('<html lang="zh-CN">', f'<!--\n{license_text}\n-->\n<html lang="zh-CN">', 1)
-    files = dict.fromkeys(['index.html', *styles, *scripts, 'server.cjs',
-                           'README.md', 'docs/spring-courtyard.png', 'LICENSE', LAUNCHER, 'Dockerfile', 'package_game.py',
+    files = dict.fromkeys(['index.html', *styles, *scripts, *assets, 'server.cjs',
+                           'README.md', 'LICENSE', LAUNCHER, 'Dockerfile', 'package_game.py',
+                           *(path.relative_to(ROOT).as_posix() for path in sorted((ROOT / 'docs').glob('*')) if path.is_file()),
                            *(str(path.relative_to(ROOT)) for path in sorted((ROOT / 'tests').glob('*.test.cjs')))])
     # Stage both outputs on the same filesystem. A missing runtime asset
     # or a failed zip write never truncates a previously working build.

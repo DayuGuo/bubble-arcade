@@ -23,8 +23,8 @@
   // teams have the same routes, power-ups and cover at the start of a round.
   const MAP_HALVES = {
     sakura: [
-      '#######', '#...X..', '#.#.#.+', '#.+.+..', '#+#.#.#',
-      '#.+....', '#+#.#.#', '#.+.+..', '#.#.#.+', '#...X..', '#######',
+      '#######', '#...X+.', '#.#.+.#', '#++.#..', '#.#.++.',
+      '#+.....', '#+.#..+', '#+..+..', '#.#.+#.', '#...X+.', '#######',
     ],
     harbor: [
       '########', '#...X..+', '#.#.#+#.', '#...+...', '#+#+#.#.',
@@ -191,6 +191,7 @@
       for (const blast of covered.values()) {
         game.blasts.push(blast);
         if (!isCrate(tiles[blast.y][blast.x])) continue;
+        blast.broken = tiles[blast.y][blast.x];
         tiles[blast.y][blast.x] = '.';
         players[blast.owner].crates++;
         if (blast.owner === 0) game.stats.crates++;
