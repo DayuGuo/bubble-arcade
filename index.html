@@ -19,10 +19,11 @@
             <button id="lobby-link" type="button" class="brand" aria-label="泡泡大作战大厅">
               <img data-game-logo alt="Bubble Arcade" width="196" height="86">
             </button>
-            <div class="scoreboard" aria-label="本局击败数和剩余时间">
+            <div class="scoreboard" id="scoreboard" role="group" aria-label="本局击败数和剩余时间">
               <span class="score-side home" id="score-home"></span>
               <span class="clock">
                 <canvas data-icon="clock" width="16" height="16" aria-hidden="true"></canvas>
+                <span class="practice-label">单人练习</span>
                 <span id="clock">02:00</span>
               </span>
               <span class="score-side away" id="score-away"></span>
@@ -45,6 +46,7 @@
           <div class="roster-area"><div class="roster" id="roster" aria-label="出场角色，选择角色查看拾取记录"></div></div>
           <div class="ready-actions">
             <button id="settings-open" class="rim-button" type="button">对局设置</button>
+            <button id="practice-start" class="rim-button" type="button">单人练习</button>
             <button id="quick-start" class="rim-button primary" type="button">创建双人房</button>
           </div>
           <button class="match-room rim-button" id="match-room" type="button" hidden>房间</button>
@@ -60,6 +62,7 @@
               <h3 id="overlay-title">对局暂停</h3>
               <p id="overlay-text"></p>
               <button class="button-primary" id="overlay-primary" type="button">继续对战</button>
+              <button class="text-btn" id="practice-restart" type="button" hidden>重新练习</button>
               <button class="text-btn" id="back-lobby" type="button">返回大厅</button>
             </div>
           </div>
@@ -69,6 +72,8 @@
             <button type="button" id="retry-art" hidden>重新载入</button>
           </div>
         </div>
+        <section id="field-inventory" class="field-inventory" aria-label="各玩家本局已拾取的道具"></section>
+        <div id="pickup-notice" class="sr-only" role="status"></div>
         <div class="touch-controls" aria-label="触屏操作">
           <div class="dpad">
             <button type="button" data-move="up" aria-label="向上"></button>
@@ -117,6 +122,7 @@
           <fieldset id="local-modes">
             <legend>对战模式</legend>
             <div class="mode-options">
+              <label class="practice-option"><input type="radio" name="mode" value="practice"><span>单人练习 · 自由探索</span></label>
               <label><input type="radio" name="mode" value="team" checked><span>组队战</span></label>
               <label><input type="radio" name="mode" value="solo"><span>大乱斗</span></label>
               <label><input type="radio" name="mode" value="duo"><span>双人合作</span></label>
@@ -180,6 +186,8 @@
         <button class="close-dialog" id="close-help" aria-label="关闭" type="button">×</button>
       </div>
       <div class="dialog-body">
+        <h3>单人练习</h3>
+        <p>大厅点「单人练习」即可独自上场，自由练习走位、放泡和拾取。练习不限时，暂停后可以重新开始。</p>
         <h3>放水泡，留好退路</h3>
         <p>水柱沿四个方向扩散，可以打破木箱，也会引爆其他水泡。石块能挡住水柱。顶住 X 纹木箱向前走约 0.4 秒，就能把它推向空位。</p>
         <h3>救援与胜负</h3>

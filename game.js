@@ -78,7 +78,8 @@
     // so rendering a received frame and advancing the simulation stay independent.
     const saved = options.snapshot ? JSON.parse(JSON.stringify(options.snapshot)) : null;
     const config = saved || options;
-    const mode = ['team', 'solo', 'duo', 'versus'].includes(config.mode) ? config.mode : 'team';
+    const mode = ['practice', 'team', 'solo', 'duo', 'versus'].includes(config.mode) ? config.mode : 'team';
+    const practice = mode === 'practice';
     const map = Object.hasOwn(MAP_HALVES, config.map) ? config.map : 'sakura';
     const sound = typeof options.sound === 'function' ? options.sound : () => {};
     const tiles = saved ? saved.tiles.map(row => [...row]) :
@@ -86,11 +87,11 @@
     const height = tiles.length, width = tiles[0].length;
     const key = (x, y) => y * width + x;
     const corners = [[1, 1], [1, height - 2], [width - 2, 1], [width - 2, height - 2]];
-    const spawns = mode === 'versus' ? [corners[0], corners[2]] : corners;
+    const spawns = practice ? [corners[0]] : mode === 'versus' ? [corners[0], corners[2]] : corners;
     const twoHumans = mode === 'duo' || mode === 'versus';
     const game = {
-      countdown: options.countdown === 0 ? 0 : 3,
-      timeLeft: ROUND_TIME, result: null, bombs: [], blasts: [], items: [], pushes: [],
+      countdown: practice || options.countdown === 0 ? 0 : 3,
+      timeLeft: practice ? null : ROUND_TIME, result: null, bombs: [], blasts: [], items: [], pushes: [],
       stats: { elapsed: 0, kos: 0, rescues: 0, crates: 0, items: 0 },
       ...saved, mode, map, width, height, tiles, update,
       randomState: (saved?.randomState ?? options.seed ?? Math.floor(Math.random() * 0x100000000)) >>> 0,
@@ -472,6 +473,13 @@
     }
 
     function finishRound() {
+      if (practice) {
+        if (!players[0].alive) {
+          game.result = { outcome: 'lose', winner: null };
+          sound('end', 'lose');
+        }
+        return;
+      }
       const teams = [...new Set(players.map(p => p.team))];
       const living = teams.map(team => players.filter(p => p.team === team && p.alive).length);
       const aliveTeams = teams.filter((_, i) => living[i] > 0);
@@ -486,8 +494,11 @@
     }
 
     function tick(dt, inputs, first) {
-      game.timeLeft = Math.max(0, game.timeLeft - dt);
-      game.stats.elapsed = ROUND_TIME - game.timeLeft;
+      if (practice) game.stats.elapsed += dt;
+      else {
+        game.timeLeft = Math.max(0, game.timeLeft - dt);
+        game.stats.elapsed = ROUND_TIME - game.timeLeft;
+      }
       for (const b of game.blasts) b.ttl -= dt;
       game.blasts = game.blasts.filter(b => b.ttl > 0);
       for (const push of game.pushes) push.ttl -= dt;

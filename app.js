@@ -24,7 +24,7 @@
     orchard: ['蜜桃果园', 'Peach Orchard'],
     lava: ['熔岩工坊', 'Ember Works'],
   };
-  const modes = {team: '组队战', solo: '大乱斗', duo: '双人合作', versus: '双人对战'};
+  const modes = {practice: '单人练习', team: '组队战', solo: '大乱斗', duo: '双人合作', versus: '双人对战'};
   const names = ['赤狐', '蓝獭', '金雀', '青蛙'];
   const itemGuide = {
     capacity: ['水泡', '增加同时能放置的水泡数量。'],
@@ -159,7 +159,8 @@
 
   function updateRoster() {
     const selected=inspectedSeat??mySeat();
-    const state=game.players.map(p=>[p.alive,!!p.trapped,p.items,p.bot,p.shield>0,p.boost>0].join(':')).join('|')+'|'+selected+'|'+mySeat();
+    const state=game.players.map(p=>[p.alive,!!p.trapped,p.items,p.bot,p.shield>0,p.boost>0,
+      ...BubbleGame.itemTypes.map(type=>p.pickups?.[type] || 0)].join(':')).join('|')+'|'+selected+'|'+mySeat();
     if(state===rosterState)return;
     rosterState=state;
     const roster=$('roster');
@@ -174,10 +175,11 @@
       const text=document.createElement('span'), name=document.createElement('b'), tag=document.createElement('small'), count=document.createElement('span');
       name.textContent='P'+(p.id+1);tag.textContent=status;
       count.className='picked';count.textContent='拾取 '+p.items;
-      el.title=names[p.id]+' · '+status+' · 查看道具口袋';el.setAttribute('aria-controls','inventory');
+      el.title=names[p.id]+' · '+status+' · 查看道具口袋';el.setAttribute('aria-controls','bag-dialog');
       text.append(name,tag);el.append(av,text,count);roster.append(el);BubbleArt.drawPortrait(av,p.id,{face:true});
       if(String(p.id)===focused)el.focus({preventScroll:true});
     }
+    updateFieldInventory();
   }
 
   function itemImage(type) {
@@ -185,6 +187,51 @@
     canvas.width=canvas.height=24;canvas.setAttribute('aria-hidden','true');
     BubbleArt.drawItemIcon(canvas,type);
     return canvas;
+  }
+
+  function createPickupRow(player) {
+    const row=document.createElement('button');
+    row.className='pickup-row';row.type='button';row.dataset.seat=player.id;
+    row.setAttribute('aria-controls','bag-dialog');
+    row.setAttribute('aria-haspopup','dialog');
+    const owner=document.createElement('span'), seat=document.createElement('b'), label=document.createElement('small');
+    owner.className='pickup-owner';seat.textContent='P'+(player.id+1);label.textContent='拾取';
+    owner.append(seat,label);row.append(owner);
+    for(const [type,[name]] of Object.entries(itemGuide)) {
+      const slot=document.createElement('span'), text=document.createElement('span');
+      slot.className='pickup-slot';slot.dataset.item=type;
+      text.className='pickup-name';text.textContent=name;
+      slot.append(itemImage(type),text,document.createElement('b'));row.append(slot);
+    }
+    return row;
+  }
+
+  function updateFieldInventory() {
+    const hud=$('field-inventory');
+    const humans=game.players.filter(p=>!p.bot);
+    if(humans[1]?.id===mySeat())humans.reverse();
+    const seats=humans.map(p=>p.id).join(',');
+    if(hud.dataset.seats!==seats) {
+      hud.replaceChildren(...humans.map(createPickupRow));
+      hud.dataset.seats=seats;
+    }
+    const collected=[];
+    for(const [i,player] of humans.entries()) {
+      const row=hud.children[i], summary=[];
+      for(const slot of row.querySelectorAll('.pickup-slot')) {
+        const type=slot.dataset.item, name=itemGuide[type][0], count=player.pickups?.[type] || 0;
+        if(count)summary.push(name+' '+count+' 件');
+        if(slot.dataset.count===String(count))continue;
+        if(phase==='playing' && (player.id===mySeat() || sharedKeyboard()) && count>Number(slot.dataset.count)) {
+          collected.push('P'+(player.id+1)+' 拾取'+name+'，累计 '+count+' 件');
+        }
+        slot.dataset.count=String(count);
+        slot.lastElementChild.textContent=String(count);
+        slot.title=name+' · 已拾取 '+count+' 件';
+      }
+      row.setAttribute('aria-label','P'+(player.id+1)+' '+names[player.id]+'的道具口袋，'+(summary.join('，') || '尚未拾取'));
+    }
+    if(collected.length)$('pickup-notice').textContent=collected.join('。');
   }
 
   function updatePocket() {
@@ -209,6 +256,12 @@
   }
 
   function updateScores() {
+    const scoreboard=$('scoreboard'), practice=mode==='practice';
+    if(scoreboard.classList.contains('practice')!==practice) {
+      scoreboard.classList.toggle('practice',practice);
+      scoreboard.setAttribute('aria-label',practice?'单人练习已用时间':'本局击败数和剩余时间');
+    }
+    if(practice)return;
     const teamPlay=mode==='duo'||mode==='team';
     const others=game.players.slice(1);
     const sides=teamPlay ? [0,1].map(team=>game.players.filter(p=>p.team===team).reduce((sum,p)=>sum+p.kos,0)) :
@@ -228,8 +281,9 @@
   let introText='';
   function updateRoundIntro() {
     const node=$('round-intro');
-    const value=phase==='playing' && game.countdown>0 ? String(Math.ceil(game.countdown)) :
-      phase==='playing' && game.countdown===0 && game.stats.elapsed<.42 ? 'GO!' : '';
+    const showIntro=phase==='playing' && mode!=='practice';
+    const value=showIntro && game.countdown>0 ? String(Math.ceil(game.countdown)) :
+      showIntro && game.stats.elapsed<.42 ? 'GO!' : '';
     if(value===introText)return;
     introText=value;node.hidden=!value;
     if(!value)return;
@@ -242,10 +296,11 @@
 
   function refreshHud() {
     updateRoundIntro();
-    const seconds=Math.max(0,Math.ceil(game.timeLeft));
+    const practice=mode==='practice';
+    const seconds=practice?Math.floor(game.stats.elapsed):Math.max(0,Math.ceil(game.timeLeft));
     const time=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
     if($('clock').textContent!==time) $('clock').textContent=time;
-    $('clock').parentElement.classList.toggle('urgent',seconds<=15);
+    $('clock').parentElement.classList.toggle('urgent',!practice && seconds<=15);
     updateRoster();updateScores();updatePocket();
     const p=game.players[mySeat()] || game.players[0];
     const localName=names[p.id], teams=mode==='duo'||mode==='team';
@@ -289,8 +344,9 @@
   }
   function changePhase(value) {
     clearInput(); phase=value;document.body.dataset.phase=phase;updateRoundIntro();
+    const practice=mode==='practice';
     const badge=$('phase-badge');badge.dataset.phase=phase;
-    badge.lastElementChild.textContent={ready:'准备中',playing:'对战中',paused:'已暂停',ended:'已结束'}[phase];
+    badge.lastElementChild.textContent={ready:'准备中',playing:practice?'练习中':'对战中',paused:'已暂停',ended:'已结束'}[phase];
     $('field-pause').hidden=phase!=='playing';
     $('match-room').hidden=!net.session || phase==='ready';
     if(phase==='playing' && $('room-panel').open)$('room-panel').close();
@@ -299,13 +355,22 @@
     $('setting-title').lastElementChild.textContent=phase==='ready'?'对局设置':'对局信息';
     $('live-desc').textContent=maps[map][0]+' · '+modes[mode];
     $('board-overlay').hidden=phase==='ready'||phase==='playing';
-    $('pause').textContent=phase==='paused'?'继续对战':phase==='ended'?'再来一局':'暂停对战';
+    const resumeLabel=practice?'继续练习':'继续对战';
+    const restartLabel=practice?'再练一次':'再来一局';
+    const pauseLabel=practice?'暂停练习':'暂停对战';
+    $('field-pause').title=pauseLabel;
+    $('field-pause').setAttribute('aria-label',pauseLabel);
+    $('pause').textContent=phase==='paused'?resumeLabel:phase==='ended'?restartLabel:pauseLabel;
+    $('practice-restart').hidden=!practice || phase!=='paused';
     if(phase==='paused'||phase==='ended') {
       const outcome=BubbleGame.outcomeFor(game,mySeat());
       const own=game.players[mySeat()] || game.players[0];
-      $('overlay-title').textContent=phase==='paused'?'对局暂停':({win:'你赢了！',lose:'惜败，再来一局？',draw:'平局！'}[outcome]);
-      $('overlay-text').textContent=phase==='paused'?'按 Esc 或点下方按钮继续。':'用时 '+Math.ceil(game.stats.elapsed)+' 秒 · 拾取 '+own.items+' 件 · 击败 '+own.kos+' 人 · 救援 '+own.rescues+' 次';
-      $('overlay-primary').textContent=phase==='paused'?'继续对战':'再来一局';
+      const resultTitle=practice?'练习结束':({win:'你赢了！',lose:'惜败，再来一局？',draw:'平局！'}[outcome]);
+      $('overlay-title').textContent=phase==='paused'?(practice?'练习暂停':'对局暂停'):resultTitle;
+      const summary='用时 '+Math.ceil(game.stats.elapsed)+' 秒 · 拾取 '+own.items+' 件';
+      $('overlay-text').textContent=phase==='paused'?'按 Esc 或点下方按钮继续。':summary+(practice?
+        ' · 破坏 '+own.crates+' 个障碍':' · 击败 '+own.kos+' 人 · 救援 '+own.rescues+' 次');
+      $('overlay-primary').textContent=phase==='paused'?resumeLabel:restartLabel;
       icon($('overlay-icon'),phase==='paused'?'pause':outcome==='win'?'cup':'logo');
       announce($('overlay-title').textContent);
     }
@@ -320,7 +385,7 @@
       return;
     }
     newGame();changePhase('playing');lastTime=0;
-    playSound('start');announce('对战开始，你是左上角的'+names[0]+'。');
+    playSound('start');announce((mode==='practice'?'练习':'对战')+'开始，你是左上角的'+names[0]+'。');
     $('board').focus({preventScroll:true});
     if(window.innerWidth<=740)$('arena').scrollIntoView({block:'start'});
   }
@@ -337,6 +402,11 @@
   }
   function returnLobby() {
     if(net?.session){if(mySeat()===0)roomAction(()=>net.lobby());else showMessage('请等房主返回房间，或点「离开」退出。');return;}
+    if(mode==='practice'){
+      selectView(!offline);
+      $('practice-start').focus({preventScroll:true});
+      return;
+    }
     newGame();changePhase('ready');$('quick-start').focus({preventScroll:true});
   }
   function openPanel(id) {
@@ -443,7 +513,7 @@
         seats.append(el);
       }
     }
-    let action='开始对战';
+    let action=mode==='practice'?'开始练习':'开始对战';
     if(onlineView) {
       if(offline) action='请先启动联机服务';
       else if(!session)action='创建双人房';
@@ -453,6 +523,9 @@
     }
     $('start-label').textContent=action;
     $('start').disabled=busy || guest || missing || reconnecting || (onlineView&&offline);
+    $('practice-start').hidden=!!session;
+    $('practice-start').disabled=busy;
+    $('quick-start').hidden=!onlineView && mode==='practice';
     $('quick-start').disabled=$('start').disabled;
     $('quick-start').textContent=action;
     $('pause').disabled=$('overlay-primary').disabled=busy || (!!session && (missing || reconnecting || (guest && phase==='ended')));
@@ -463,12 +536,15 @@
     }
   }
 
-  function selectView(chooseOnline) {
+  function selectView(chooseOnline, startLocal=false) {
     if(net?.session && !chooseOnline)return;
     onlineView=chooseOnline;
     mode=onlineView ? netMode : document.querySelector('[name="mode"]:checked').value;
     interpolation=null;visualGame=null;
-    showMessage('');newGame();changePhase('ready');renderRoomControls();
+    showMessage('');
+    if(startLocal)startGame();
+    else {newGame();changePhase('ready');}
+    renderRoomControls();
   }
 
   async function roomAction(operation) {
@@ -690,12 +766,14 @@
   }
   $('preferences').addEventListener('click',()=>openPanel('pref-dialog'));
   $('close-prefs').addEventListener('click',()=>$('pref-dialog').close());
-  $('roster').addEventListener('click',e=>{
+  function inspectPickups(e) {
     const player=e.target.closest('button[data-seat]');
     if(!player)return;
     inspectedSeat=Number(player.dataset.seat);updateRoster();updatePocket();
     openPanel('bag-dialog');
-  });
+  }
+  $('roster').addEventListener('click',inspectPickups);
+  $('field-inventory').addEventListener('click',inspectPickups);
   for(const [type,[name,detail]] of Object.entries(itemGuide)) {
     const item=document.createElement('div');item.className='inventory-item';item.dataset.item=type;item.title=detail;
     const label=document.createElement('span');label.textContent=name;
@@ -715,8 +793,14 @@
   });
   for(const event of ['fullscreenchange','webkitfullscreenchange']) document.addEventListener(event,fullscreenState);
   $('map').addEventListener('change',e=>selectMap(e.target.value));
-  document.querySelectorAll('[name="mode"]').forEach(r=>r.addEventListener('change',e=>{if(phase==='ready'){mode=e.target.value;newGame();}}));
+  document.querySelectorAll('[name="mode"]').forEach(r=>r.addEventListener('change',e=>{if(phase==='ready'){mode=e.target.value;newGame();renderRoomControls();}}));
   $('start').addEventListener('click',startGame);
+  $('practice-start').addEventListener('click',()=>{
+    if(busy || net.session || phase!=='ready')return;
+    document.querySelector('[name="mode"][value="practice"]').checked=true;
+    selectView(false,true);
+  });
+  $('practice-restart').addEventListener('click',()=>{if(mode==='practice' && phase==='paused')startGame();});
   $('quick-start').addEventListener('click',()=>{
     if(onlineView && !net.session)openRoom();
     startGame();

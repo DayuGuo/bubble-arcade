@@ -74,11 +74,15 @@ h1,h2,h3,p {
 
 #arena {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  container-type: inline-size;
   scroll-margin: 0;
 }
 
 .scene {
   position: relative;
+  grid-area: 1 / 1;
   width: 100%;
   isolation: isolate;
   container-type: inline-size;
@@ -180,6 +184,22 @@ h1,h2,h3,p {
 
 .clock.urgent {
   color: #ffb69c;
+}
+
+.practice-label,.scoreboard.practice .score-side {
+  display: none;
+}
+
+.scoreboard.practice .clock {
+  width: auto;
+  padding-inline: .8em;
+}
+
+.scoreboard.practice .practice-label {
+  display: inline;
+  font: 700 clamp(10px,1.15cqw,18px)/1 system-ui,sans-serif;
+  color: #ffdfbc;
+  white-space: nowrap;
 }
 
 .system-buttons {
@@ -318,6 +338,149 @@ h1,h2,h3,p {
   color: #eee4cd;
 }
 
+.field-inventory {
+  grid-area: 1 / 1;
+  place-self: end center;
+  z-index: 2;
+  margin-bottom: 1%;
+  display: flex;
+  justify-content: center;
+  gap: .5cqw;
+  max-width: 78%;
+  --pickup-icon: clamp(20px,2.25cqw,34px);
+}
+
+body[data-phase="ready"] .field-inventory {
+  display: none;
+}
+
+.pickup-row {
+  display: flex;
+  align-items: center;
+  gap: clamp(4px,.65cqw,11px);
+  padding: 4px clamp(6px,.65cqw,12px);
+  color: #fff8e7;
+  background: #303047;
+  border: 1px solid #7e7283;
+  border-radius: 6px;
+  box-shadow: inset 0 1px #534d66,0 2px #262339;
+  line-height: 1;
+}
+
+.pickup-owner {
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+  padding-right: clamp(4px,.5cqw,8px);
+  border-right: 1px solid #635b70;
+}
+
+.pickup-owner b {
+  font: 800 clamp(12px,1.1cqw,17px)/1 var(--mono);
+  color: #ffb2a7;
+}
+
+.pickup-row[data-seat="1"] .pickup-owner b {
+  color: #9ed9ff;
+}
+
+.pickup-name,.pickup-owner small {
+  font-size: clamp(10px,.76cqw,12px);
+  white-space: nowrap;
+  color: #e1d5c3;
+}
+
+.pickup-slot {
+  display: grid;
+  grid-template-columns: var(--pickup-icon) auto;
+  align-items: center;
+  column-gap: 3px;
+  text-align: left;
+}
+
+.pickup-slot canvas {
+  grid-row: span 2;
+  width: var(--pickup-icon);
+  height: var(--pickup-icon);
+}
+
+.pickup-slot b {
+  font: 800 clamp(12px,1.12cqw,17px)/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.pickup-slot[data-count="0"] canvas {
+  opacity: .48;
+  filter: saturate(.55);
+}
+
+.pickup-slot[data-count="0"] b {
+  color: #bdb8c7;
+}
+
+@container (max-width: 1120px) {
+  .field-inventory:has(.pickup-row + .pickup-row) .pickup-name {
+    display: none;
+  }
+}
+
+@container (max-width: 750px) {
+  .field-inventory {
+    grid-row: 2;
+    place-self: stretch;
+    max-width: none;
+    margin: 0;
+    padding: 2px 4px;
+    background: #303047;
+    --pickup-icon: 20px;
+  }
+
+  .pickup-row {
+    gap: 5px;
+    min-height: 32px;
+    padding: 2px 5px;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .pickup-row + .pickup-row {
+    border-left: 1px solid #635b70;
+    border-radius: 0;
+  }
+}
+
+@media (max-width: 580px) and (orientation: portrait) {
+  .field-inventory {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .pickup-row {
+    justify-content: space-between;
+  }
+
+  .pickup-row + .pickup-row {
+    border: 0;
+    border-top: 1px solid #514d62;
+  }
+
+  .field-inventory:has(.pickup-row + .pickup-row) .pickup-name {
+    display: block;
+  }
+}
+
+@container (max-width: 360px) {
+  .field-inventory .pickup-name,.field-inventory:has(.pickup-row + .pickup-row) .pickup-name {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 535px) {
+  body:not([data-phase="ready"]) .page {
+    width: min(100%,calc((100svh - 36px) * var(--board-ratio,1.4971)));
+  }
+}
+
 .ready-actions {
   position: absolute;
   bottom: 1.4%;
@@ -344,6 +507,10 @@ h1,h2,h3,p {
 
 .rim-button.primary {
   background-position: 100% 0;
+}
+
+#practice-start {
+  background-position: 0 0;
 }
 
 body:not([data-phase="ready"]) .ready-actions {
@@ -558,6 +725,10 @@ fieldset {
 .mode-options label {
   position: relative;
   display: block;
+}
+
+.practice-option {
+  grid-column: 1 / -1;
 }
 
 .mode-options span,.secondary-btn {
@@ -1167,6 +1338,10 @@ dialog::backdrop {
 }
 
 @media(pointer:coarse),(max-width:700px) {
+
+  .ready-actions .rim-button {
+    min-height: 44px;
+  }
 
   body[data-phase="playing"] .touch-controls {
     display: flex;
