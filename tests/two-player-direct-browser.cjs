@@ -41,8 +41,13 @@ async function exercise(engine, origin, startOnServer) {
     await host.route('**/signal', async route=>{
       if (blocked) {
         dropped++;
-        if (!startOnServer) blocked = false;
-        await route.abort();
+        if (startOnServer) await route.abort();
+        else {
+          // Model an offer accepted by HTTP but never delivered to the guest.
+          // Neither browser gets an error; the channel-open deadline must recover it.
+          blocked = false;
+          await route.fulfill({json:{ok:true}});
+        }
       } else await route.continue();
     });
     await host.goto(origin);
@@ -64,7 +69,8 @@ async function exercise(engine, origin, startOnServer) {
 
     if (!startOnServer) {
       for (const page of [host, guest]) {
-        await page.waitForFunction(()=>document.querySelector('#transport').textContent==='设备直连已就绪');
+        await page.waitForFunction(()=>document.querySelector('#transport').textContent==='设备直连已就绪',
+          undefined, {polling:100, timeout:90000});
         assert.equal(await page.evaluate(()=>BubbleNet.state.phase),'lobby');
       }
     }
@@ -81,7 +87,7 @@ async function exercise(engine, origin, startOnServer) {
     }
     for (const page of [host, guest]) {
       await page.waitForFunction(()=>BubbleNet.transport.kind==='direct' && BubbleNet.state.direct &&
-        document.querySelector('#match-room').textContent.startsWith('设备直连'));
+        document.querySelector('#match-room').textContent.startsWith('设备直连'), undefined, {polling:100, timeout:90000});
       assert.equal(await page.evaluate(()=>BubbleNet.state.round), round);
       assert.equal(await page.evaluate(()=>BubbleNet.session.code), code);
       if (initialPosition!==undefined) {
