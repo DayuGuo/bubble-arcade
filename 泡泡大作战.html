@@ -1878,7 +1878,8 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
         <p>开局满 60 秒时，音乐切换，第一批空投落地。此后每 10 秒会在空地投下 3 至 4 件物品。捡起金框道具可以强化角色，落下的蓝色水泡会沿十字方向爆开。</p>
         <h3>好友联机</h3>
         <p>创建双人房或四人房，把同一份邀请链接发给好友。房主可以点空位的「添加机器人」，也可在开局前移除机器人。席位坐满后即可开始。合作模式里，P1 和 P2 组队挑战两名电脑对手。</p>
-        <p>四人房里只有你和三个电脑时，游戏在你的设备上运行，服务器同步保存进度。两位真人的双人房会尝试设备直连，多人混合房由服务器同步。同一 Wi-Fi 下也可以通过局域网邀请链接加入。</p>
+        <p>双人房的两位玩家入座后即可开局。大厅显示「设备直连已就绪」表示两台设备已连通。棋盘旁显示本局的实际线路和延迟。直连失败时，游戏会通过服务器继续对战，并自动重试。</p>
+        <p>四人房里只有你和三个电脑时，游戏在你的设备上运行，服务器同步保存进度。其余多人混合房由服务器同步。同一 Wi-Fi 下也可以通过局域网邀请链接加入。</p>
         <p id="guide-keys"></p>
         <section class="panel controls" aria-labelledby="controls-title">
           <header class="panel-head"><h2 id="controls-title">操作指南</h2></header>
@@ -3095,10 +3096,14 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   // only choose reachable host interfaces (including a local VPN interface).
   function connect({seat, signal, opened, received, closed}) {
     const pc = new RTCPeerConnection({iceServers:[]});
-    let channel, stopped = false, gatheringTimer, settleGather;
+    let channel, stopped = false, gatheringTimer, settleGather, disconnectTimer;
+    // Also bound a guest waiting for an offer or a channel stuck in "connecting".
+    const connectTimer = setTimeout(close, 25000);
     function close() {
       if (stopped) return;
       stopped = true;
+      clearTimeout(connectTimer);
+      clearTimeout(disconnectTimer);
       clearTimeout(gatheringTimer);
       settleGather?.();
       if (channel) channel.close();
@@ -3112,9 +3117,12 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       catch { close(); return false; }
     }
     function configure(ch) {
-      if (channel || ch.label !== 'bubble-v1') { ch.close(); return; }
+      if (stopped || channel || ch.label !== 'bubble-v1') { ch.close(); return; }
       channel = ch;
-      ch.onopen = opened;
+      ch.onopen = () => {
+        clearTimeout(connectTimer);
+        if (!stopped) opened();
+      };
       ch.onerror = ch.onclose = close;
       ch.onmessage = ({data}) => {
         if (typeof data !== 'string' || data.length > 65536) { close(); return; }
@@ -3122,19 +3130,30 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       };
     }
     async function describe(description) {
+      if (stopped) return;
       await pc.setLocalDescription(description);
+      if (stopped) return;
       if (pc.iceGatheringState !== 'complete') {
+        // Each seat sends just one SDP. Wait for the full set of LAN addresses
+        // so an early interface cannot crowd out a slower Wi-Fi interface.
         await new Promise(resolve => {
           settleGather = resolve;
           pc.onicegatheringstatechange = () => {
             if (pc.iceGatheringState === 'complete') resolve();
           };
-          gatheringTimer = setTimeout(resolve, 1800);
+          gatheringTimer = setTimeout(resolve, 8000);
         });
         clearTimeout(gatheringTimer);
+        settleGather = null;
         pc.onicegatheringstatechange = null;
       }
-      if (!stopped) await signal(pc.localDescription.toJSON());
+      if (stopped) return;
+      const local = pc.localDescription.toJSON();
+      if (pc.iceGatheringState !== 'complete' && !/^a=candidate:.* typ host(?:\s|$)/m.test(local.sdp)) {
+        close();
+        return;
+      }
+      await signal(local);
     }
     async function receive(description) {
       if (stopped || !description || description.type !== (seat ? 'offer' : 'answer')) return;
@@ -3142,7 +3161,14 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       if (seat) await describe(await pc.createAnswer());
     }
     pc.onconnectionstatechange = () => {
-      if (['disconnected','failed','closed'].includes(pc.connectionState)) close();
+      if (pc.connectionState === 'disconnected') {
+        // ICE can recover without renegotiating after a short interruption.
+        disconnectTimer ??= setTimeout(close, 2000);
+        return;
+      }
+      clearTimeout(disconnectTimer);
+      disconnectTimer = null;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') close();
     };
     pc.ondatachannel = ({channel:ch}) => configure(ch);
     if (!seat) {
@@ -3239,10 +3265,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   const P = window.BubblePeer;
   // Bump this capability if the deterministic simulation or step encoding changes.
   const replayVersion = P?.rulesVersion;
-  let link = null, linkNumber = -1, linkOpen = false;
+  let link = null, linkNumber = -1, linkOpen = false, linkReport = null;
   let direct = null, serverRtt = null, peerRtt = null, lastPong = 0;
   let serverSampleAt = -Infinity, pingSession = null;
-  let rttTimer = null, frameTimer = null, transport = {kind:'server',rttMs:null};
+  let rttTimer = null, frameTimer = null, transport = {kind:'server',rttMs:null,peerStatus:'off'};
   const loopback = host => ['localhost','127.0.0.1','[::1]','0.0.0.0'].includes(host);
   function privateHost(host) {
     if (/(?:^|\.)local\.?$/i.test(host) || /^\[(?:f[cd]|fe[89ab])/i.test(host)) return true;
@@ -3256,17 +3282,38 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     const kind = localBots ? 'bot-host' : usingPeer ? 'direct' : loopback(location.hostname) ? 'local-server' :
       privateHost(location.hostname) ? 'lan-server' : 'server';
     const rttMs = localBots ? null : usingPeer ? peerRtt : serverRtt;
-    if (kind!==transport.kind || rttMs!==transport.rttMs) {
-      transport={kind,rttMs}; notify('transport',transport);
+    let peerStatus='off';
+    if (linkReport) {
+      if (linkReport.failed || state?.linkRetrying) peerStatus='retrying';
+      else peerStatus=linkOpen && state?.peerReady ? 'ready' : 'connecting';
+    }
+    if (kind!==transport.kind || rttMs!==transport.rttMs || peerStatus!==transport.peerStatus) {
+      transport={kind,rttMs,peerStatus}; notify('transport',transport);
     }
   }
   function closeLink() {
     const old=link;
-    link=null; linkOpen=false; linkNumber=-1; peerRtt=null;
+    link=null; linkOpen=false; linkNumber=-1; linkReport=null; peerRtt=null;
     old?.close();
+  }
+  async function reportLink() {
+    const report=linkReport;
+    if (!report || report.sending || (!linkOpen && !report.failed) || status!=='connected') return;
+    const ready=linkOpen && (session.seat!==0 || !document.hidden);
+    const value=report.failed ? 'failed' : ready;
+    if (report.sent===value) return;
+    // Serialise visibility and close reports. A lost ready acknowledgement
+    // is safe to send again on the next heartbeat, in this generation only.
+    report.sending=true;
+    try {
+      await command('ready',{link:linkNumber,rules:replayVersion,ready,retry:report.failed});
+      report.sent=value;
+    } catch { /* The room stream or the next heartbeat will retry. */ }
+    finally {report.sending=false;}
   }
   async function measure() {
     if (!session || status!=='connected') return;
+    void reportLink();
     const now=performance.now();
     if (linkOpen) {
       if (now-lastPong>4200) link.close();
@@ -3283,15 +3330,23 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   }
   function ensureLink(next) {
     if (next.players.length!==2 || !P || next.rules!==replayVersion || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
-      if (link) closeLink();
+      if (linkReport) closeLink();
       return;
     }
     if (linkNumber===next.link) return;
     closeLink();
     linkNumber=next.link;
+    linkReport={sent:null,sending:false,failed:false};
     const generation=linkNumber;
     const current=session;
     const valid=()=>session===current && linkNumber===generation;
+    const failed=()=>{
+      if (!valid()) return;
+      linkOpen=false; peerRtt=null; linkReport.failed=true;
+      void reportLink();
+      if (direct && !direct.stopping) stopDirect(true);
+      emitTransport();
+    };
     try {
       link=P.connect({
         seat:session.seat,
@@ -3300,18 +3355,13 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
           if (!valid()) return;
           linkOpen=true; lastPong=performance.now();
           link.send({type:'ping',at:lastPong});
-          void command('ready',{link:generation,rules:replayVersion,ready:current.seat!==0 || !document.hidden}).catch(()=>{});
-        },
-        closed:()=>{
-          if (!valid()) return;
-          linkOpen=false; peerRtt=null;
-          void command('ready',{link:generation,ready:false}).catch(()=>{});
-          if (direct) stopDirect(true);
+          void reportLink();
           emitTransport();
         },
+        closed:failed,
         received:msg=>{if(valid()) receivePeer(msg);},
       });
-    } catch { /* Browsers can disable WebRTC; the server remains available. */ }
+    } catch { failed(); }
   }
   function receivePeer(msg) {
     if (!msg || typeof msg!=='object') return;
@@ -3497,6 +3547,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       resetInput(); emitTransport();
     }
     state = next;
+    emitTransport();
     notify('state',state);
   }
   function roomFromUrl() {
@@ -3711,7 +3762,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       void command('pause').catch(()=>{});
     }
     if (session?.seat===0 && linkOpen) {
-      void command('ready',{link:linkNumber,rules:replayVersion,ready:!document.hidden}).catch(()=>{});
+      void reportLink();
       if(document.hidden && direct)stopDirect(true);
     }
   });
@@ -4370,14 +4421,31 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
 
   function renderTransport() {
-    const node=$('transport'), route=net.transport || {kind:'server'};
+    const route=net.transport || {kind:'server'};
     const names={direct:'设备直连', 'bot-host':'本机对战 · 三名电脑', 'local-server':'本机服务器入口', 'lan-server':'局域网服务器', server:'房间服务器'};
+    const routeName=names[route.kind] || '房间服务器';
     const rtt=Number.isFinite(route.rttMs)?' · '+Math.round(route.rttMs)+' ms':'';
-    const text=roomStatus==='reconnecting'?'正在重连…':(names[route.kind]||'房间服务器')+rtt;
-    if(node.textContent!==text)node.textContent=text;
-    $('match-room').textContent=text;
-    node.dataset.route=route.kind;
-    node.title=route.kind==='bot-host'?'本机响应操作，房间服务器同步保存对局':'当前对战数据线路与实测往返时间';
+    const waiting=net.state?.phase==='lobby' || net.state?.phase==='paused';
+    let text=routeName+rtt;
+    let detail=route.kind==='bot-host'?'本机响应操作，房间服务器同步保存对局':'当前对战数据线路与实测往返时间';
+    if(roomStatus==='reconnecting') {
+      text='正在重连…';
+      detail='正在恢复房间连接';
+    } else if(waiting && route.peerStatus==='ready') {
+      text='设备直连已就绪';
+      detail='对局开始或继续时，两台设备可以直接同步操作';
+    } else if(waiting && route.peerStatus==='connecting') {
+      text='正在尝试设备直连…';
+      detail='正在检查两台设备能否直接通信';
+    } else if(route.peerStatus==='retrying' && route.kind!=='direct') {
+      text=(waiting?routeName:text)+' · 正在重试直连';
+      detail='游戏使用服务器同步，并在后台重新尝试设备直连';
+    }
+    for(const node of [$('transport'),$('match-room')]) {
+      if(node.textContent!==text)node.textContent=text;
+      node.dataset.route=route.kind;
+      node.title=detail;
+    }
   }
 
   function renderRoomSeats(seats, session, canManage, pending) {

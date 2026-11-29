@@ -10,10 +10,10 @@
   const P = window.BubblePeer;
   // Bump this capability if the deterministic simulation or step encoding changes.
   const replayVersion = P?.rulesVersion;
-  let link = null, linkNumber = -1, linkOpen = false;
+  let link = null, linkNumber = -1, linkOpen = false, linkReport = null;
   let direct = null, serverRtt = null, peerRtt = null, lastPong = 0;
   let serverSampleAt = -Infinity, pingSession = null;
-  let rttTimer = null, frameTimer = null, transport = {kind:'server',rttMs:null};
+  let rttTimer = null, frameTimer = null, transport = {kind:'server',rttMs:null,peerStatus:'off'};
   const loopback = host => ['localhost','127.0.0.1','[::1]','0.0.0.0'].includes(host);
   function privateHost(host) {
     if (/(?:^|\.)local\.?$/i.test(host) || /^\[(?:f[cd]|fe[89ab])/i.test(host)) return true;
@@ -27,17 +27,38 @@
     const kind = localBots ? 'bot-host' : usingPeer ? 'direct' : loopback(location.hostname) ? 'local-server' :
       privateHost(location.hostname) ? 'lan-server' : 'server';
     const rttMs = localBots ? null : usingPeer ? peerRtt : serverRtt;
-    if (kind!==transport.kind || rttMs!==transport.rttMs) {
-      transport={kind,rttMs}; notify('transport',transport);
+    let peerStatus='off';
+    if (linkReport) {
+      if (linkReport.failed || state?.linkRetrying) peerStatus='retrying';
+      else peerStatus=linkOpen && state?.peerReady ? 'ready' : 'connecting';
+    }
+    if (kind!==transport.kind || rttMs!==transport.rttMs || peerStatus!==transport.peerStatus) {
+      transport={kind,rttMs,peerStatus}; notify('transport',transport);
     }
   }
   function closeLink() {
     const old=link;
-    link=null; linkOpen=false; linkNumber=-1; peerRtt=null;
+    link=null; linkOpen=false; linkNumber=-1; linkReport=null; peerRtt=null;
     old?.close();
+  }
+  async function reportLink() {
+    const report=linkReport;
+    if (!report || report.sending || (!linkOpen && !report.failed) || status!=='connected') return;
+    const ready=linkOpen && (session.seat!==0 || !document.hidden);
+    const value=report.failed ? 'failed' : ready;
+    if (report.sent===value) return;
+    // Serialise visibility and close reports. A lost ready acknowledgement
+    // is safe to send again on the next heartbeat, in this generation only.
+    report.sending=true;
+    try {
+      await command('ready',{link:linkNumber,rules:replayVersion,ready,retry:report.failed});
+      report.sent=value;
+    } catch { /* The room stream or the next heartbeat will retry. */ }
+    finally {report.sending=false;}
   }
   async function measure() {
     if (!session || status!=='connected') return;
+    void reportLink();
     const now=performance.now();
     if (linkOpen) {
       if (now-lastPong>4200) link.close();
@@ -54,15 +75,23 @@
   }
   function ensureLink(next) {
     if (next.players.length!==2 || !P || next.rules!==replayVersion || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
-      if (link) closeLink();
+      if (linkReport) closeLink();
       return;
     }
     if (linkNumber===next.link) return;
     closeLink();
     linkNumber=next.link;
+    linkReport={sent:null,sending:false,failed:false};
     const generation=linkNumber;
     const current=session;
     const valid=()=>session===current && linkNumber===generation;
+    const failed=()=>{
+      if (!valid()) return;
+      linkOpen=false; peerRtt=null; linkReport.failed=true;
+      void reportLink();
+      if (direct && !direct.stopping) stopDirect(true);
+      emitTransport();
+    };
     try {
       link=P.connect({
         seat:session.seat,
@@ -71,18 +100,13 @@
           if (!valid()) return;
           linkOpen=true; lastPong=performance.now();
           link.send({type:'ping',at:lastPong});
-          void command('ready',{link:generation,rules:replayVersion,ready:current.seat!==0 || !document.hidden}).catch(()=>{});
-        },
-        closed:()=>{
-          if (!valid()) return;
-          linkOpen=false; peerRtt=null;
-          void command('ready',{link:generation,ready:false}).catch(()=>{});
-          if (direct) stopDirect(true);
+          void reportLink();
           emitTransport();
         },
+        closed:failed,
         received:msg=>{if(valid()) receivePeer(msg);},
       });
-    } catch { /* Browsers can disable WebRTC; the server remains available. */ }
+    } catch { failed(); }
   }
   function receivePeer(msg) {
     if (!msg || typeof msg!=='object') return;
@@ -268,6 +292,7 @@
       resetInput(); emitTransport();
     }
     state = next;
+    emitTransport();
     notify('state',state);
   }
   function roomFromUrl() {
@@ -482,7 +507,7 @@
       void command('pause').catch(()=>{});
     }
     if (session?.seat===0 && linkOpen) {
-      void command('ready',{link:linkNumber,rules:replayVersion,ready:!document.hidden}).catch(()=>{});
+      void reportLink();
       if(document.hidden && direct)stopDirect(true);
     }
   });

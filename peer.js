@@ -44,10 +44,14 @@
   // only choose reachable host interfaces (including a local VPN interface).
   function connect({seat, signal, opened, received, closed}) {
     const pc = new RTCPeerConnection({iceServers:[]});
-    let channel, stopped = false, gatheringTimer, settleGather;
+    let channel, stopped = false, gatheringTimer, settleGather, disconnectTimer;
+    // Also bound a guest waiting for an offer or a channel stuck in "connecting".
+    const connectTimer = setTimeout(close, 25000);
     function close() {
       if (stopped) return;
       stopped = true;
+      clearTimeout(connectTimer);
+      clearTimeout(disconnectTimer);
       clearTimeout(gatheringTimer);
       settleGather?.();
       if (channel) channel.close();
@@ -61,9 +65,12 @@
       catch { close(); return false; }
     }
     function configure(ch) {
-      if (channel || ch.label !== 'bubble-v1') { ch.close(); return; }
+      if (stopped || channel || ch.label !== 'bubble-v1') { ch.close(); return; }
       channel = ch;
-      ch.onopen = opened;
+      ch.onopen = () => {
+        clearTimeout(connectTimer);
+        if (!stopped) opened();
+      };
       ch.onerror = ch.onclose = close;
       ch.onmessage = ({data}) => {
         if (typeof data !== 'string' || data.length > 65536) { close(); return; }
@@ -71,19 +78,30 @@
       };
     }
     async function describe(description) {
+      if (stopped) return;
       await pc.setLocalDescription(description);
+      if (stopped) return;
       if (pc.iceGatheringState !== 'complete') {
+        // Each seat sends just one SDP. Wait for the full set of LAN addresses
+        // so an early interface cannot crowd out a slower Wi-Fi interface.
         await new Promise(resolve => {
           settleGather = resolve;
           pc.onicegatheringstatechange = () => {
             if (pc.iceGatheringState === 'complete') resolve();
           };
-          gatheringTimer = setTimeout(resolve, 1800);
+          gatheringTimer = setTimeout(resolve, 8000);
         });
         clearTimeout(gatheringTimer);
+        settleGather = null;
         pc.onicegatheringstatechange = null;
       }
-      if (!stopped) await signal(pc.localDescription.toJSON());
+      if (stopped) return;
+      const local = pc.localDescription.toJSON();
+      if (pc.iceGatheringState !== 'complete' && !/^a=candidate:.* typ host(?:\s|$)/m.test(local.sdp)) {
+        close();
+        return;
+      }
+      await signal(local);
     }
     async function receive(description) {
       if (stopped || !description || description.type !== (seat ? 'offer' : 'answer')) return;
@@ -91,7 +109,14 @@
       if (seat) await describe(await pc.createAnswer());
     }
     pc.onconnectionstatechange = () => {
-      if (['disconnected','failed','closed'].includes(pc.connectionState)) close();
+      if (pc.connectionState === 'disconnected') {
+        // ICE can recover without renegotiating after a short interruption.
+        disconnectTimer ??= setTimeout(close, 2000);
+        return;
+      }
+      clearTimeout(disconnectTimer);
+      disconnectTimer = null;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') close();
     };
     pc.ondatachannel = ({channel:ch}) => configure(ch);
     if (!seat) {

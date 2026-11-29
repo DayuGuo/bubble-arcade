@@ -42,7 +42,28 @@ test('the room resumes a direct game exactly once from overlapping input journal
   // A fast Start initially uses the VPS; a completed handshake moves this
   // same round onto the direct path even if it finishes after Start.
   assert.equal((await cmd(host,'start')).status,200);
-  assert.equal((await seatState()).direct,false);
+  const playing=await seatState();
+  assert.equal(playing.direct,false);
+  const failLink={link:state.link,rules:peer.rulesVersion,ready:false,retry:true};
+  await cmd(guest,'ready',failLink);
+  await cmd(host,'ready',failLink);
+  await cmd(guest,'ready',{...failLink,ready:true,retry:false});
+  state=await seatState();
+  assert.equal(state.linkRetrying,true);
+  assert.equal(state.link,playing.link);
+  assert.equal(state.peerReady,false);
+  const retryDeadline=Date.now()+4000;
+  while(state.link===playing.link && Date.now()<retryDeadline) {
+    await delay(50);
+    state=await seatState();
+  }
+  assert.equal(state.link,playing.link+1,'both clients receive a single new link generation');
+  assert.equal(state.linkRetrying,false);
+  assert.equal(state.turn,playing.turn);
+  assert.equal(state.round,playing.round);
+  assert(state.game.countdown<playing.game.countdown,'the server continues the same round during retry');
+  await cmd(guest,'ready',failLink);
+  assert.equal((await seatState()).linkRetrying,false,'stale close cannot restart the new handshake');
   await cmd(host,'ready',{link:state.link,ready:true});
   await cmd(guest,'ready',{link:state.link,rules:peer.rulesVersion,ready:true});
   assert.equal((await seatState()).peerReady,false,'a browser with older simulation rules stays on server authority');
@@ -84,6 +105,11 @@ test('the room resumes a direct game exactly once from overlapping input journal
   // An acknowledged HTTP retry from the previous segment must be harmless.
   await cmd(host,'checkpoint',packet(0,frames,true));
   assert.equal((await seatState()).frame,0);
+  await cmd(guest,'ready',{...failLink,link:resumed.link});
+  const handingOff=await seatState();
+  assert(handingOff.direct && handingOff.handingOff,'a live channel failure waits for the input journal');
+  assert.equal(handingOff.turn,resumed.turn);
+  assert.equal(handingOff.link,resumed.link);
 
   // On refresh the new host tab has only the server snapshot. Its empty
   // final journal can arrive before the guest finishes uploading live steps.

@@ -510,14 +510,31 @@
   }
 
   function renderTransport() {
-    const node=$('transport'), route=net.transport || {kind:'server'};
+    const route=net.transport || {kind:'server'};
     const names={direct:'设备直连', 'bot-host':'本机对战 · 三名电脑', 'local-server':'本机服务器入口', 'lan-server':'局域网服务器', server:'房间服务器'};
+    const routeName=names[route.kind] || '房间服务器';
     const rtt=Number.isFinite(route.rttMs)?' · '+Math.round(route.rttMs)+' ms':'';
-    const text=roomStatus==='reconnecting'?'正在重连…':(names[route.kind]||'房间服务器')+rtt;
-    if(node.textContent!==text)node.textContent=text;
-    $('match-room').textContent=text;
-    node.dataset.route=route.kind;
-    node.title=route.kind==='bot-host'?'本机响应操作，房间服务器同步保存对局':'当前对战数据线路与实测往返时间';
+    const waiting=net.state?.phase==='lobby' || net.state?.phase==='paused';
+    let text=routeName+rtt;
+    let detail=route.kind==='bot-host'?'本机响应操作，房间服务器同步保存对局':'当前对战数据线路与实测往返时间';
+    if(roomStatus==='reconnecting') {
+      text='正在重连…';
+      detail='正在恢复房间连接';
+    } else if(waiting && route.peerStatus==='ready') {
+      text='设备直连已就绪';
+      detail='对局开始或继续时，两台设备可以直接同步操作';
+    } else if(waiting && route.peerStatus==='connecting') {
+      text='正在尝试设备直连…';
+      detail='正在检查两台设备能否直接通信';
+    } else if(route.peerStatus==='retrying' && route.kind!=='direct') {
+      text=(waiting?routeName:text)+' · 正在重试直连';
+      detail='游戏使用服务器同步，并在后台重新尝试设备直连';
+    }
+    for(const node of [$('transport'),$('match-room')]) {
+      if(node.textContent!==text)node.textContent=text;
+      node.dataset.route=route.kind;
+      node.title=detail;
+    }
   }
 
   function renderRoomSeats(seats, session, canManage, pending) {

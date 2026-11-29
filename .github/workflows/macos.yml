@@ -9,6 +9,19 @@ permissions:
   contents: read
 
 jobs:
+  direct:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Test automatic peer recovery in two WebKit browsers
+        run: |
+          npm install --prefix "$RUNNER_TEMP/peer-test" --ignore-scripts --no-audit --no-fund playwright-core@1.64.1
+          "$RUNNER_TEMP/peer-test/node_modules/.bin/playwright-core" install webkit
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/peer-test/node_modules/playwright-core" node tests/two-player-direct-browser.cjs webkit
+
   build:
     runs-on: macos-15
     timeout-minutes: 20

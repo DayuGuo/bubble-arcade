@@ -35,6 +35,7 @@ const rooms = new Map();
 const quotas = new Map();
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const graceMs = 90_000;
+const firstLinkRetry = 1500;
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -58,7 +59,8 @@ function newRoom(mode, map) {
   const room = {
     code: id, mode, map, phase: 'lobby', reason: null, round: 0, turn: 0, revision: 0,
     seats: Array(modeCapacity.get(mode)).fill(null), botSeats: new Set(),
-    link:0, direct:false, botHost:false, frame:0, handoff:null, game:null, sounds: [], soundId: 0,
+    link:0, linkRetryAt:0, linkRetryDelay:firstLinkRetry,
+    direct:false, botHost:false, frame:0, handoff:null, game:null, sounds: [], soundId: 0,
     createdAt: Date.now(), activeAt: Date.now(), tickAt: performance.now(), idleBroadcastAt: Date.now(),
   };
   room.seats[0] = newSeat();
@@ -85,8 +87,10 @@ function closeRoom(room, why) {
     res.end();
   }
 }
-function resetLink(room) {
+function resetLink(room, retry = false) {
   room.link++;
+  room.linkRetryAt=0;
+  room.linkRetryDelay=retry ? Math.min(60000,room.linkRetryDelay*2) : firstLinkRetry;
   for (const seat of room.seats) if (seat) {
     seat.ready = false;
     seat.pendingSignal = null;
@@ -239,8 +243,22 @@ function peerCommand(room,seat,command,data) {
   const other=room.seats[1-seat];
   if (data.link===room.link && actor.stream && other?.stream) {
     if (command==='ready') {
+      // A failed channel cannot be revived by a late ready from the same
+      // generation. Both clients wait for the server to issue the next one.
+      if (room.linkRetryAt) return;
+      if (data.retry===true && data.ready===false && data.rules===peer.rulesVersion) {
+        actor.ready=false;
+        room.linkRetryAt=Date.now()+room.linkRetryDelay;
+        if (room.direct) requestHandoff(room);
+        broadcast(room);
+        return;
+      }
       const ready = data.ready === true && data.rules === peer.rulesVersion;
-      if (actor.ready !== ready) {actor.ready=ready; broadcast(room);}
+      if (actor.ready !== ready) {
+        actor.ready=ready;
+        if (peerReady(room)) room.linkRetryDelay=firstLinkRetry;
+        broadcast(room);
+      }
     }
     else {
       const desc=data.description;
@@ -354,6 +372,12 @@ function tick() {
       else if (now-room.lastCheckpoint>2800 || mono-room.directAt-room.frame*1000/peer.hz>3200) requestHandoff(room);
       heartbeat(room, now);
       continue;
+    }
+    // Renew only the handshake. Server gameplay keeps its input turn, clock
+    // and pending actions until both clients confirm the replacement channel.
+    if (room.linkRetryAt && now>=room.linkRetryAt) {
+      resetLink(room,true);
+      if (room.phase!=='playing') broadcast(room);
     }
     if (room.phase !== 'playing') {
       heartbeat(room, now);

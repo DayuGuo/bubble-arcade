@@ -10,12 +10,13 @@ const game = require('../game.js');
 const script = fs.readFileSync(path.join(__dirname, '../net.js'), 'utf8');
 const storageKey = 'bubble-arcade-room-v1';
 
-function browserRoom(state, leave) {
+function browserRoom(state, leave, rtc = {}) {
   const seat = {code:state.code, token:'host-seat', seat:0};
   const saved = new Map([[storageKey, JSON.stringify(seat)]]);
   const commands = [];
   let events;
-  const window = {BubblePeer:peer, BubbleGame:game, addEventListener() {}};
+  const timers = new Map();
+  const window = {BubblePeer:peer, BubbleGame:game, addEventListener() {}, ...rtc.window};
   const fetch = async (url, options) => {
     const action = url.split('/').pop();
     if (action === 'seat') return Response.json({...seat, state});
@@ -25,20 +26,64 @@ function browserRoom(state, leave) {
       return new Response(body);
     }
     commands.push({action, data:JSON.parse(options.body)});
+    if (action === 'ready' && rtc.ready) return rtc.ready();
     if (action === 'leave' && leave) return leave();
     return Response.json({ok:true});
   };
   vm.runInNewContext(script, {window, location:new URL('https://rooms.example/'), document:{addEventListener() {}},
     URL, URLSearchParams, AbortController, performance, TextDecoder, fetch,
     sessionStorage:{getItem:k=>saved.get(k), setItem:(k,v)=>saved.set(k,v), removeItem:k=>saved.delete(k)},
-    setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {},
+    setTimeout() {}, clearTimeout() {},
+    setInterval(fn, ms) { timers.set(ms,fn); return ms; }, clearInterval(ms) { timers.delete(ms); },
   });
   async function event(name, data) {
     events.enqueue(new TextEncoder().encode('event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n'));
     await new Promise(resolve=>setImmediate(resolve));
   }
-  return {net:window.BubbleNet, event, commands, saved};
+  return {net:window.BubbleNet, event, commands, saved, timers};
 }
+
+test('a ready lobby keeps its server route and a failed handshake restarts with both seats', async () => {
+  const state = {code:'ABC234', phase:'lobby', players:[{connected:true},{connected:true}],
+    turn:0, revision:2, link:3, rules:peer.rulesVersion, peerReady:false};
+  const attempts = [];
+  let reports=0;
+  const client = browserRoom(state, null, {
+    window:{RTCPeerConnection:function(){}, BubblePeer:{...peer,connect(callbacks) {
+      attempts.push(callbacks);
+      return {send(){return true;},close:callbacks.closed};
+    }}},
+    ready(){
+      if (!reports++) throw new TypeError('offline');
+      return Response.json({ok:true});
+    },
+  });
+  const {net,event,commands,timers} = client;
+  await net.reconnect();
+  await event('welcome',{epoch:1});
+  await event('state',state);
+  assert.equal(net.transport.peerStatus,'connecting');
+  attempts[0].opened();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reports,1);
+  await timers.get(1500)();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reports,2,'a lost first ready is resent');
+  await event('state',{...state,revision:3,peerReady:true});
+  assert.equal(net.transport.peerStatus,'ready');
+  assert.equal(net.transport.kind,'server');
+  attempts[0].closed();
+  assert.equal(net.transport.peerStatus,'retrying');
+  assert.equal(commands.at(-1).data.retry,true);
+  await event('state',{...state,revision:4,linkRetrying:true});
+  assert.equal(attempts.length,1);
+  await event('state',{...state,revision:5,link:4});
+  assert.equal(attempts.length,2);
+  assert.equal(net.transport.peerStatus,'connecting');
+  attempts[0].closed();
+  assert.equal(net.transport.peerStatus,'connecting','old callbacks are ignored');
+  await net.leave();
+});
 
 test('a failed leave preserves the seat for retry after a network interruption', async () => {
   let calls = 0;
