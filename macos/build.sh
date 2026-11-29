@@ -23,7 +23,7 @@ pkgutil --expand-full "$work/$pkg" "$work/node-package"
 cp "$work/node-package/$pkg/Payload/usr/local/bin/node" "$contents/Helpers/node"
 chmod 755 "$contents/Helpers/node"
 cp "$work/node-package/Resources/license.rtf" "$resources/Node-LICENSE.rtf"
-lipo -verify_arch arm64 x86_64 "$contents/Helpers/node"
+lipo "$contents/Helpers/node" -verify_arch arm64 x86_64
 codesign --verify --strict "$contents/Helpers/node"
 "$contents/Helpers/node" --version
 
@@ -41,7 +41,7 @@ for arch in arm64 x86_64; do
         "$root/macos/App.swift" -framework AppKit -framework WebKit -framework CoreImage -o "$work/launcher-$arch"
 done
 lipo -create "$work/launcher-arm64" "$work/launcher-x86_64" -output "$contents/MacOS/BubbleArcade"
-lipo -verify_arch arm64 x86_64 "$contents/MacOS/BubbleArcade"
+lipo "$contents/MacOS/BubbleArcade" -verify_arch arm64 x86_64
 # Sign the outer application without replacing the Node Foundation's signature.
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
