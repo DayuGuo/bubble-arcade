@@ -3,10 +3,11 @@
 const http = require('node:http');
 const crypto = require('node:crypto');
 const os = require('node:os');
-const path = require('node:path');
-const fs = require('node:fs/promises');
+const {roomClientResolver} = require('./client-ip.cjs');
+const {loadStatic} = require('./static.cjs');
 const { createGame, mapIds } = require('./game.js');
 const peer = require('./peer.js');
+const { publicState, writeEvent, sendSignal, broadcast, heartbeat, resumeStream } = require('./room-stream.cjs');
 const systemFiles = require('node:fs');
 function virtualHost() {
   if (systemFiles.existsSync('/.dockerenv') || systemFiles.existsSync('/run/.containerenv')) return true;
@@ -22,14 +23,12 @@ const onVirtualHost=virtualHost();
 const port = Number(process.env.PORT ?? 4173);
 const host = process.env.HOST || '0.0.0.0';
 const publicOrigin = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).origin : null;
+const roomClientIP = roomClientResolver(process.env.TRUSTED_PROXY_IPS);
 const maps = new Set(mapIds);
 const emotes = new Set(['wave','heart','cheer','gg']);
 const modes = new Set(['versus', 'duo']);
-const files = new Set(['index.html', 'app.js', 'game.js', 'draw.js', 'hero.js', 'style.css', 'net.js',
-  'atlas.js', 'world-art.js', 'actors-art.js', 'object-art.js', 'peer.js', '泡泡大作战.html']);
-for (const name of systemFiles.readdirSync(path.join(__dirname, 'assets/art'))) {
-  if (/^[a-z][a-z0-9-]*\.png$/.test(name)) files.add('assets/art/' + name);
-}
+const serveStatic = loadStatic(__dirname, ['index.html', 'app.js', 'game.js', 'draw.js', 'hero.js', 'style.css',
+  'net.js', 'atlas.js', 'world-art.js', 'actors-art.js', 'object-art.js', 'peer.js', 'sync.js']);
 const rooms = new Map();
 const quotas = new Map();
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -62,28 +61,6 @@ function newRoom(mode, map) {
   rooms.set(id, room);
   return room;
 }
-function publicState(room) {
-  return {
-    code: room.code, phase: room.phase, reason: room.reason, map: room.map, mode: room.mode,
-    round:room.round, turn:room.turn, revision:room.revision, link:room.link,
-    direct:room.direct, handingOff:!!room.handoff, peerReady:room.seats.every(s=>s?.ready), frame:room.frame, soundId:room.soundId,
-    players: room.seats.map((s, seat) => ({ seat, occupied: !!s, connected: !!s?.stream })),
-    // Snapshot terrain stays self-contained so reconnects and slow readers
-    // recover from any single frame without tracking a missed delta.
-    game: room.game && peer.snapshot(room.game), sounds: room.sounds,
-  };
-}
-function writeEvent(res, name, data) {
-  return res.write('event: ' + name + '\ndata: ' + JSON.stringify(data) + '\n\n');
-}
-function broadcast(room) {
-  room.revision++;
-  const packet = 'event: state\ndata: ' + JSON.stringify(publicState(room)) + '\n\n';
-  for (const s of room.seats) {
-    if (!s?.stream || s.blockedSince) continue;
-    if (!s.stream.write(packet)) s.blockedSince = Date.now();
-  }
-}
 function clearInput(s) {
   if (s) { s.dx = 0; s.dy = 0; s.drops = 0; s.lastInput = 0; }
 }
@@ -106,7 +83,10 @@ function closeRoom(room, why) {
 }
 function resetLink(room) {
   room.link++;
-  for (const seat of room.seats) if (seat) seat.ready = false;
+  for (const seat of room.seats) if (seat) {
+    seat.ready = false;
+    seat.pendingSignal = null;
+  }
 }
 function removeGuest(room) {
   resetLink(room);
@@ -137,6 +117,8 @@ function connectStream(req, res, room, s) {
   if (room.direct) requestHandoff(room,'paused','disconnect');
   resetLink(room);
   s.stream = res;
+  s.compact = req.headers['x-bubble-state'] === 'delta-v1';
+  s.sentRevision = -1;
   s.epoch++;
   s.seq = 0; s.dropTotal=0;
   s.offlineSince = 0;
@@ -151,7 +133,7 @@ function connectStream(req, res, room, s) {
   res.flushHeaders();
   writeEvent(res, 'welcome', {epoch:s.epoch});
   broadcast(room);
-  res.on('drain', () => { if (s.stream === res) s.blockedSince = 0; });
+  res.on('drain', () => resumeStream(room, s, res));
   res.on('close', () => {
     if (s.stream !== res || !rooms.has(room.code) || !room.seats.includes(s)) return;
     s.stream = null;
@@ -240,7 +222,7 @@ function peerCommand(room,seat,command,data) {
       check(desc?.type===(seat===0?'offer':'answer') && typeof desc.sdp==='string' &&
         desc.sdp.length<=16000 && !/^a=candidate:.* typ (?!host(?: |\r?$))/m.test(desc.sdp),
         400,'直连协商数据无效。');
-      if (!other.blockedSince) writeEvent(other.stream,'signal',{link:room.link,description:{type:desc.type,sdp:desc.sdp}});
+      sendSignal(other,{link:room.link,description:{type:desc.type,sdp:desc.sdp}});
     }
   }
 }
@@ -317,11 +299,11 @@ function tick() {
     if (room.direct) {
       if (room.handoff && now>=room.handoff.until) finishHandoff(room);
       else if (now-room.lastCheckpoint>2800 || mono-room.directAt-room.frame*1000/peer.hz>3200) requestHandoff(room);
-      if (now-room.idleBroadcastAt>=5000) {broadcast(room); room.idleBroadcastAt=now;}
+      heartbeat(room, now);
       continue;
     }
     if (room.phase !== 'playing') {
-      if (now - room.idleBroadcastAt >= 5000) { broadcast(room); room.idleBroadcastAt = now; }
+      heartbeat(room, now);
       continue;
     }
     const inputs = room.seats.map(s => {
@@ -394,7 +376,7 @@ function authorize(req,room) {
   return seat;
 }
 function roomQuota(req) {
-  const ip = req.socket.remoteAddress, now = Date.now();
+  const ip = roomClientIP(req), now = Date.now();
   let quota = quotas.get(ip);
   if (!quota || now >= quota.until) {
     check(quotas.size < 4096 || quota,429,'服务器繁忙，请稍后再试。');
@@ -411,21 +393,7 @@ async function route(req, res) {
   if (!pathname.startsWith('/api/')) {
     check(req.method==='GET' || req.method==='HEAD', 405,'请求方式无效。');
     const file = pathname==='/' ? 'index.html' : pathname.slice(1);
-    check(files.has(file), 404, '文件不存在。');
-    const filename = path.join(__dirname,file);
-    const ext = path.extname(file);
-    if (ext === '.png') {
-      const info = await fs.stat(filename);
-      const etag = 'W/"' + info.size + '-' + Math.floor(info.mtimeMs) + '"';
-      res.setHeader('ETag',etag);
-      res.setHeader('Cache-Control','public, no-cache');
-      if (req.headers['if-none-match'] === etag) { res.writeHead(304); res.end(); return; }
-    } else res.setHeader('Cache-Control','no-cache');
-    const data = await fs.readFile(filename);
-    const mime = {'.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8',
-      '.css':'text/css; charset=utf-8', '.png':'image/png'}[ext];
-    res.writeHead(200,{'Content-Type':mime,'Content-Length':data.length});
-    res.end(req.method==='HEAD' ? undefined : data);
+    check(await serveStatic(req, res, file, url.searchParams.get('v')), 404, '文件不存在。');
     return;
   }
   // Browser POSTs are same-origin only. Authentication uses per-seat bearer

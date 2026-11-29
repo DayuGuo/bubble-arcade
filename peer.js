@@ -14,6 +14,29 @@
   function advance(game, frame) {
     game.update(1 / hz, [decode(frame % 18), decode(Math.floor(frame / 18))]);
   }
+  // Ordered RTC peers replay the same fixed steps as the fallback server.
+  // Validate the whole batch before applying any one-shot input.
+  function replay(game, previous, end, frames) {
+    if (!Number.isSafeInteger(end) || !Array.isArray(frames) || !frames.length ||
+        frames.length > historySize || end !== previous + frames.length ||
+        !frames.every(frame => Number.isInteger(frame) && frame >= 0 && frame < 324)) return false;
+    for (const frame of frames) advance(game, frame);
+    return true;
+  }
+  // The server closes a handoff barrier after 1800 ms. Leave time for the
+  // second request if the first one stalls, and resend the identical journal.
+  async function sendFinalCheckpoint(post, stillCurrent) {
+    const deadline = performance.now() + 1600;
+    try {
+      await post(650);
+    } catch (error) {
+      if (error.status && error.status < 500 && ![408,429].includes(error.status)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 80));
+      const remaining = Math.floor(deadline - performance.now());
+      if (!stillCurrent() || remaining <= 0) throw error;
+      await post(remaining);
+    }
+  }
   function snapshot(game) {
     return {...game, update:undefined, tiles:game.tiles.map(row => row.join(''))};
   }
@@ -77,7 +100,7 @@
     }
     return {send, receive, close};
   }
-  const api = {hz, historySize, neutral, encode, advance, snapshot, connect};
+  const api = {hz, historySize, neutral, encode, advance, replay, sendFinalCheckpoint, snapshot, connect};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BubblePeer = api;
 })(typeof window !== 'undefined' ? window : globalThis);

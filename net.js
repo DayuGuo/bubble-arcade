@@ -5,11 +5,14 @@
   let session = null, state = null, status = 'closed';
   let controller = null, run = 0, epoch = 0, seq = 0, inputCycle = 0;
   let movement = {dx:0, dy:0}, lastSent = {dx:0, dy:0}, pendingDrops = 0;
-  let inputInFlight = 0, dropTotal = 0, lastSentAt = 0, inputTimer = null;
+  let inputInFlight = 0, inputAck = 0, dropTotal = 0, lastSentAt = 0, inputTimer = null;
 
   const P = window.BubblePeer;
+  // Bump this capability if the deterministic simulation or step encoding changes.
+  const replayVersion = 1;
   let link = null, linkNumber = -1, linkOpen = false;
   let direct = null, serverRtt = null, peerRtt = null, lastPong = 0;
+  let serverSampleAt = -Infinity, pingSession = null;
   let rttTimer = null, frameTimer = null, transport = {kind:'server',rttMs:null};
   const loopback = host => ['localhost','127.0.0.1','[::1]','0.0.0.0'].includes(host);
   function privateHost(host) {
@@ -39,12 +42,14 @@
       if (now-lastPong>4200) link.close();
       else link.send({type:'ping',at:now});
     }
-    if (direct && !direct.stopping) return;
+    const sampleInterval = state?.phase === 'playing' ? 3000 : 6000;
+    if ((direct && !direct.stopping) || pingSession === session || now - serverSampleAt < sampleInterval) return;
     const target=session;
+    pingSession=target;
     try {
       await command('ping');
-      if (session===target) {serverRtt=Math.round(performance.now()-now);emitTransport();}
     } catch { /* Stream reconnect handles reachability. */ }
+    finally { if (pingSession===target) pingSession=null; }
   }
   function ensureLink(next) {
     if (!P || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
@@ -89,34 +94,67 @@
       return;
     }
     if (!direct || direct.stopping || msg.round!==direct.round || msg.turn!==direct.turn) return;
-    if (session.seat===0 && msg.type==='input') {
+    if (session.seat===0 && msg.type==='follow' && msg.replay===replayVersion) {
+      direct.replaying=true;
+    } else if (session.seat===0 && msg.type==='input') {
       if (!Number.isInteger(msg.value) || msg.value<0 || msg.value>=18 || direct.game.countdown>0) return;
       direct.remoteInput=msg.value%9;
       if (msg.value>=9) direct.remoteDrops=Math.min(3,direct.remoteDrops+1);
       direct.remoteAt=performance.now();
+    } else if (session.seat===1 && msg.type==='steps') {
+      if (!direct.replaying || !P.replay(direct.game,direct.frame,msg.frame,msg.frames)) {
+        // A gap on an ordered stream makes further deltas unusable. Closing
+        // also tells the host to request handoff if our HTTP request is lost.
+        link.close();
+        return;
+      }
+      rememberSteps(direct,msg.frames);
+      direct.lastFrameAt=performance.now();
+      publishDirect(direct);
     } else if (session.seat===1 && msg.type==='frame') {
       if (!Number.isSafeInteger(msg.frame) || msg.frame<=direct.frame || !Array.isArray(msg.frames) ||
-        msg.frames.length>P.historySize || !msg.game || !Array.isArray(msg.sounds)) return;
+        msg.frames.length>Math.min(msg.frame,P.historySize) || !msg.game || !Array.isArray(msg.sounds)) return;
       direct.frame=msg.frame; direct.history=msg.frames;
       direct.lastFrameAt=performance.now();
+      if (msg.replay===replayVersion && typeof P.replay==='function') {
+        direct.sounds=msg.sounds;
+        direct.soundId=msg.sounds.at(-1)?.id ?? direct.soundId;
+        restoreSimulation(direct,msg.game);
+        // An older host will keep sending its original full frames. A new
+        // host switches only after this guest has a matching starting point.
+        if (!direct.replaying) {
+          direct.replaying=link.send({type:'follow',replay:replayVersion,round:direct.round,turn:direct.turn});
+        }
+      }
       state={...state,frame:msg.frame,game:msg.game,sounds:msg.sounds};
       notify('state',state);
     }
+  }
+  function restoreSimulation(d, snapshot) {
+    d.game=window.BubbleGame.createGame({snapshot,sound(name,detail) {
+      d.sounds.push({id:++d.soundId,name,detail:detail??null});
+      if (d.sounds.length>16) d.sounds.shift();
+    }});
+  }
+  function rememberSteps(d, frames) {
+    d.frame+=frames.length;
+    d.history.push(...frames);
+    if (d.history.length>P.historySize) d.history.splice(0,d.history.length-P.historySize);
+  }
+  function publishDirect(d, game=P.snapshot(d.game)) {
+    state={...state,frame:d.frame,game,sounds:d.sounds};
+    notify('state',state);
   }
   function initDirect(next) {
     direct={
       round:next.round, turn:next.turn, frame:next.frame, ack:next.frame, history:[],
       sounds:[...next.sounds], soundId:next.soundId, stopping:false, sending:false,
       remoteInput:P.neutral, remoteDrops:0, remoteAt:0, lastFrameAt:performance.now(),
-      clock:performance.now(), lastBatchAt:0,
+      clock:performance.now(), lastBatchAt:performance.now(), keyframe:next.frame, replaying:false,
     };
-    if (session.seat===0) {
-      const active=direct;
-      active.game=window.BubbleGame.createGame({snapshot:next.game,sound(name,detail) {
-        active.sounds.push({id:++active.soundId,name,detail:detail??null});
-        if (active.sounds.length>16) active.sounds.shift();
-      }});
-    }
+    if (session.seat===0) restoreSimulation(direct,next.game);
+    clearInterval(frameTimer);
+    frameTimer=setInterval(stepDirect,session.seat===0 ? 12 : 150);
     emitTransport();
   }
   function stopDirect(askServer) {
@@ -132,29 +170,41 @@
     emitTransport();
   }
   async function sendBatch(d, final=false) {
-    if (direct!==d || (!final && d.sending)) return;
-    const end=d.frame, first=end-d.history.length;
-    const data={round:d.round,turn:d.turn,first,frames:[...d.history],final};
-    if (!final && !d.history.length) return;
-    d.sending=true; d.lastBatchAt=performance.now();
+    if (direct!==d || (final ? d.finalSent : d.sending || d.ack===d.frame)) return;
+    const end=d.frame, earliest=end-d.history.length;
+    // Routine checkpoints send only what the server hasn't acknowledged.
+    // During a handoff both seats can contribute their overlapping journals.
+    const first=final ? earliest : d.ack;
+    const data={round:d.round,turn:d.turn,first,frames:d.history.slice(first-earliest),final};
+    if (final) d.finalSent=true;
+    else d.sending=true;
+    d.lastBatchAt=performance.now();
     try {
-      await command('checkpoint',data);
+      if (final) {
+        const target=session, generation=run;
+        await P.sendFinalCheckpoint(timeout=>command('checkpoint',data,timeout),
+          ()=>direct===d && d.stopping && session===target && run===generation &&
+              status==='connected' && state?.round===d.round && state.turn===d.turn);
+      } else await command('checkpoint',data);
       d.ack=Math.max(d.ack,end);
     } catch {
-      if (!final && direct===d && !d.stopping && d.frame-d.ack>P.hz) stopDirect(true);
-    } finally {d.sending=false;}
+      if (!final) {
+        d.retryAfter=performance.now()+250;
+        if (direct===d && !d.stopping && d.frame-d.ack>2*P.hz) stopDirect(true);
+      }
+    } finally {if (!final) d.sending=false;}
   }
   function stepDirect() {
     const d=direct;
     if (!d || d.stopping || !state || status!=='connected') return;
     const now=performance.now();
-    if (!linkOpen || (!d.game && now-d.lastFrameAt>2000)) {stopDirect(true); return;}
-    if (!d.game) return;
+    if (!linkOpen || (session.seat===1 && now-d.lastFrameAt>2000)) {stopDirect(true); return;}
+    if (session.seat!==0) return;
     if (d.frame-d.ack>=P.historySize-4) {stopDirect(true); return;}
     // Avoid a burst of catch-up ticks when the host's tab has been suspended.
     const period=1000/P.hz;
     d.clock=Math.max(d.clock,now-3*period);
-    let changed=false;
+    const frames=[];
     while (!d.game.result && d.clock+period<=now) {
       const mine=P.encode({...movement,drop:pendingDrops>0});
       if (pendingDrops>0) pendingDrops--;
@@ -162,19 +212,21 @@
       const frame=mine+18*(theirs+(d.remoteDrops>0?9:0));
       if (d.remoteDrops>0) d.remoteDrops--;
       P.advance(d.game,frame);
-      d.clock+=period; d.frame++;
-      d.history.push(frame);
-      if (d.history.length>P.historySize) d.history.shift();
-      changed=true;
+      d.clock+=period;
+      frames.push(frame);
     }
-    if (changed) {
+    if (frames.length) {
+      rememberSteps(d,frames);
       const game=P.snapshot(d.game);
-      const frame={type:'frame',round:d.round,turn:d.turn,frame:d.frame,frames:d.history,game,sounds:d.sounds};
-      link.send(frame);
-      state={...state,frame:d.frame,game,sounds:d.sounds};
-      notify('state',state);
+      if (d.replaying && d.frame-d.keyframe<5*P.hz) {
+        link.send({type:'steps',round:d.round,turn:d.turn,frame:d.frame,frames});
+      } else {
+        d.keyframe=d.frame;
+        link.send({type:'frame',replay:replayVersion,round:d.round,turn:d.turn,frame:d.frame,frames:d.history,game,sounds:d.sounds});
+      }
+      publishDirect(d,game);
     }
-    if (now-d.lastBatchAt>=450 || (d.game.result && d.ack<d.frame)) void sendBatch(d);
+    if ((now-d.lastBatchAt>=800 || d.game.result) && now>=(d.retryAfter || 0)) void sendBatch(d);
   }
 
   function notify(name, value) {
@@ -189,7 +241,7 @@
   function resetInput() {
     inputCycle++;
     movement = {dx:0,dy:0}; lastSent = {dx:0,dy:0};
-    inputInFlight = 0; dropTotal=0; pendingDrops = 0; lastSentAt = 0;
+    inputInFlight = 0; inputAck=0; dropTotal=0; pendingDrops = 0; lastSentAt = 0;
   }
   function updateState(next) {
     if (!session || session.code !== next.code || (state && state.revision > next.revision)) return;
@@ -205,6 +257,7 @@
       else if (!linkOpen && direct && !direct.stopping) stopDirect(true);
     } else if (direct) {
       direct=null;
+      clearInterval(frameTimer); frameTimer=null;
       resetInput(); emitTransport();
     }
     state = next;
@@ -239,8 +292,9 @@
   }
   async function request(url, options = {}) {
     ensureHttp();
+    const started=performance.now();
     const abort = new AbortController();
-    const timer = setTimeout(()=>abort.abort(), 7500);
+    const timer = setTimeout(()=>abort.abort(), options.timeout ?? 7500);
     const headers = {};
     if (['localhost','127.0.0.1','[::1]','0.0.0.0'].includes(location.hostname))headers['X-Lan-Invite']='1';
     if (options.token) headers.Authorization='Bearer '+options.token;
@@ -252,6 +306,12 @@
       try {data=await res.json();} catch {throw new Error('当前地址没有运行泡泡大作战联机服务器。');}
       if (!res.ok) {
         const error = new Error(data.error || '联机请求失败。'); error.status=res.status; throw error;
+      }
+      // Input acknowledgements already measure a full trip to the room.
+      // Reserve dedicated HTTP pings for periods without accepted commands.
+      const now=performance.now();
+      if (options.token && options.token===session?.token && now-serverSampleAt>=1200) {
+        serverSampleAt=now; serverRtt=Math.round(now-started); emitTransport();
       }
       return data;
     } catch (error) {
@@ -275,8 +335,7 @@
     state=null; epoch=0; seq=0; resetInput();
     try {sessionStorage.setItem(storageKey,JSON.stringify({code:session.code,token:session.token}));} catch {}
     setStatus('reconnecting');
-    serverRtt=null; emitTransport();
-    if(!frameTimer)frameTimer=setInterval(stepDirect,12);
+    serverSampleAt=-Infinity; serverRtt=null; emitTransport();
     if(!rttTimer)rttTimer=setInterval(measure,1500);
     if(!inputTimer)inputTimer=setInterval(()=>void sendInput(),40);
     updateState(payload.state);
@@ -286,7 +345,7 @@
   function safeSession() {
     return session ? {code:session.code,seat:session.seat,inviteUrl:session.inviteUrl} : null;
   }
-  function parseEvent(frame, id) {
+  function parseEvent(frame, id, wire) {
     if (id !== run || !session) return;
     const lines = frame.split('\n');
     const type = lines.find(l=>l.startsWith('event: '))?.slice(7);
@@ -300,7 +359,12 @@
     }
     else if (type==='emote') notify('emote',data);
     else if (type==='handoff' && data.round===direct?.round) stopDirect(false);
-    else if (type==='state') updateState(data);
+    else if (type==='state' || type==='patch') {
+      // WebRTC can advance the displayed state independently. The baseline
+      // belongs only to this SSE stream, including after reconnect or handoff.
+      wire.snapshot=type==='state' ? data : window.BubbleSync.apply(wire.snapshot,data);
+      updateState(wire.snapshot);
+    }
     else if (type==='closed') {
       const closedByHost = data.why==='host-left' && session.seat===1;
       unbind(data.why==='expired'||closedByHost?'expired':'closed');
@@ -313,18 +377,20 @@
       const opening=controller;
       const openTimer=setTimeout(()=>opening.abort(),12000);
       try {
-        const res=await fetch(endpoint(session,'stream'),{headers:{Authorization:'Bearer '+session.token},
+        const headers={Authorization:'Bearer '+session.token};
+        if(window.BubbleSync)headers['X-Bubble-State']='delta-v1';
+        const res=await fetch(endpoint(session,'stream'),{headers,
           signal:controller.signal,cache:'no-store'});
         clearTimeout(openTimer);
         if (id!==run) return;
         if (res.status===401 || res.status===404) {unbind('expired');return;}
         if (!res.ok || !res.body) throw new Error('stream');
-        const reader=res.body.getReader(), decoder=new TextDecoder();
+        const reader=res.body.getReader(), decoder=new TextDecoder(), wire={snapshot:null};
         let text='';
-        const currentController=controller;
+        const currentController=controller, openedAt=performance.now();
         let timer;
-        // Idle rooms get a fresh snapshot every five seconds. An absence of
-        // bytes for much longer also catches network drops with no TCP close.
+        // Heartbeat comments keep an idle or direct room observable even
+        // when no room state has changed.
         try {
           while (id===run) {
             timer=setTimeout(()=>currentController.abort(),15000);
@@ -334,17 +400,19 @@
             text+=decoder.decode(chunk.value,{stream:true});
             let end;
             while((end=text.indexOf('\n\n'))>=0) {
-              parseEvent(text.slice(0,end),id); text=text.slice(end+2);
+              parseEvent(text.slice(0,end),id,wire); text=text.slice(end+2);
             }
             if(text.length>256000)throw new Error('stream');
-            retry=300;
+            if (performance.now()-openedAt>=5000) retry=300;
           }
         } finally {clearTimeout(timer);reader.releaseLock();}
       } catch { /* Re-open the same authenticated seat on a transient disconnect. */ }
       finally {clearTimeout(openTimer);}
       if (id!==run || !session) return;
       controller.abort(); epoch=0; if(direct)direct.stopping=true; closeLink(); resetInput(); setStatus('reconnecting'); emitTransport();
-      await new Promise(resolve=>setTimeout(resolve,retry));
+      // Multiple rooms can lose the same access point or reverse proxy.
+      // Spread retries and reset the backoff only after a stable connection.
+      await new Promise(resolve=>setTimeout(resolve,retry*(.75+.25*Math.random())));
       retry=Math.min(4000,retry*2);
     }
   }
@@ -352,17 +420,17 @@
     if (!session) throw new Error('请先创建或加入房间。');
     return session;
   }
-  async function command(action,data={}) {
+  async function command(action,data={},timeout) {
     const target=requireSession();
     if(status!=='connected')throw new Error('正在重新连接房间，请稍候。');
-    return request(endpoint(target,action),{token:target.token,data});
+    return request(endpoint(target,action),{token:target.token,data,timeout});
   }
   async function sendInput() {
     if (inputInFlight>=4 || !epoch || !session || status!=='connected' || state?.phase!=='playing') return;
     const now=performance.now();
     if (!direct && now-lastSentAt<38) return;
     const different=movement.dx!==lastSent.dx || movement.dy!==lastSent.dy;
-    if (!different && !pendingDrops && (!(movement.dx||movement.dy)||now-lastSentAt<200)) return;
+    if (!different && !pendingDrops && (!(movement.dx||movement.dy)||now-lastSentAt<300)) return;
     if (direct || state.direct) {
       if (!direct || direct.stopping || session.seat===0 || !linkOpen) return;
       const drop=pendingDrops>0;
@@ -381,11 +449,14 @@
       // Direction packets can overtake a slow request. The cumulative drop
       // counter lets the server apply one-shot inputs exactly once.
       for(let attempt=0;attempt<2;attempt++) {
-        try {await request(endpoint(target,'input'),{token:target.token,data});break;}
-        catch(error){if(attempt||error.status||cycle!==inputCycle)throw error;}
+        try {
+          await request(endpoint(target,'input'),{token:target.token,data});
+          if (cycle===inputCycle) inputAck=Math.max(inputAck,data.seq);
+          break;
+        } catch(error){if(attempt||error.status||cycle!==inputCycle||data.seq<=inputAck)throw error;}
       }
     } catch {
-      if(cycle===inputCycle)controller?.abort();
+      if(cycle===inputCycle && data.seq>inputAck)controller?.abort();
     } finally {
       if(cycle===inputCycle)inputInFlight--;
     }

@@ -45,7 +45,8 @@ def build():
     standalone = SCRIPT.sub(inline_script, STYLESHEET.sub(inline_style, template))
     license_text = (ROOT / 'LICENSE').read_text(encoding='utf-8').rstrip()
     standalone = standalone.replace('<html lang="zh-CN">', f'<!--\n{license_text}\n-->\n<html lang="zh-CN">', 1)
-    files = dict.fromkeys(['index.html', *styles, *scripts, *assets, 'server.cjs',
+    files = dict.fromkeys(['index.html', *styles, *scripts, *assets, 'server.cjs', 'room-stream.cjs',
+                           'static.cjs', 'client-ip.cjs',
                            'README.md', 'LICENSE', LAUNCHER, 'Dockerfile', 'package_game.py',
                            *(path.relative_to(ROOT).as_posix() for path in sorted((ROOT / 'docs').glob('*')) if path.is_file()),
                            *(str(path.relative_to(ROOT)) for path in sorted((ROOT / 'tests').glob('*.test.cjs')))])

@@ -2,7 +2,8 @@
 (() => {
   'use strict';
   const embedded = window.BubbleEmbeddedArt || {};
-  window.BubbleAssetURL = path => embedded[path] || path;
+  const versions = window.BubbleArtVersions || {};
+  window.BubbleAssetURL = path => embedded[path] || (versions[path] ? path + '?v=' + versions[path] : path);
   window.loadBubblePNG = async path => {
     const image = new Image();
     image.src = window.BubbleAssetURL(path);

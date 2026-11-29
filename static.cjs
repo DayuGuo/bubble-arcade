@@ -1,0 +1,94 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const {createHash} = require('node:crypto');
+const {gzipSync} = require('node:zlib');
+const {pipeline} = require('node:stream/promises');
+
+const mime = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.png': 'image/png',
+};
+
+function digest(bytes) {
+  return createHash('sha256').update(bytes).digest('hex').slice(0, 24);
+}
+
+function acceptsGzip(header = '') {
+  return header.split(',').some(entry => {
+    const [name, weight] = entry.trim().toLowerCase().split(/\s*;\s*q\s*=\s*/);
+    return name === 'gzip' && (weight === undefined || Number(weight) > 0);
+  });
+}
+
+function matchesTag(header = '', tag) {
+  return header.split(',').some(value => {
+    const candidate = value.trim();
+    return candidate === '*' || candidate.replace(/^W\//, '') === '"' + tag + '"';
+  });
+}
+
+// A running game server and its browser scripts use the same release. Keep
+// these small resources shared across rooms, including the encoded variants.
+function loadStatic(root, scripts) {
+  const files = new Map();
+  const versions = {};
+  for (const name of fs.readdirSync(path.join(root, 'assets/art'))) {
+    if (!/^[a-z][a-z0-9-]*\.png$/.test(name)) continue;
+    const file = 'assets/art/' + name;
+    const body = fs.readFileSync(path.join(root, file));
+    const tag = digest(body);
+    versions[file] = tag;
+    files.set(file, {body, tag, mime: mime['.png']});
+  }
+  for (const file of scripts) {
+    let body = fs.readFileSync(path.join(root, file));
+    if (file === 'atlas.js') {
+      const manifest = 'window.BubbleArtVersions=' + JSON.stringify(versions) + ';\n';
+      body = Buffer.concat([Buffer.from(manifest), body]);
+    }
+    files.set(file, {body, tag: digest(body), compressed: gzipSync(body), mime: mime[path.extname(file)]});
+  }
+  // The standalone download already contains all PNGs. Stream it from disk so
+  // browsers sharing the online game do not also reserve a copy in memory.
+  const standalone = '泡泡大作战.html';
+  return async function serve(req, res, file, version) {
+    const asset = files.get(file);
+    if (!asset && file !== standalone) return false;
+    let size, tag, bytes;
+    if (asset) {
+      tag = asset.tag;
+      bytes = asset.body;
+      if (asset.compressed) {
+        res.setHeader('Vary', 'Accept-Encoding');
+        if (acceptsGzip(req.headers['accept-encoding'])) {
+          bytes = asset.compressed;
+          res.setHeader('Content-Encoding', 'gzip');
+        }
+      }
+      size = bytes.length;
+    } else {
+      const stat = await fs.promises.stat(path.join(root, standalone));
+      size = stat.size;
+      tag = size + '-' + stat.mtimeMs;
+    }
+    const immutable = asset?.mime === mime['.png'] && version === tag;
+    res.setHeader('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
+    res.setHeader('ETag', 'W/"' + tag + '"');
+    if (matchesTag(req.headers['if-none-match'], tag)) {
+      res.writeHead(304);
+      res.end();
+      return true;
+    }
+    res.writeHead(200, {'Content-Type': asset?.mime || mime['.html'], 'Content-Length': size});
+    if (req.method === 'HEAD') res.end();
+    else if (asset) res.end(bytes);
+    else await pipeline(fs.createReadStream(path.join(root, standalone)), res);
+    return true;
+  };
+}
+
+module.exports = {loadStatic};
