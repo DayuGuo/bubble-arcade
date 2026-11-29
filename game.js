@@ -1,0 +1,489 @@
+(function (root) {
+  'use strict';
+
+  const WIDTH = 15;
+  const HEIGHT = 11;
+  const ROUND_TIME = 120;
+  const FUSE = 2.45;
+  const SPLASH_TIME = 0.43;
+  const RADIUS = 0.22;
+  const PUSH_HOLD = 0.40;
+  const PUSH_SLIDE = 0.18;
+  const DIRECTIONS = [
+    { x: 1, y: 0, name: 'right' },
+    { x: 0, y: 1, name: 'down' },
+    { x: -1, y: 0, name: 'left' },
+    { x: 0, y: -1, name: 'up' },
+  ];
+  const ITEM_TYPES = ['capacity', 'power', 'speed'];
+
+  // Each row describes the left half, including the centre. Mirror it so both
+  // teams have the same routes, power-ups and cover at the start of a round.
+  const MAP_HALVES = {
+    harbor: [
+      '########', '#...X..+', '#.#.#+#.', '#...+...', '#+#+#.#.',
+      '#.+..+..', '#.#+#.#.', '#...+..+', '#.#.#+#.', '#...X...', '########',
+    ],
+    garden: [
+      '########', '#...+.+.', '#.#..+.#', '#..X#...', '#+..#.+.',
+      '#.#...#.', '#+..#..+', '#..X#...', '#.#..+.#', '#...+.+.', '########',
+    ],
+    market: [
+      '########', '#...++..', '#.#...#.', '#..X.+..', '#+##.#+.',
+      '#...+..+', '#.##.#+.', '#..X.+..', '#.#...#.', '#...++..', '########',
+    ],
+    // Three pools around a stone reef. Break through the thin crate
+    // partitions to cross behind someone holding the middle channel.
+    reef: [
+      '########', '#...X...', '#..##..+', '#+....#.', '#..#+..#',
+      '#.+#....', '#..#+..#', '#+....#.', '#..##..+', '#...X...', '########',
+    ],
+    // Long sightlines across the rink, with pockets behind the side walls
+    // and two lines of breakable cover on the approach.
+    snow: [
+      '########', '#...X..+', '#.#...#.', '#..++...', '#.###..+',
+      '#.......', '#.###..+', '#..++...', '#.#...#.', '#...X..+', '########',
+    ],
+    // Twin galleries and a central chamber. Opening any gallery door
+    // creates a short flank around the paired pillars.
+    ruins: [
+      '########', '#...++..', '#..#..#.', '#.##+.#.', '#..X....',
+      '#+.#.##+', '#..X....', '#.##+.#.', '#..#..#.', '#...++..', '########',
+    ],
+    // Regular orchard rows make long north/south lanes. The staggered
+    // hedges interrupt movement from side to side until cleared.
+    orchard: [
+      '########', '#....+..', '#.#X#.#+', '#.+...+.', '#.#.#.#.',
+      '#..+.+..', '#.#.#.#.', '#...+..+', '#.#X#.#+', '#....+..', '########',
+    ],
+    // The solid central ridge has three crossings. Their crate gates
+    // control how soon players can switch sides or cover a second bridge.
+    lava: [
+      '########', '#...++.#', '#.#..#..', '#..#X..#', '#+....##',
+      '#.##.+.+', '#+....##', '#..#X..#', '#.#..#..', '#...++.#', '########',
+    ],
+  };
+  const SPAWNS = [[1, 1], [1, 9], [13, 1], [13, 9]];
+  const key = (x, y) => y * WIDTH + x;
+  const at = p => ({ x: Math.floor(p.x), y: Math.floor(p.y) });
+  const manhattan = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  const isCrate = tile => tile === '+' || tile === 'X';
+
+  function createGame(options = {}) {
+    const mode = ['team', 'solo', 'duo', 'versus'].includes(options.mode) ? options.mode : 'team';
+    const map = Object.hasOwn(MAP_HALVES, options.map) ? options.map : 'harbor';
+    const random = options.random || Math.random;
+    const sound = typeof options.sound === 'function' ? options.sound : () => {};
+    const tiles = MAP_HALVES[map].map(half => [...half, ...half.slice(0, -1).split('').reverse()]);
+    const spawns = mode === 'versus' ? [SPAWNS[0], SPAWNS[2]] : SPAWNS;
+    const twoHumans = mode === 'duo' || mode === 'versus';
+    const players = spawns.map(([x, y], id) => ({
+      id, x: x + 0.5, y: y + 0.5, dir: 'down',
+      team: mode === 'solo' || mode === 'versus' ? id : Math.floor(id / 2),
+      bot: id >= (twoHumans ? 2 : 1),
+      alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
+      target: null, think: 0.20 + random() * 0.35, cooldown: 0,
+      moving: false, push: null, trappedBy: null, kos: 0, rescues: 0, crates: 0, items: 0,
+    }));
+    const game = {
+      mode, map, tiles, players, bombs: [], blasts: [], items: [], pushes: [],
+      countdown: options.countdown === 0 ? 0 : 3,
+      timeLeft: ROUND_TIME, result: null,
+      stats: { elapsed: 0, kos: 0, rescues: 0, crates: 0, items: 0 }, update,
+    };
+    [[3, 2, 'capacity'], [11, 2, 'capacity'], [5, 5, 'power'], [9, 5, 'power'],
+     [3, 8, 'speed'], [11, 8, 'speed']].forEach(([x, y, type]) => {
+      if (tiles[y][x] === '.') game.items.push({ x, y, type });
+    });
+
+    const bombAt = (x, y) => game.bombs.find(b => b.x === x && b.y === y);
+    const open = (x, y) => tiles[y] && tiles[y][x] === '.';
+    const canEnter = (x, y) => open(x, y) && !bombAt(x, y);
+
+    function placeBomb(p) {
+      const { x, y } = at(p);
+      if (p.trapped || !p.alive || bombAt(x, y) ||
+          game.bombs.filter(b => b.owner === p.id).length >= p.capacity) return false;
+      const inSplash = game.blasts.some(b => b.x === x && b.y === y);
+      game.bombs.push({ x, y, owner: p.id, power: p.power, timer: inSplash ? 0 : FUSE });
+      sound('drop', p.id);
+      return true;
+    }
+
+    function footprint(bomb) {
+      const cells = [{ x: bomb.x, y: bomb.y }];
+      for (const d of DIRECTIONS) {
+        for (let n = 1; n <= bomb.power; n++) {
+          const x = bomb.x + d.x * n;
+          const y = bomb.y + d.y * n;
+          if (!tiles[y] || tiles[y][x] === '#') break;
+          cells.push({ x, y });
+          if (isCrate(tiles[y][x]) || bombAt(x, y)) break;
+        }
+      }
+      return cells;
+    }
+
+    function detonate() {
+      const pending = game.bombs.filter(b => b.timer <= 0);
+      if (!pending.length) return;
+      const exploded = new Set(pending);
+      const covered = new Map();
+      for (let i = 0; i < pending.length; i++) {
+        const bomb = pending[i];
+        for (const cell of footprint(bomb)) {
+          const k = key(cell.x, cell.y);
+          if (!covered.has(k)) covered.set(k, { ...cell, owner: bomb.owner, ttl: SPLASH_TIME });
+          const next = bombAt(cell.x, cell.y);
+          if (next && !exploded.has(next)) {
+            exploded.add(next);
+            pending.push(next);
+          }
+        }
+      }
+      game.bombs = game.bombs.filter(b => !exploded.has(b));
+      game.blasts = game.blasts.filter(b => !covered.has(key(b.x, b.y)));
+      game.items = game.items.filter(item => !covered.has(key(item.x, item.y)));
+      for (const blast of covered.values()) {
+        game.blasts.push(blast);
+        if (!isCrate(tiles[blast.y][blast.x])) continue;
+        tiles[blast.y][blast.x] = '.';
+        players[blast.owner].crates++;
+        if (blast.owner === 0) game.stats.crates++;
+        if (random() < 0.52) {
+          const type = ITEM_TYPES[Math.floor(random() * ITEM_TYPES.length)];
+          game.items.push({ x: blast.x, y: blast.y, type });
+        }
+      }
+      sound('burst');
+    }
+
+    function move(p, dx, dy, distance) {
+      if (!dx && !dy) return false;
+      dx = Math.sign(dx);
+      dy = dx ? 0 : Math.sign(dy);
+      p.dir = dx ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+      const start = at(p);
+      const offAxis = dx ? 'y' : 'x';
+      const axis = dx ? 'x' : 'y';
+      const sign = dx || dy;
+      const centerOffset = start[offAxis] + 0.5 - p[offAxis];
+      // Ease around a corner when the new lane is open. If it is blocked,
+      // holding a perpendicular direction should never drag us into a wall.
+      const nextTile = tiles[start.y + dy][start.x + dx];
+      if (Math.abs(centerOffset) > 0.001 && nextTile !== 'X' && !canEnter(start.x + dx, start.y + dy)) return false;
+      const correction = Math.min(Math.abs(centerOffset), distance);
+      p[offAxis] += Math.sign(centerOffset) * correction;
+      distance -= correction;
+      const before = p[axis];
+      const forward = before + sign * (distance + RADIUS);
+      const nextX = dx ? Math.floor(forward) : start.x;
+      const nextY = dy ? Math.floor(forward) : start.y;
+      if ((nextX !== start.x || nextY !== start.y) && !canEnter(nextX, nextY)) {
+        p[axis] = sign > 0 ? start[axis] + 1 - RADIUS : start[axis] + RADIUS;
+      } else {
+        p[axis] += sign * distance;
+      }
+      return Math.abs(p[axis] - before) + correction > 0.0001;
+    }
+
+    function canPushInto(x, y) {
+      if (!canEnter(x, y)) return false;
+      if (game.items.some(i => i.x === x && i.y === y) ||
+          game.blasts.some(b => b.x === x && b.y === y) ||
+          game.pushes.some(s => s.fromX === x && s.fromY === y)) return false;
+      return !players.some(p => p.alive &&
+        Math.abs(p.x - (x + 0.5)) < 0.5 + RADIUS - 1e-6 &&
+        Math.abs(p.y - (y + 0.5)) < 0.5 + RADIUS - 1e-6);
+    }
+
+    function pressCrate(p, input, dt) {
+      const dx = Math.sign(input.dx || 0);
+      const dy = dx ? 0 : Math.sign(input.dy || 0);
+      const current = at(p);
+      const x = current.x + dx, y = current.y + dy;
+      // The player must be physically against the face; a held direction in
+      // the adjacent square, or a turn from another lane, isn't a push yet.
+      const contactX = p.x + dx * RADIUS;
+      const contactY = p.y + dy * RADIUS;
+      const onFace = Math.abs(contactX - (x + 0.5 - dx * 0.5)) < 0.015 &&
+                     Math.abs(contactY - (y + 0.5 - dy * 0.5)) < 0.015;
+      if (p.trapped || tiles[y][x] !== 'X' || !onFace || !canPushInto(x + dx, y + dy)) {
+        p.push = null;
+        return;
+      }
+      if (!p.push || p.push.x !== x || p.push.y !== y || p.push.dx !== dx || p.push.dy !== dy) {
+        p.push = { x, y, dx, dy, held: 0 };
+      }
+      p.push.held += dt;
+      if (p.push.held + 1e-8 < PUSH_HOLD) return;
+      tiles[y][x] = '.';
+      tiles[y + dy][x + dx] = 'X';
+      game.pushes.push({ fromX: x, fromY: y, x: x + dx, y: y + dy,
+                         ttl: PUSH_SLIDE, duration: PUSH_SLIDE });
+      p.push = null;
+      sound('push', p.id);
+    }
+
+    // Earliest arrival of water in each square. Propagate ignition time through
+    // linked balloons as well, so a bot can spot a short fuse in the next lane.
+    function threatMap(extra) {
+      const bombs = extra ? [...game.bombs, extra] : game.bombs;
+      const risks = new Map();
+      const timers = bombs.map(b => b.timer);
+      const zones = bombs.map(footprint);
+      const indexes = new Map(bombs.map((b, i) => [key(b.x, b.y), i]));
+      for (let pass = 0; pass < bombs.length; pass++) {
+        let changed = false;
+        for (let i = 0; i < bombs.length; i++) {
+          for (const cell of zones[i]) {
+            const j = indexes.get(key(cell.x, cell.y));
+            if (j !== undefined && timers[i] < timers[j]) {
+              timers[j] = timers[i];
+              changed = true;
+            }
+          }
+        }
+        if (!changed) break;
+      }
+      zones.forEach((zone, i) => zone.forEach(cell => {
+        const k = key(cell.x, cell.y);
+        risks.set(k, Math.min(risks.get(k) ?? Infinity, timers[i]));
+      }));
+      game.blasts.forEach(b => risks.set(key(b.x, b.y), 0));
+      return risks;
+    }
+
+    function reachable(p, risks) {
+      const start = at(p);
+      const nodes = [{ ...start, depth: 0, first: null }];
+      const visited = new Set([key(start.x, start.y)]);
+      const rotation = Math.floor(random() * 4);
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        for (let n = 0; n < 4; n++) {
+          const d = DIRECTIONS[(n + rotation) % 4];
+          const x = node.x + d.x, y = node.y + d.y, k = key(x, y);
+          if (visited.has(k) || !canEnter(x, y)) continue;
+          const depth = node.depth + 1;
+          const danger = risks.get(k);
+          if (danger !== undefined && danger < (depth + 0.45) / p.speed) continue;
+          visited.add(k);
+          nodes.push({ x, y, depth, first: node.first || { x, y } });
+        }
+      }
+      return nodes;
+    }
+
+    function nearbyCrate(node) {
+      return DIRECTIONS.some(d => isCrate(tiles[node.y + d.y][node.x + d.x]));
+    }
+
+    function inRange(node, other, power) {
+      const dest = at(other);
+      if (node.x !== dest.x && node.y !== dest.y) return false;
+      const distance = manhattan(node, dest);
+      if (distance > power) return false;
+      const dx = Math.sign(dest.x - node.x), dy = Math.sign(dest.y - node.y);
+      for (let n = 1; n < distance; n++) {
+        if (!open(node.x + dx * n, node.y + dy * n)) return false;
+      }
+      return true;
+    }
+
+    function chooseStep(p) {
+      const current = at(p);
+      const risks = threatMap();
+      const nodes = reachable(p, risks);
+      const threatened = risks.has(key(current.x, current.y));
+      if (threatened) {
+        const escape = nodes.find(n => !risks.has(key(n.x, n.y)));
+        return escape ? escape.first : null;
+      }
+      const enemies = players.filter(other => other.team !== p.team && other.alive);
+      const trapped = players.filter(other => other.id !== p.id && other.alive && other.trapped);
+      const canPlace = !p.cooldown && game.bombs.filter(b => b.owner === p.id).length < p.capacity;
+      const enemyInRange = enemies.some(other => !other.trapped && inRange(current, other, p.power));
+      if (canPlace && (enemyInRange || nearbyCrate(current)) && !trapped.some(t => manhattan(current, at(t)) <= 2)) {
+        const future = threatMap({ ...current, power: p.power, timer: FUSE });
+        const escape = reachable(p, future).find(n => !future.has(key(n.x, n.y)));
+        if (escape && placeBomb(p)) {
+          p.cooldown = 0.9 + random() * 0.7;
+          return escape.first;
+        }
+      }
+      let best = Infinity, step = null;
+      for (const n of nodes) {
+        if (!n.first || risks.has(key(n.x, n.y))) continue;
+        let value = 30;
+        if (game.items.some(item => item.x === n.x && item.y === n.y)) value = -2;
+        if (nearbyCrate(n)) value = Math.min(value, 2);
+        for (const other of enemies) {
+          if (inRange(n, other, p.power)) value = Math.min(value, 0);
+          value = Math.min(value, 4 + manhattan(n, at(other)));
+        }
+        for (const other of trapped) {
+          if (!manhattan(n, at(other))) value = other.team === p.team ? -11 : -8;
+        }
+        const score = value + n.depth + random() * 0.85;
+        if (score < best) { best = score; step = n.first; }
+      }
+      return step;
+    }
+
+    function moveBot(p, dt) {
+      if (!p.target) {
+        p.think -= dt;
+        if (p.think > 0) return;
+        p.target = chooseStep(p);
+        p.think = 0.035 + random() * 0.09;
+        if (!p.target) return;
+      }
+      const tx = p.target.x + 0.5, ty = p.target.y + 0.5;
+      const dx = tx - p.x, dy = ty - p.y;
+      const distance = Math.abs(dx) + Math.abs(dy);
+      if (distance < 0.005) { p.target = null; return; }
+      const horizontal = Math.abs(dx) >= Math.abs(dy);
+      p.moving = move(p, horizontal ? dx : 0, horizontal ? 0 : dy, Math.min(p.speed * dt, distance));
+      if (!p.moving || Math.abs(tx - p.x) + Math.abs(ty - p.y) < 0.005) p.target = null;
+    }
+
+    function eliminate(p, owner) {
+      p.alive = false;
+      p.trapped = 0;
+      p.target = null;
+      p.push = null;
+      if (owner != null && players[owner].team !== p.team) {
+        players[owner].kos++;
+        if (owner === 0) game.stats.kos++;
+      }
+      sound('ko', p.id);
+    }
+
+    function resolveContacts() {
+      for (const p of players) {
+        if (!p.alive) continue;
+        const pos = at(p);
+        if (!p.trapped && !p.immune) {
+          const hit = game.blasts.find(b => b.x === pos.x && b.y === pos.y);
+          if (hit) {
+            p.trapped = 4.5;
+            p.trappedBy = hit.owner;
+            p.target = null;
+            sound('trap', p.id);
+          }
+        }
+      }
+      for (const p of players) {
+        if (!p.alive) continue;
+        if (p.trapped) {
+          const contact = players.find(other => other.id !== p.id && other.alive && !other.trapped &&
+            Math.hypot(other.x - p.x, other.y - p.y) < 0.58);
+          if (!contact) continue;
+          if (contact.team !== p.team) {
+            eliminate(p, contact.id);
+          } else {
+            p.trapped = 0;
+            p.trappedBy = null;
+            p.immune = 1.05;
+            contact.rescues++;
+            if (contact.id === 0) game.stats.rescues++;
+            sound('rescue', p.id);
+          }
+        } else {
+          const pos = at(p);
+          const index = game.items.findIndex(item => item.x === pos.x && item.y === pos.y);
+          if (index < 0) continue;
+          const { type } = game.items.splice(index, 1)[0];
+          if (type === 'speed') p.speed = Math.min(5.6, p.speed + 0.42);
+          else p[type] = Math.min(type === 'power' ? 8 : 5, p[type] + 1);
+          p.items++;
+          if (p.id === 0) game.stats.items++;
+          sound('item', p.id);
+        }
+      }
+    }
+
+    function finishRound() {
+      const teams = [...new Set(players.map(p => p.team))];
+      const living = teams.map(team => players.filter(p => p.team === team && p.alive).length);
+      const aliveTeams = teams.filter((_, i) => living[i] > 0);
+      if (game.timeLeft > 0 && aliveTeams.length > 1 && (mode !== 'solo' || players[0].alive)) return;
+      const max = Math.max(...living);
+      const leaders = teams.filter((_, i) => living[i] === max);
+      const winner = max && leaders.length === 1 ? leaders[0] : null;
+      const outcome = winner === players[0].team ? 'win' :
+        (winner !== null || (mode === 'solo' && !players[0].alive && max > 0)) ? 'lose' : 'draw';
+      game.result = { outcome, winner };
+      sound('end', outcome);
+    }
+
+    function tick(dt, inputs, first) {
+      game.timeLeft = Math.max(0, game.timeLeft - dt);
+      game.stats.elapsed = ROUND_TIME - game.timeLeft;
+      for (const b of game.blasts) b.ttl -= dt;
+      game.blasts = game.blasts.filter(b => b.ttl > 0);
+      for (const push of game.pushes) push.ttl -= dt;
+      game.pushes = game.pushes.filter(push => push.ttl > 0);
+      for (const b of game.bombs) b.timer -= dt;
+      detonate();
+      // Existing splashes affect someone who starts a movement step on the tile.
+      resolveContacts();
+      for (const p of players) {
+        p.moving = false;
+        if (!p.alive) continue;
+        p.cooldown = Math.max(0, p.cooldown - dt);
+        p.immune = Math.max(0, p.immune - dt);
+        if (p.trapped) {
+          p.trapped = Math.max(0, p.trapped - dt);
+          if (!p.trapped) { eliminate(p, p.trappedBy); continue; }
+        }
+        if (p.bot) {
+          if (!p.trapped) moveBot(p, dt);
+        } else {
+          const input = inputs[p.id] || {};
+          if (first && input.drop) placeBomb(p);
+          p.moving = move(p, input.dx || 0, input.dy || 0, dt * (p.trapped ? 0.75 : p.speed));
+          pressCrate(p, input, dt);
+        }
+      }
+      resolveContacts();
+      finishRound();
+    }
+
+    function update(dt, inputs = {}) {
+      if (!Number.isFinite(dt) || dt <= 0 || game.result) return;
+      // Substeps keep collision and one-shot bomb inputs consistent across
+      // frame rates; the UI owns pausing when a tab is hidden.
+      let left = dt, first = true;
+      if (game.countdown > 0) {
+        const opening = Math.min(left, game.countdown);
+        game.countdown -= opening;
+        if (game.countdown < 1e-8) game.countdown = 0;
+        left -= opening;
+        first = false;
+      }
+      while (left > 0.000001 && !game.result) {
+        const step = Math.min(left, 1 / 30);
+        tick(step, inputs, first);
+        first = false;
+        left -= step;
+      }
+    }
+    return game;
+  }
+
+  // Accept the authoritative state or its JSON snapshot on a remote client.
+  function outcomeFor(game, playerId) {
+    if (!game.result) return null;
+    if (playerId === 0) return game.result.outcome;
+    const player = game.players.find(p => p.id === playerId);
+    if (!player) return null;
+    if (game.result.winner === null) return 'draw';
+    return player.team === game.result.winner ? 'win' : 'lose';
+  }
+
+  const api = { createGame, outcomeFor, mapIds: Object.freeze(Object.keys(MAP_HALVES)), WIDTH, HEIGHT, ROUND_TIME };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.BubbleGame = api;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,9 @@
+.DS_Store
+.env
+.env.*
+.aws/
+.agents/
+.codex/
+.bubble-build-*/
+__pycache__/
+泡泡大作战-双人联机.zip

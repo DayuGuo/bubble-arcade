@@ -1,0 +1,7 @@
+.git
+.aws
+.agents
+.codex
+.env*
+*.zip
+__pycache__
