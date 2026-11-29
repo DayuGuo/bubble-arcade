@@ -74,6 +74,34 @@ test('slow readers recover the latest paused snapshot on drain and stale drains 
   assert.equal(slow.packets.length, count);
 });
 
+test('a stalled four-player stream catches up after the other three receive an item pickup', () => {
+  const room = {...makeRoom(), mode:'four', seats:Array.from({length:4},()=>makeSeat(true)),
+    game:createGame({mode:'four',seed:2,countdown:0})};
+  // P3 accepts the first snapshot but its socket cannot take another frame yet.
+  const slow = room.seats[2];
+  slow.stream.slow = true;
+  broadcast(room);
+  const baseline = receive(slow.packets[0]);
+  const item = room.game.items.find(i=>i.type==='capacity');
+  const collector = room.game.players[3];
+  collector.x = item.x+.5;
+  collector.y = item.y+.5;
+  room.game.update(.05);
+  broadcast(room);
+  assert.equal(slow.packets.length,1);
+  const latest = sync.capture(publicState(room));
+  for (const seat of room.seats.filter(s=>s!==slow)) {
+    const [,packet] = seat.packets;
+    assert.match(packet,/^event: patch\n/);
+    assert.deepEqual(receive(packet,baseline),latest);
+  }
+  assert.deepEqual(latest.game.players.map(p=>p.pickups.capacity),[0,0,0,1]);
+  assert(!latest.game.items.some(i=>i.x===item.x && i.y===item.y));
+  slow.stream.slow = false;
+  resumeStream(room,slow,slow.stream);
+  assert.deepEqual(receive(slow.packets[1]),latest);
+});
+
 test('WebRTC and server authority transitions get full baselines; idle and direct heartbeats carry no game for a modern seat', () => {
   const room = makeRoom(), [modern, legacy] = room.seats;
   for (const direct of [true, false]) {

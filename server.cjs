@@ -7,7 +7,7 @@ const {roomClientResolver} = require('./client-ip.cjs');
 const {loadStatic} = require('./static.cjs');
 const { createGame, mapIds } = require('./game.js');
 const peer = require('./peer.js');
-const { publicState, writeEvent, sendSignal, broadcast, heartbeat, resumeStream } = require('./room-stream.cjs');
+const { publicState, peerReady, writeEvent, sendSignal, broadcast, heartbeat, resumeStream } = require('./room-stream.cjs');
 const systemFiles = require('node:fs');
 function virtualHost() {
   if (systemFiles.existsSync('/.dockerenv') || systemFiles.existsSync('/run/.containerenv')) return true;
@@ -26,7 +26,7 @@ const publicOrigin = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).or
 const roomClientIP = roomClientResolver(process.env.TRUSTED_PROXY_IPS);
 const maps = new Set(mapIds);
 const emotes = new Set(['wave','heart','cheer','gg']);
-const modes = new Set(['versus', 'duo']);
+const modeCapacity = new Map([['versus', 2], ['duo', 2], ['four', 4]]);
 const serveStatic = loadStatic(__dirname, ['index.html', 'app.js', 'game.js', 'draw.js', 'hero.js', 'style.css',
   'net.js', 'atlas.js', 'world-art.js', 'actors-art.js', 'object-art.js', 'peer.js', 'sync.js']);
 const rooms = new Map();
@@ -55,9 +55,10 @@ function newRoom(mode, map) {
   do { id = code(); } while (rooms.has(id));
   const room = {
     code: id, mode, map, phase: 'lobby', reason: null, round: 0, turn: 0, revision: 0,
-    seats: [newSeat(), null], link:0, direct:false, frame:0, handoff:null, game:null, sounds: [], soundId: 0,
+    seats: Array(modeCapacity.get(mode)).fill(null), link:0, direct:false, frame:0, handoff:null, game:null, sounds: [], soundId: 0,
     createdAt: Date.now(), activeAt: Date.now(), tickAt: performance.now(), idleBroadcastAt: Date.now(),
   };
+  room.seats[0] = newSeat();
   rooms.set(id, room);
   return room;
 }
@@ -88,11 +89,11 @@ function resetLink(room) {
     seat.pendingSignal = null;
   }
 }
-function removeGuest(room) {
+function removeGuest(room, seat) {
   resetLink(room);
   room.direct=false; room.handoff=null;
-  const s = room.seats[1];
-  room.seats[1] = null;
+  const s = room.seats[seat];
+  room.seats[seat] = null;
   if (s?.stream) { writeEvent(s.stream, 'closed', {why:'left'}); s.stream.end(); s.stream = null; }
   room.game = null;
   room.sounds = [];
@@ -105,11 +106,11 @@ function renewSeatQuota(s, now) {
   check(s.budget >= 1, 429, '操作过快，请稍后再试。');
   s.budget--;
 }
-function bothConnected(room) {
+function allConnected(room) {
   return room.seats.every(s => s?.stream);
 }
 function validateOptions(options) {
-  check(modes.has(options.mode) && maps.has(options.map), 400, '地图或模式无效。');
+  check(modeCapacity.has(options.mode) && maps.has(options.map), 400, '地图或模式无效。');
 }
 function connectStream(req, res, room, s) {
   renewSeatQuota(s,Date.now());
@@ -204,13 +205,18 @@ function checkpoint(room, seat, data) {
   } else if (room.handoff && seat===0 && data.final) finishHandoff(room);
 }
 function peerCommand(room,seat,command,data) {
-  const actor=room.seats[seat], other=room.seats[1-seat];
+  const actor=room.seats[seat];
   if (command==='emote') {
     check(emotes.has(data.id),400,'表情无效。');
     check(!actor.lastEmote || Date.now()-actor.lastEmote>=1200,429,'稍等片刻再发表情。');
     actor.lastEmote=Date.now();
     for (const s of room.seats) if (s?.stream) writeEvent(s.stream,'emote',{id:data.id,seat});
-  } else if (command==='checkpoint') checkpoint(room,seat,data);
+    return;
+  }
+  // A two-seat offer or input journal cannot represent a four-player round.
+  if (room.seats.length!==2) return;
+  const other=room.seats[1-seat];
+  if (command==='checkpoint') checkpoint(room,seat,data);
   else if (command==='fallback') {
     if (room.direct && room.round===data.round && room.turn===data.turn) requestHandoff(room);
   } else if (data.link===room.link && actor.stream && other?.stream) {
@@ -229,7 +235,7 @@ function peerCommand(room,seat,command,data) {
 function chooseTransport(room) {
   room.frame=0;
   room.handoff=null;
-  room.direct=room.seats.every(s=>s?.ready);
+  room.direct=peerReady(room);
   room.directAt=performance.now();
   room.lastCheckpoint=Date.now();
 }
@@ -238,7 +244,7 @@ function action(room, seat, command, data) {
   if (command==='ping') return;
   if (command === 'input') { input(room, seat, data); return; }
   if (command === 'leave') {
-    if (seat === 0) closeRoom(room, 'host-left'); else removeGuest(room);
+    if (seat === 0) closeRoom(room, 'host-left'); else removeGuest(room, seat);
     return;
   }
   if (['configure','start','lobby'].includes(command)) check(seat === 0,403,'请由房主操作。');
@@ -246,12 +252,19 @@ function action(room, seat, command, data) {
   case 'configure': {
     check(room.phase === 'lobby', 409, '请先返回房间大厅。');
     const next = {mode:data.mode ?? room.mode, map:data.map ?? room.map};
-    validateOptions(next); room.mode = next.mode; room.map = next.map;
+    validateOptions(next);
+    const capacity = modeCapacity.get(next.mode);
+    if (capacity !== room.seats.length) {
+      check(!room.seats.slice(capacity).some(Boolean), 409, '请等待第 3、4 位玩家离开后再切换双人模式。');
+      room.seats = Array.from({length:capacity}, (_,i) => room.seats[i] ?? null);
+      resetLink(room);
+    }
+    room.mode = next.mode; room.map = next.map;
     break;
   }
   case 'start':
     check(['lobby','ended'].includes(room.phase), 409, '对局正在进行。');
-    check(bothConnected(room), 409, '请等待两名玩家上线。');
+    check(allConnected(room), 409, '请等待所有座位的玩家上线。');
     room.round++; room.nextDirectAt=0;
     room.sounds = [];
     chooseTransport(room);
@@ -275,7 +288,7 @@ function action(room, seat, command, data) {
     break;
   case 'resume':
     if (room.phase === 'playing') return;
-    check(room.phase === 'paused' && bothConnected(room), 409, '两名玩家都在线时才能继续。');
+    check(room.phase === 'paused' && allConnected(room), 409, '所有玩家都在线时才能继续。');
     chooseTransport(room);
     changePhase(room, 'playing');
     break;
@@ -287,12 +300,15 @@ function action(room, seat, command, data) {
 function tick() {
   const now = Date.now(), mono = performance.now();
   for (const room of rooms.values()) {
-    const owner = room.seats[0], guest = room.seats[1];
+    const owner = room.seats[0];
     if ((owner.offlineSince && now-owner.offlineSince > graceMs) ||
       now-room.activeAt > 45*60_000 || now-room.createdAt > 4*60*60_000) {
       closeRoom(room, 'expired'); continue;
     }
-    if (guest?.offlineSince && now-guest.offlineSince > graceMs) removeGuest(room);
+    for (let seat=1; seat<room.seats.length; seat++) {
+      const guest = room.seats[seat];
+      if (guest?.offlineSince && now-guest.offlineSince > graceMs) removeGuest(room, seat);
+    }
     for (const s of room.seats) {
       if (s?.blockedSince && now - s.blockedSince > 10_000) s.stream?.destroy();
     }
@@ -321,7 +337,7 @@ function tick() {
     if (room.game.result) changePhase(room,'ended');
     // ICE can finish after Start. Consume queued inputs on the server first,
     // then give the browser an exact simulation boundary and a new input turn.
-    else if (room.seats.every(s=>s?.ready && s.stream) && now>=(room.nextDirectAt || 0)) {
+    else if (peerReady(room) && now>=(room.nextDirectAt || 0)) {
       chooseTransport(room);
       changePhase(room,'playing');
     }
@@ -417,9 +433,10 @@ async function route(req, res) {
   if (command === 'join' && req.method === 'POST') {
     await body(req);
     check(rooms.get(id)===room,404,'房间已关闭。');
-    check(!room.seats[1] && room.phase==='lobby',409,'房间已满或对局已开始。');
-    room.seats[1] = newSeat(); room.activeAt = Date.now();
-    broadcast(room); json(res,201,seatReply(req,room,1)); return;
+    const seat = room.seats.indexOf(null);
+    check(seat > 0 && room.phase==='lobby',409,'房间已满或对局已开始。');
+    room.seats[seat] = newSeat(); room.activeAt = Date.now();
+    broadcast(room); json(res,201,seatReply(req,room,seat)); return;
   }
   const seat = authorize(req,room), actor = room.seats[seat];
   if (command==='stream' && req.method==='GET') {connectStream(req,res,room,actor);return;}

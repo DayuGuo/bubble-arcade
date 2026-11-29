@@ -78,7 +78,7 @@
     // so rendering a received frame and advancing the simulation stay independent.
     const saved = options.snapshot ? JSON.parse(JSON.stringify(options.snapshot)) : null;
     const config = saved || options;
-    const mode = ['practice', 'team', 'solo', 'duo', 'versus'].includes(config.mode) ? config.mode : 'team';
+    const mode = ['practice', 'team', 'solo', 'duo', 'versus', 'four'].includes(config.mode) ? config.mode : 'team';
     const practice = mode === 'practice';
     const map = Object.hasOwn(MAP_HALVES, config.map) ? config.map : 'sakura';
     const sound = typeof options.sound === 'function' ? options.sound : () => {};
@@ -88,7 +88,8 @@
     const key = (x, y) => y * width + x;
     const corners = [[1, 1], [1, height - 2], [width - 2, 1], [width - 2, height - 2]];
     const spawns = practice ? [corners[0]] : mode === 'versus' ? [corners[0], corners[2]] : corners;
-    const twoHumans = mode === 'duo' || mode === 'versus';
+    const freeForAll = mode === 'solo' || mode === 'versus' || mode === 'four';
+    const humanCount = mode === 'four' ? 4 : ['duo', 'versus'].includes(mode) ? 2 : 1;
     const game = {
       countdown: practice || options.countdown === 0 ? 0 : 3,
       timeLeft: practice ? null : ROUND_TIME, result: null, bombs: [], blasts: [], items: [], pushes: [],
@@ -106,8 +107,8 @@
     });
     const players = spawns.map(([x, y], id) => ({
       id, x: x + 0.5, y: y + 0.5, dir: 'down',
-      team: mode === 'solo' || mode === 'versus' ? id : Math.floor(id / 2),
-      bot: id >= (twoHumans ? 2 : 1),
+      team: freeForAll ? id : Math.floor(id / 2),
+      bot: id >= humanCount,
       alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
       boost: 0, shield: 0, needles: 0, action: null, actionTime: 0,
       target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
@@ -488,7 +489,7 @@
       const leaders = teams.filter((_, i) => living[i] === max);
       const winner = max && leaders.length === 1 ? leaders[0] : null;
       const outcome = winner === players[0].team ? 'win' :
-        (winner !== null || (mode === 'solo' && !players[0].alive && max > 0)) ? 'lose' : 'draw';
+        (winner !== null || (freeForAll && !players[0].alive && max > 0)) ? 'lose' : 'draw';
       game.result = { outcome, winner };
       sound('end', outcome);
     }
@@ -567,7 +568,9 @@
     if (playerId === 0) return game.result.outcome;
     const player = game.players.find(p => p.id === playerId);
     if (!player) return null;
-    if (game.result.winner === null) return 'draw';
+    if (game.result.winner === null) {
+      return game.mode === 'four' && !player.alive && game.players.some(p => p.alive) ? 'lose' : 'draw';
+    }
     return player.team === game.result.winner ? 'win' : 'lose';
   }
 

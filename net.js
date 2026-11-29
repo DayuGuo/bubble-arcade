@@ -52,7 +52,7 @@
     finally { if (pingSession===target) pingSession=null; }
   }
   function ensureLink(next) {
-    if (!P || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
+    if (next.players.length!==2 || !P || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
       if (link) closeLink();
       return;
     }
@@ -247,7 +247,7 @@
     if (!session || session.code !== next.code || (state && state.revision > next.revision)) return;
     if (!state || next.turn !== state.turn) resetInput();
     ensureLink(next);
-    if (next.direct && P) {
+    if (next.direct && next.players.length===2 && P) {
       if (!direct || direct.round!==next.round || direct.turn!==next.turn) {
         if (!next.handingOff) initDirect(next);
       } else if (next.frame<=direct.frame && state) {
@@ -366,7 +366,7 @@
       updateState(wire.snapshot);
     }
     else if (type==='closed') {
-      const closedByHost = data.why==='host-left' && session.seat===1;
+      const closedByHost = data.why==='host-left' && session.seat!==0;
       unbind(data.why==='expired'||closedByHost?'expired':'closed');
     }
   }

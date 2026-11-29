@@ -384,6 +384,9 @@ body[data-phase="ready"] .field-inventory {
   color: #9ed9ff;
 }
 
+.pickup-row[data-seat="2"] .pickup-owner b { color: #ffdc8c; }
+.pickup-row[data-seat="3"] .pickup-owner b { color: #a9ddb0; }
+
 .pickup-name,.pickup-owner small {
   font-size: clamp(10px,.76cqw,12px);
   white-space: nowrap;
@@ -754,6 +757,9 @@ fieldset {
   outline: 3px solid #157c8e;
   outline-offset: 2px;
 }
+
+#room-modes .mode-options { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.mode-options input:disabled:not(:checked)+span { opacity: .62; cursor: default; }
 
 .map-group {
   margin: 12px 0;
@@ -1517,4 +1523,68 @@ dialog::backdrop {
   .system-buttons {
     gap: 3px;
   }
+}
+
+/* Keep all inventories outside the playable tiles. The first row belongs to this device. */
+body[data-mode="four"]:not([data-phase="ready"]) .field-inventory {
+  grid-area: 2 / 1;
+  place-self: stretch;
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 3px;
+  max-width: none;
+  margin: 0;
+  padding: 3px;
+  background: #2a293d;
+  --pickup-icon: clamp(16px,1.6cqw,25px);
+}
+
+body[data-mode="four"] .pickup-row {
+  justify-content: space-between;
+  gap: 2px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 2px 5px;
+  border: 1px solid #5a5268;
+  border-radius: 5px;
+  box-shadow: none;
+}
+
+body[data-mode="four"] .pickup-row:first-child { border-color: #c9b39c; }
+body[data-mode="four"] .field-inventory .pickup-name { display: none; }
+
+@container (max-width: 1020px) {
+  body[data-mode="four"]:not([data-phase="ready"]) .field-inventory {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    --pickup-icon: clamp(16px,2.8cqw,24px);
+  }
+}
+
+@container (max-width: 550px) {
+  body[data-mode="four"] .pickup-slot { grid-template-columns: auto; justify-items: center; gap: 1px; }
+  body[data-mode="four"] .pickup-slot canvas { grid-row: auto; }
+}
+
+@media (min-width: 581px), (orientation: landscape) {
+  body[data-mode="four"]:not([data-phase="ready"]) .page {
+    width: min(100%,calc((100svh - 75px) * var(--board-ratio,1.4971)));
+  }
+}
+
+@media (min-width: 1100px) and (min-height: 800px) {
+  body[data-mode="four"]:not([data-phase="ready"]) .page {
+    width: min(100%,calc((100svh - 42px) * var(--board-ratio,1.4971)));
+  }
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+  body[data-mode="four"]:not([data-phase="ready"]) .page {
+    width: min(100%,calc((100svh - 84px) * var(--board-ratio,1.4971)));
+  }
+  body[data-mode="four"][data-phase="playing"] .touch-controls { bottom: 84px; }
+  body[data-mode="four"] .match-room { left: 50%; transform: translateX(-50%); }
+}
+
+@media (max-width: 580px) and (orientation: portrait) {
+  .ready-actions .rim-button { min-width: 0; flex: 0 1 94px; }
 }

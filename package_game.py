@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 GAME = '泡泡大作战'
 LAUNCHER = '启动双人联机.command'
 HTML = GAME + '.html'
-ARCHIVE = GAME + '-双人联机.zip'
+ARCHIVE = GAME + '-多人联机.zip'
 STYLESHEET = re.compile(r'<link rel="stylesheet" href="([\w.-]+\.css)">')
 SCRIPT = re.compile(r'<script src="([\w.-]+\.js)"></script>')
 
@@ -49,7 +49,7 @@ def build():
                            'static.cjs', 'client-ip.cjs',
                            'README.md', 'LICENSE', LAUNCHER, 'Dockerfile', 'package_game.py',
                            *(path.relative_to(ROOT).as_posix() for path in sorted((ROOT / 'docs').glob('*')) if path.is_file()),
-                           *(str(path.relative_to(ROOT)) for path in sorted((ROOT / 'tests').glob('*.test.cjs')))])
+                           *(path.relative_to(ROOT).as_posix() for path in sorted((ROOT / 'tests').glob('*.cjs')))])
     # Stage both outputs on the same filesystem. A missing runtime asset
     # or a failed zip write never truncates a previously working build.
     with tempfile.TemporaryDirectory(prefix='.bubble-build-', dir=ROOT) as temporary:

@@ -3,11 +3,15 @@
 const peer = require('./peer.js');
 const sync = require('./sync.js');
 
+function peerReady(room) {
+  return room.seats.length===2 && room.seats.every(s=>s?.ready && s.stream);
+}
+
 function publicState(room) {
   return {
     code: room.code, phase: room.phase, reason: room.reason, map: room.map, mode: room.mode,
     round:room.round, turn:room.turn, revision:room.revision, link:room.link,
-    direct:room.direct, handingOff:!!room.handoff, peerReady:room.seats.every(s=>s?.ready), frame:room.frame, soundId:room.soundId,
+    direct:room.direct, handingOff:!!room.handoff, peerReady:peerReady(room), frame:room.frame, soundId:room.soundId,
     players: room.seats.map((s, seat) => ({ seat, occupied: !!s, connected: !!s?.stream })),
     game: room.game && peer.snapshot(room.game), sounds: room.sounds,
   };
@@ -96,4 +100,4 @@ function resumeStream(room, seat, res) {
   }
 }
 
-module.exports = {publicState, writeEvent, sendSignal, broadcast, heartbeat, resumeStream};
+module.exports = {publicState, peerReady, writeEvent, sendSignal, broadcast, heartbeat, resumeStream};

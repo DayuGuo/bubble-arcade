@@ -24,7 +24,7 @@
     orchard: ['蜜桃果园', 'Peach Orchard'],
     lava: ['熔岩工坊', 'Ember Works'],
   };
-  const modes = {practice: '单人练习', team: '组队战', solo: '大乱斗', duo: '双人合作', versus: '双人对战'};
+  const modes = {practice: '单人练习', team: '组队战', solo: '大乱斗', duo: '双人合作', versus: '双人对战', four: '四人乱斗'};
   const names = ['赤狐', '蓝獭', '金雀', '青蛙'];
   const itemGuide = {
     capacity: ['水泡', '增加同时能放置的水泡数量。'],
@@ -164,20 +164,26 @@
     if(state===rosterState)return;
     rosterState=state;
     const roster=$('roster');
-    const focused=roster.contains(document.activeElement)?document.activeElement.dataset.seat:null;
-    roster.replaceChildren();
+    while(roster.children.length>game.players.length)roster.lastElementChild.remove();
     for(const p of game.players) {
       const status=!p.alive?'出局':p.trapped?'受困':p.shield>0?'护盾':p.boost>0?'加速':p.bot?'CPU':p.id===mySeat()?'你':'玩家';
-      const el=document.createElement('button');
-      el.type='button';el.dataset.seat=p.id;el.className='player'+(!p.alive?' dead':p.trapped?' trapped':'');
+      let el=roster.children[p.id];
+      if(!el) {
+        el=document.createElement('button');el.type='button';el.dataset.seat=p.id;
+        const av=document.createElement('canvas');av.width=96;av.height=96;av.className='avatar';av.setAttribute('aria-hidden','true');
+        const text=document.createElement('span'), name=document.createElement('b'), count=document.createElement('span');
+        name.textContent='P'+(p.id+1);count.className='picked';
+        el.setAttribute('aria-controls','bag-dialog');text.append(name,document.createElement('small'));
+        el.append(av,text,count);roster.append(el);BubbleArt.drawPortrait(av,p.id,{face:true});
+      }
+      const display=[status,p.items,p.id===selected].join('|');
+      if(el.dataset.display===display)continue;
+      el.dataset.display=display;
+      el.className='player'+(!p.alive?' dead':p.trapped?' trapped':'');
       el.setAttribute('aria-pressed',String(p.id===selected));
-      const av=document.createElement('canvas');av.width=96;av.height=96;av.className='avatar';av.setAttribute('aria-hidden','true');
-      const text=document.createElement('span'), name=document.createElement('b'), tag=document.createElement('small'), count=document.createElement('span');
-      name.textContent='P'+(p.id+1);tag.textContent=status;
-      count.className='picked';count.textContent='拾取 '+p.items;
-      el.title=names[p.id]+' · '+status+' · 查看道具口袋';el.setAttribute('aria-controls','bag-dialog');
-      text.append(name,tag);el.append(av,text,count);roster.append(el);BubbleArt.drawPortrait(av,p.id,{face:true});
-      if(String(p.id)===focused)el.focus({preventScroll:true});
+      el.querySelector('small').textContent=status;
+      el.lastElementChild.textContent='拾取 '+p.items;
+      el.title=names[p.id]+' · '+status+' · 查看道具口袋';
     }
     updateFieldInventory();
   }
@@ -195,7 +201,8 @@
     row.setAttribute('aria-controls','bag-dialog');
     row.setAttribute('aria-haspopup','dialog');
     const owner=document.createElement('span'), seat=document.createElement('b'), label=document.createElement('small');
-    owner.className='pickup-owner';seat.textContent='P'+(player.id+1);label.textContent='拾取';
+    owner.className='pickup-owner';seat.textContent='P'+(player.id+1);
+    label.textContent=mode==='four' && player.id===mySeat()?'你':'拾取';
     owner.append(seat,label);row.append(owner);
     for(const [type,[name]] of Object.entries(itemGuide)) {
       const slot=document.createElement('span'), text=document.createElement('span');
@@ -209,7 +216,8 @@
   function updateFieldInventory() {
     const hud=$('field-inventory');
     const humans=game.players.filter(p=>!p.bot);
-    if(humans[1]?.id===mySeat())humans.reverse();
+    const ownIndex=humans.findIndex(p=>p.id===mySeat());
+    if(ownIndex>0)humans.unshift(humans.splice(ownIndex,1)[0]);
     const seats=humans.map(p=>p.id).join(',');
     if(hud.dataset.seats!==seats) {
       hud.replaceChildren(...humans.map(createPickupRow));
@@ -218,6 +226,9 @@
     const collected=[];
     for(const [i,player] of humans.entries()) {
       const row=hud.children[i], summary=[];
+      const counts=BubbleGame.itemTypes.map(type=>player.pickups?.[type] || 0).join(',');
+      if(row.dataset.counts===counts)continue;
+      row.dataset.counts=counts;
       for(const slot of row.querySelectorAll('.pickup-slot')) {
         const type=slot.dataset.item, name=itemGuide[type][0], count=player.pickups?.[type] || 0;
         if(count)summary.push(name+' '+count+' 件');
@@ -263,15 +274,20 @@
     }
     if(practice)return;
     const teamPlay=mode==='duo'||mode==='team';
-    const others=game.players.slice(1);
+    const own=game.players[mode==='four'?mySeat():0];
+    const leader=game.players.filter(p=>p!==own).reduce((best,p)=>p.kos>best.kos?p:best);
     const sides=teamPlay ? [0,1].map(team=>game.players.filter(p=>p.team===team).reduce((sum,p)=>sum+p.kos,0)) :
-      [game.players[0].kos,Math.max(...others.map(p=>p.kos))];
-    const labels=teamPlay?['一队','二队']:mode==='solo'?['P1','最高对手']:['P1','P2'];
+      [own.kos,leader.kos];
+    const labels=teamPlay?['一队','二队']:mode==='four'?['你 · P'+(own.id+1),'最高对手 · P'+(leader.id+1)]:
+      mode==='solo'?['P1','最高对手']:['P1','P2'];
     for(const [i,id] of ['score-home','score-away'].entries()) {
       const node=$(id);
       if(node.dataset.label===labels[i] && node.dataset.score===String(sides[i]))continue;
       const emblem=document.createElement('canvas'), score=document.createElement('b');
-      emblem.setAttribute('aria-hidden','true');icon(emblem,i?'away':'home');
+      emblem.setAttribute('aria-hidden','true');
+      if(mode==='four'){
+        emblem.width=emblem.height=64;BubbleArt.drawPortrait(emblem,i?leader.id:own.id,{face:true});
+      }else icon(emblem,i?'away':'home');
       score.textContent=sides[i];node.replaceChildren(emblem,score);
       node.dataset.label=labels[i];node.dataset.score=sides[i];
       node.title=labels[i]+'击败 '+sides[i]+' 人';node.setAttribute('aria-label',node.title);
@@ -295,6 +311,7 @@
   }
 
   function refreshHud() {
+    if(document.body.dataset.mode!==mode)document.body.dataset.mode=mode;
     updateRoundIntro();
     const practice=mode==='practice';
     const seconds=practice?Math.floor(game.stats.elapsed):Math.max(0,Math.ceil(game.timeLeft));
@@ -304,7 +321,7 @@
     updateRoster();updateScores();updatePocket();
     const p=game.players[mySeat()] || game.players[0];
     const localName=names[p.id], teams=mode==='duo'||mode==='team';
-    const spawn=p.id===0?'左上角':mode==='versus'?'右上角':'左下角';
+    const spawn=mode==='versus' && p.id===1?'右上角':['左上角','左下角','右上角','右下角'][p.id];
     const playerStatus=!p.alive?(teams && !game.result?'你已出局，队友仍可争取胜利。':'你已出局。'):p.trapped?
       (p.needles?'你被困住了，按放泡键使用自救针。':teams?'你被困住了，等待队友救援。':'你被水泡困住了！'):(p.id+1)+'P '+localName+' · 出生在'+spawn;
     if($('live-player').textContent!==playerStatus)$('live-player').textContent=playerStatus;
@@ -478,8 +495,11 @@
 
   function renderRoomControls() {
     const session=net?.session, state=net?.state;
-    const guest=!!session && session.seat===1;
-    const missing=!!session && !state?.players.every(p=>p.connected && p.occupied);
+    const guest=!!session && session.seat!==0;
+    const seats=state?.players || [];
+    const capacity=netMode==='four'?4:2;
+    const present=seats.filter(p=>p.occupied && p.connected).length;
+    const missing=!!session && present<capacity;
     const reconnecting=roomStatus==='reconnecting' && !!session;
     $('play-tabs').hidden=!!session;
     $('local-tab').setAttribute('aria-pressed',String(!onlineView));
@@ -487,6 +507,12 @@
     $('local-modes').hidden=onlineView;
     $('room-modes').hidden=!onlineView;
     $('room-modes').disabled=guest || busy || reconnecting;
+    const needsFour=seats.some(p=>p.seat>=2 && p.occupied);
+    for(const radio of document.querySelectorAll('[name="room-mode"]')){
+      radio.checked=radio.value===netMode;
+      radio.disabled=needsFour && radio.value!=='four';
+      radio.parentElement.title=radio.disabled?'P3、P4 席位空出后可以切换双人玩法':'';
+    }
     $('map').disabled=guest || busy || reconnecting;
     document.querySelectorAll('.map-tile').forEach(b=>b.disabled=$('map').disabled);
     $('offline-tip').hidden=!(onlineView && offline);
@@ -501,38 +527,41 @@
     $('back-lobby').textContent=session?'返回房间换地图':'返回大厅';
     if(session) {
       $('room-code').textContent=session.code;
+      $('room-name').textContent=(capacity===4?'四人房':'双人房')+' · '+present+'/'+capacity;
       $('invite-link').value=session.inviteUrl || '';
       $('copy-invite').disabled=!session.inviteUrl;
       $('invite-tip').hidden=!!session.inviteUrl;
-      const seats=$('room-seats');seats.replaceChildren();
-      for(const player of state?.players || []) {
+      const list=$('room-seats');list.replaceChildren();
+      for(const player of seats) {
         const el=document.createElement('span');
-        const role=player.seat===0?'房主':'好友';
+        const role=player.seat===0?'房主':names[player.seat];
         el.className=player.connected?'connected':'';
-        el.textContent=player.occupied ? role+(player.seat===session.seat?'（你）':'')+(player.connected?'':' · 已断线') : '等待好友加入';
-        seats.append(el);
+        el.textContent='P'+(player.seat+1)+' '+(player.occupied ? role+(player.seat===session.seat?'（你）':'')+(player.connected?'':' · 已断线') : '待加入');
+        list.append(el);
       }
     }
     let action=mode==='practice'?'开始练习':'开始对战';
     if(onlineView) {
       if(offline) action='请先启动联机服务';
-      else if(!session)action='创建双人房';
+      else if(!session)action=capacity===4?'创建四人房':'创建双人房';
       else if(reconnecting)action='正在重连…';
+      else if(missing)action='等待好友 · '+present+'/'+capacity;
       else if(guest)action='等待房主开局';
-      else if(missing)action='等待好友加入…';
     }
     $('start-label').textContent=action;
     $('start').disabled=busy || guest || missing || reconnecting || (onlineView&&offline);
     $('practice-start').hidden=!!session;
     $('practice-start').disabled=busy;
+    $('four-start').hidden=!onlineView || offline || !!session;
+    $('four-start').disabled=busy;
     $('quick-start').hidden=!onlineView && mode==='practice';
     $('quick-start').disabled=$('start').disabled;
-    $('quick-start').textContent=action;
+    $('quick-start').textContent=onlineView && !offline && !session?'创建双人房':action;
     $('pause').disabled=$('overlay-primary').disabled=busy || (!!session && (missing || reconnecting || (guest && phase==='ended')));
     if(guest && phase==='ended') $('pause').textContent=$('overlay-primary').textContent='等待房主再来一局';
     if(phase==='paused' && session && state?.reason==='disconnect') {
       $('overlay-title').textContent=missing?'等待好友重连':'好友已重连';
-      $('overlay-text').textContent=missing?'对局已保留，好友返回后可以继续。':'两位玩家已到齐，可以继续对战。';
+      $('overlay-text').textContent=missing?'对局已保留，等待好友返回（'+present+'/'+capacity+'）。':'玩家已到齐，可以继续对战。';
     }
   }
 
@@ -664,7 +693,7 @@
   document.querySelectorAll('[name="room-mode"]').forEach(r=>r.addEventListener('change',e=>{
     const selected=e.target.value;
     if(net.session)roomAction(()=>net.configure({mode:selected,map}));
-    else {netMode=mode=selected;newGame();}
+    else {netMode=mode=selected;newGame();renderRoomControls();}
   }));
   $('join-form').addEventListener('submit',e=>{
     e.preventDefault();unlockAudio();
@@ -802,8 +831,15 @@
   });
   $('practice-restart').addEventListener('click',()=>{if(mode==='practice' && phase==='paused')startGame();});
   $('quick-start').addEventListener('click',()=>{
-    if(onlineView && !net.session)openRoom();
+    if(onlineView && !net.session){
+      if(netMode==='four'){netMode='versus';selectView(true);}
+      openRoom();
+    }
     startGame();
+  });
+  $('four-start').addEventListener('click',()=>{
+    if(busy || offline || net.session || phase!=='ready')return;
+    netMode='four';selectView(true);openRoom();startGame();
   });
   $('pause').addEventListener('click',()=>phase==='ended'?startGame():phase==='playing'?pause():resume());
   $('overlay-primary').addEventListener('click',()=>phase==='ended'?startGame():resume());
