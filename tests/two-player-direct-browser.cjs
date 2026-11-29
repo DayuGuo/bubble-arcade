@@ -11,10 +11,29 @@ const {chromium, webkit} = require(process.env.PLAYWRIGHT_MODULE || 'playwright'
 async function exercise(engine, origin, startOnServer) {
   const browsers = [];
   let host, guest;
+  const signals = [];
   try {
     for (let i=0; i<2; i++) browsers.push(await engine.launch());
     [host, guest] = await Promise.all(browsers.map(browser=>browser.newPage()));
-    for (const page of [host, guest]) page.setDefaultTimeout(35000);
+    for (const page of [host, guest]) {
+      page.setDefaultTimeout(35000);
+      page.on('request', req=>{
+        if (!req.url().endsWith('/signal')) return;
+        const {link,description} = req.postDataJSON();
+        const candidates = description.sdp.split(/\r?\n/).filter(line=>line.startsWith('a=candidate:'));
+        signals.push({link,type:description.type,candidates:candidates.map(line=>
+          line.split(' ')[4].endsWith('.local') ? 'mDNS' : 'IP')});
+      });
+      await page.addInitScript(()=>{
+        window.testPeers = [];
+        if (!window.RTCPeerConnection) return;
+        const setLocal = RTCPeerConnection.prototype.setLocalDescription;
+        RTCPeerConnection.prototype.setLocalDescription = function(...args) {
+          if (!window.testPeers.includes(this)) window.testPeers.push(this);
+          return setLocal.apply(this,args);
+        };
+      });
+    }
     let blocked = true, dropped = 0, inputPosts = 0;
     const errors = [];
     for (const page of [host, guest]) page.on('pageerror', error=>errors.push(error.message));
@@ -79,6 +98,20 @@ async function exercise(engine, origin, startOnServer) {
     assert.deepEqual(errors, []);
     console.log(engine.name()+': automatic direct recovery in '+(startOnServer?'the same round':'the lobby')+
       ', '+dropped+' signaling request(s) dropped, position and guest input verified');
+  } catch (error) {
+    // Record candidate types and visibility only. SDP, tokens and addresses
+    // must not appear in public CI logs.
+    console.error('Signaling attempts:', JSON.stringify(signals));
+    for (const page of [host,guest].filter(Boolean)) {
+      console.error(await page.evaluate(()=>({
+        transport:window.BubbleNet?.transport, phase:window.BubbleNet?.state?.phase,
+        link:window.BubbleNet?.state?.link, hidden:document.hidden, focus:document.hasFocus(),
+        peers:(window.testPeers || []).map(pc=>({ice:pc.iceConnectionState, gathering:pc.iceGatheringState,
+          signaling:pc.signalingState, localCandidates:(pc.localDescription?.sdp.match(/^a=candidate:/gm)||[]).length,
+          remoteCandidates:(pc.remoteDescription?.sdp.match(/^a=candidate:/gm)||[]).length})),
+      })).catch(()=> 'Browser closed before diagnosis'));
+    }
+    throw error;
   } finally {
     if (host) await host.evaluate(()=>window.BubbleNet?.session && BubbleNet.leave()).catch(()=>{});
     await Promise.allSettled(browsers.map(browser=>browser.close()));
