@@ -28,6 +28,7 @@ def build():
     assets = [path.relative_to(ROOT).as_posix() for path in sorted((ROOT / 'assets/art').glob('*.png'))]
     if not assets:
         raise ValueError('No PNG sprite atlases found')
+    music = ['assets/music/garden.mp3', 'assets/music/rush.mp3']
 
     def inline_style(match):
         css = (ROOT / match[1]).read_text(encoding='utf-8')
@@ -40,12 +41,16 @@ def build():
             embedded = {name: 'data:image/png;base64,' + base64.b64encode((ROOT / name).read_bytes()).decode('ascii')
                         for name in assets}
             js = 'window.BubbleEmbeddedArt=' + json.dumps(embedded, separators=(',', ':')) + ';\n' + js
+        if match[1] == 'music.js':
+            embedded = {Path(name).stem: 'data:audio/mpeg;base64,' + base64.b64encode((ROOT / name).read_bytes()).decode('ascii')
+                        for name in music}
+            js = 'window.BubbleEmbeddedMusic=' + json.dumps(embedded, separators=(',', ':')) + ';\n' + js
         return '<script>\n' + js + '\n</script>'
 
     standalone = SCRIPT.sub(inline_script, STYLESHEET.sub(inline_style, template))
     license_text = (ROOT / 'LICENSE').read_text(encoding='utf-8').rstrip()
     standalone = standalone.replace('<html lang="zh-CN">', f'<!--\n{license_text}\n-->\n<html lang="zh-CN">', 1)
-    files = dict.fromkeys(['index.html', *styles, *scripts, *assets, 'server.cjs', 'room-stream.cjs',
+    files = dict.fromkeys(['index.html', *styles, *scripts, *assets, *music, 'assets/music/CREDITS.md', 'server.cjs', 'room-stream.cjs',
                            'static.cjs', 'client-ip.cjs',
                            'README.md', 'LICENSE', LAUNCHER, 'Dockerfile', 'package_game.py',
                            *(path.relative_to(ROOT).as_posix() for path in sorted((ROOT / 'docs').glob('*')) if path.is_file()),

@@ -32,14 +32,6 @@
     if (!p.alive) ctx.globalAlpha = Math.min(1, p.actionTime * 3);
     else if (motion && p.immune && !p.trapped) ctx.globalAlpha = Math.floor(time * 7) % 2 ? 0.73 : 1;
     objects.actorShadow(ctx, p.id, x, feet, 61);
-    if (motion && stride && p.boost > 0) {
-      const dx = direction === 'left' ? 8 : direction === 'right' ? -8 : 0;
-      const dy = direction === 'up' ? 6 : direction === 'down' ? -6 : 0;
-      ctx.save();
-      ctx.globalAlpha *= 0.22;
-      actors.draw(ctx, p.id, direction, stride, pose, x - 36 + dx, feet - 91 + dy, 72, 92);
-      ctx.restore();
-    }
     actors.draw(ctx, p.id, direction, stride, pose, x - 36, feet - 91, 72, 92);
     ctx.restore();
     if (p.trapped || p.shield > 0) {
@@ -50,6 +42,13 @@
     }
     const emote = options.emotes?.[p.id];
     if (emote) window.HudArt.draw(ctx, emote, x + 16, feet - 95, 29);
+  }
+
+  function dropLift(entity, elapsed, reducedMotion) {
+    if (reducedMotion || entity.landedAt == null) return 0;
+    const t = Math.max(0, elapsed - entity.landedAt) / .36;
+    if (t >= 1) return 0;
+    return Math.round(19 * (1 - t * t));
   }
 
   function drawBoard(canvas, game, options = {}) {
@@ -68,7 +67,8 @@
     const Y = y => Math.round(top + y * th);
     for (const item of game.items) {
       const bob = options.reducedMotion ? 0 : Math.round(Math.sin(time * 3 + item.x) * 1.4);
-      objects.item(ctx, item.type, X(item.x + 0.5) - 23, Y(item.y + 0.5) - 26 + bob, 46, true);
+      const lift = dropLift(item, game.stats.elapsed, options.reducedMotion);
+      objects.item(ctx, item.type, X(item.x + 0.5) - 23, Y(item.y + 0.5) - 26, 46, true, lift - bob);
     }
     const objectsByRow = [];
     for (let y = 1; y < game.height - 1; y++) {
@@ -85,7 +85,8 @@
     }
     for (const bomb of game.bombs) {
       objectsByRow.push({ y: bomb.y + 0.8, draw: () =>
-        objects.bubble(ctx, bomb, X(bomb.x + 0.5) - 28, Y(bomb.y + 0.92) - 56, 56, time, options.reducedMotion) });
+        objects.bubble(ctx, bomb, X(bomb.x + 0.5) - 28, Y(bomb.y + 0.92) - 56, 56, time, options.reducedMotion,
+          dropLift(bomb, game.stats.elapsed, options.reducedMotion)) });
     }
     for (const p of game.players) {
       objectsByRow.push({ y: p.y + 0.31, draw: () => actor(ctx, p, X(p.x), Y(p.y + 0.32), time, options, game) });

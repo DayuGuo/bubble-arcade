@@ -103,6 +103,48 @@ test('simultaneous pushes into the same cell preserve both crates', () => {
   assert.equal(game.tiles.flat().filter(c => c === 'X').length, before);
 });
 
+test('an off-center turn can approach a stationary crate up to its face', () => {
+  const g=createGame({map:'sakura',mode:'practice',seed:1});
+  const p=g.players[0];
+  Object.assign(p,{x:3.5,y:3.12});
+  assert.equal(g.tiles[3][2],'+');
+  g.update(0.45,{0:{dx:-1}});
+  assert.ok(Math.abs(p.x-3.22)<1e-8);
+  assert.equal(p.y,3.12);
+  assert.equal(g.tiles[3][2],'+');
+});
+
+test('a player crossing from the side waits until the sliding box clears its original square', () => {
+  const g=duel(), [p,q]=g.players;
+  g.tiles[1][4]='.';
+  g.tiles[2][4]='X';
+  g.tiles[2][5]=g.tiles[3][4]=g.tiles[2][3]='.';
+  Object.assign(p,{x:3.78,y:2.5});
+  Object.assign(q,{x:4.5,y:3.22});
+  const inputs={0:{dx:1},1:{dy:-1}};
+  g.update(0.41,inputs);
+  assert.equal(g.tiles[2][5],'X');
+  assert.ok(g.pushes.length);
+  g.update(0.10,inputs);
+  assert.ok(g.pushes.length);
+  assert.equal(q.y,3.22);
+  g.update(0.13,inputs);
+  assert.equal(g.pushes.length,0);
+  assert.ok(q.y<3.22);
+});
+
+test('breaking a sliding crate releases its old square immediately', () => {
+  const g=duel(), p=g.players[0];
+  p.x=3.78;
+  g.update(0.41,right);
+  assert.equal(g.pushes.length,1);
+  g.bombs.push({x:6,y:1,owner:1,timer:0,power:1});
+  g.update(0.03,right);
+  assert.equal(g.tiles[1][5],'.');
+  assert.equal(g.pushes.length,0);
+  assert.ok(p.x>3.78);
+});
+
 test('a chained burst destroys X, stops there, and can uncover an item', () => {
   const game = duel();
   game.tiles[4][3] = '.'; // Isolate the X crate from the second bomb's vertical ray.

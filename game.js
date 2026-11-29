@@ -7,17 +7,17 @@
   const RADIUS = 0.22;
   const PUSH_HOLD = 0.40;
   const PUSH_SLIDE = 0.18;
+  const FIRST_DROP = 60;
+  const DROP_INTERVAL = 10;
   const DIRECTIONS = [
     { x: 1, y: 0, name: 'right' },
     { x: 0, y: 1, name: 'down' },
     { x: -1, y: 0, name: 'left' },
     { x: 0, y: -1, name: 'up' },
   ];
-  const ITEM_TYPES = Object.freeze(['capacity', 'power', 'speed', 'lightning', 'shield', 'needle']);
-  const BOOST_TIME = 5;
+  const ITEM_TYPES = Object.freeze(['capacity', 'power', 'speed', 'shield', 'needle']);
   const SHIELD_TIME = 6;
   const TRAP_TIME = 4.5;
-  const effectiveSpeed = p => p.speed * (p.boost > 0 ? 1.4 : 1);
 
   // Each row describes the left half, including the centre. Mirror it so both
   // teams have the same routes, power-ups and cover at the start of a round.
@@ -77,6 +77,18 @@
     // A checkpoint is taken from the server or another browser. Clone it once
     // so rendering a received frame and advancing the simulation stay independent.
     const saved = options.snapshot ? JSON.parse(JSON.stringify(options.snapshot)) : null;
+    if (saved) {
+      // Retire lightning from older checkpoints, including its collected count.
+      saved.items = saved.items.filter(item => item.type !== 'lightning');
+      for (const p of saved.players) {
+        delete p.boost;
+        const removed = p.pickups?.lightning || 0;
+        if (removed) {
+          p.items -= removed;
+          if (p.id === 0) saved.stats.items -= removed;
+        }
+      }
+    }
     const config = saved || options;
     const mode = ['practice', 'team', 'solo', 'duo', 'versus', 'four'].includes(config.mode) ? config.mode : 'team';
     const practice = mode === 'practice';
@@ -111,7 +123,7 @@
       team: freeForAll ? id : Math.floor(id / 2),
       bot: id >= playerSlots || (id > 0 && botSeats.includes(id)),
       alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
-      boost: 0, shield: 0, needles: 0, action: null, actionTime: 0,
+      shield: 0, needles: 0, action: null, actionTime: 0,
       target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
       moving: false, push: null, trappedBy: null, kos: 0, rescues: 0, crates: 0, items: 0,
       ...saved?.players[id],
@@ -122,7 +134,7 @@
       const landmarks = [[3, 2, 'capacity'], [5, 5, 'power'], [3, height - 3, 'speed']];
       if (map === 'sakura') {
         const center = (width - 1) / 2;
-        landmarks.push([center, 3, 'lightning'], [center, 5, 'needle'], [center, 7, 'shield']);
+        landmarks.push([center, 5, 'needle'], [center, 7, 'shield']);
       }
       for (const [left, y, type] of landmarks) {
         for (const x of new Set([left, width - 1 - left])) {
@@ -133,7 +145,10 @@
 
     const bombAt = (x, y) => game.bombs.find(b => b.x === x && b.y === y);
     const open = (x, y) => tiles[y] && tiles[y][x] === '.';
-    const canEnter = (x, y) => open(x, y) && !bombAt(x, y);
+    // A sliding crate occupies its destination immediately and still covers
+    // its old square until the slide finishes. Reserve both for all movers.
+    const canEnter = (x, y) => open(x, y) && !bombAt(x, y) &&
+      !game.pushes.some(s => s.fromX === x && s.fromY === y);
 
     function placeBomb(p) {
       const { x, y } = at(p);
@@ -196,13 +211,14 @@
         if (!isCrate(tiles[blast.y][blast.x])) continue;
         blast.broken = tiles[blast.y][blast.x];
         tiles[blast.y][blast.x] = '.';
-        players[blast.owner].crates++;
+        if (blast.owner != null) players[blast.owner].crates++;
         if (blast.owner === 0) game.stats.crates++;
         if (random() < 0.52) {
           const type = ITEM_TYPES[Math.floor(random() * ITEM_TYPES.length)];
           game.items.push({ x: blast.x, y: blast.y, type });
         }
       }
+      if (game.pushes.length) game.pushes = game.pushes.filter(s => tiles[s.y][s.x] === 'X');
       sound('burst');
     }
 
@@ -216,11 +232,11 @@
       const axis = dx ? 'x' : 'y';
       const sign = dx || dy;
       const centerOffset = start[offAxis] + 0.5 - p[offAxis];
-      // Ease around a corner when the new lane is open. If it is blocked,
-      // holding a perpendicular direction should never drag us into a wall.
+      // Center into an open lane, or onto the face of a pushable crate. A
+      // solid neighbor still allows the actor to approach its face off-center.
       const nextTile = tiles[start.y + dy][start.x + dx];
-      if (Math.abs(centerOffset) > 0.001 && nextTile !== 'X' && !canEnter(start.x + dx, start.y + dy)) return false;
-      const correction = Math.min(Math.abs(centerOffset), distance);
+      const align = centerOffset !== 0 && (nextTile === 'X' || canEnter(start.x + dx, start.y + dy));
+      const correction = align ? Math.min(Math.abs(centerOffset), distance) : 0;
       p[offAxis] += Math.sign(centerOffset) * correction;
       distance -= correction;
       const before = p[axis];
@@ -235,14 +251,30 @@
       return Math.abs(p[axis] - before) + correction > 0.0001;
     }
 
-    function canPushInto(x, y) {
+    function vacant(x, y) {
       if (!canEnter(x, y)) return false;
       if (game.items.some(i => i.x === x && i.y === y) ||
-          game.blasts.some(b => b.x === x && b.y === y) ||
-          game.pushes.some(s => s.fromX === x && s.fromY === y)) return false;
+          game.blasts.some(b => b.x === x && b.y === y)) return false;
       return !players.some(p => p.alive &&
         Math.abs(p.x - (x + 0.5)) < 0.5 + RADIUS - 1e-6 &&
         Math.abs(p.y - (y + 0.5)) < 0.5 + RADIUS - 1e-6);
+    }
+
+    function dropSupplies(landedAt) {
+      const free = [];
+      for (let y = 1; y < height - 1; y++) {
+        for (let x = 1; x < width - 1; x++) {
+          if (vacant(x, y)) free.push({ x, y, landedAt });
+        }
+      }
+      const count = Math.min(free.length, 3 + Math.floor(random() * 2));
+      const bombs = count > 1 ? 1 + Math.floor(random() * (count - 1)) : 0;
+      for (let i = 0; i < count; i++) {
+        const [cell] = free.splice(Math.floor(random() * free.length), 1);
+        if (i < bombs) game.bombs.push({ ...cell, owner: null, power: 2, timer: FUSE });
+        else game.items.push({ ...cell, type: ITEM_TYPES[Math.floor(random() * ITEM_TYPES.length)] });
+      }
+      if (count) sound('airdrop');
     }
 
     function pressCrate(p, input, dt) {
@@ -256,7 +288,7 @@
       const contactY = p.y + dy * RADIUS;
       const onFace = Math.abs(contactX - (x + 0.5 - dx * 0.5)) < 0.015 &&
                      Math.abs(contactY - (y + 0.5 - dy * 0.5)) < 0.015;
-      if (p.trapped || tiles[y][x] !== 'X' || !onFace || !canPushInto(x + dx, y + dy)) {
+      if (p.trapped || tiles[y][x] !== 'X' || !onFace || !vacant(x + dx, y + dy)) {
         p.push = null;
         return;
       }
@@ -315,7 +347,7 @@
           if (visited.has(k) || !canEnter(x, y)) continue;
           const depth = node.depth + 1;
           const danger = risks.get(k);
-          if (danger !== undefined && danger < (depth + 0.45) / effectiveSpeed(p)) continue;
+          if (danger !== undefined && danger < (depth + 0.45) / p.speed) continue;
           visited.add(k);
           nodes.push({ x, y, depth, first: node.first || { x, y } });
         }
@@ -392,7 +424,7 @@
       const distance = Math.abs(dx) + Math.abs(dy);
       if (distance < 0.005) { p.target = null; return; }
       const horizontal = Math.abs(dx) >= Math.abs(dy);
-      p.moving = move(p, horizontal ? dx : 0, horizontal ? 0 : dy, Math.min(effectiveSpeed(p) * dt, distance));
+      p.moving = move(p, horizontal ? dx : 0, horizontal ? 0 : dy, Math.min(p.speed * dt, distance));
       if (!p.moving || Math.abs(tx - p.x) + Math.abs(ty - p.y) < 0.005) p.target = null;
     }
 
@@ -425,7 +457,6 @@
         case 'capacity': p.capacity = Math.min(5, p.capacity + 1); break;
         case 'power': p.power = Math.min(8, p.power + 1); break;
         case 'speed': p.speed = Math.min(5.6, p.speed + 0.42); break;
-        case 'lightning': p.boost = BOOST_TIME; break;
         case 'shield': p.shield = SHIELD_TIME; break;
         case 'needle': p.needles++; break;
         default: return;
@@ -496,6 +527,7 @@
     }
 
     function tick(dt, inputs, first) {
+      const previousElapsed = game.stats.elapsed;
       if (practice) game.stats.elapsed += dt;
       else {
         game.timeLeft = Math.max(0, game.timeLeft - dt);
@@ -514,7 +546,6 @@
         p.actionTime = Math.max(0, p.actionTime - dt);
         if (!p.actionTime) p.action = null;
         if (!p.alive) continue;
-        p.boost = Math.max(0, p.boost - dt);
         p.shield = Math.max(0, p.shield - dt);
         p.cooldown = Math.max(0, p.cooldown - dt);
         p.immune = Math.max(0, p.immune - dt);
@@ -533,12 +564,15 @@
           if (!p.trapped) moveBot(p, dt);
         } else {
           if (use && !useNeedle) placeBomb(p);
-          p.moving = move(p, input.dx || 0, input.dy || 0, dt * (p.trapped ? 0.75 : effectiveSpeed(p)));
+          p.moving = move(p, input.dx || 0, input.dy || 0, dt * (p.trapped ? 0.75 : p.speed));
           pressCrate(p, input, dt);
         }
       }
       resolveContacts();
       finishRound();
+      const landedAt = Math.floor((game.stats.elapsed + 1e-8) / DROP_INTERVAL) * DROP_INTERVAL;
+      if (!game.result && landedAt >= FIRST_DROP && previousElapsed + 1e-8 < landedAt &&
+          (practice || landedAt < ROUND_TIME)) dropSupplies(landedAt);
     }
 
     function update(dt, inputs = {}) {
@@ -576,7 +610,7 @@
   }
 
   const api = { createGame, outcomeFor, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
-    WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME };
+    WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME, FIRST_DROP };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleGame = api;
 })(typeof window !== 'undefined' ? window : globalThis);

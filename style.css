@@ -1229,7 +1229,8 @@ dialog::backdrop {
 }
 
 .guide-item b {
-  min-width: 40px;
+  min-width: 48px;
+  white-space: nowrap;
 }
 
 .preferences-body {

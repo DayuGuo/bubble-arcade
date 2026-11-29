@@ -2,6 +2,10 @@
 
 以下为本版使用内置 ImageGen 生成场景、角色、道具和操作界面时的提示词。游戏使用经过裁切、配准与色彩校对的 PNG 图集。
 
+## 水泡容量徽章
+
+从道具图集裁出原有金边蓝底徽章，要求保留相同的像素金属边框、深蓝搪瓷底和透明外缘。中心改成粗笔画的白色「+1」，用青色阴影和深蓝描边提高小尺寸可读性。成品以最近邻采样归入 128 × 128 的原道具格，场地、道具口袋和玩法指南共用这一格。
+
 # Spring courtyard and alternate world atlases
 
 Built-in ImageGen. The user's concept guided the first prompt; the finished spring environment guided the two alternate atlases.

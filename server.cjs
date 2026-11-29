@@ -28,7 +28,7 @@ const maps = new Set(mapIds);
 const emotes = new Set(['wave','heart','cheer','gg']);
 const modeCapacity = new Map([['versus', 2], ['duo', 2], ['four', 4]]);
 const serveStatic = loadStatic(__dirname, ['index.html', 'app.js', 'game.js', 'draw.js', 'hero.js', 'style.css',
-  'net.js', 'atlas.js', 'world-art.js', 'actors-art.js', 'object-art.js', 'peer.js', 'sync.js']);
+  'net.js', 'atlas.js', 'world-art.js', 'actors-art.js', 'object-art.js', 'peer.js', 'sync.js', 'music.js']);
 const rooms = new Map();
 const quotas = new Map();
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -222,7 +222,8 @@ function peerCommand(room,seat,command,data) {
     if (room.direct && room.round===data.round && room.turn===data.turn) requestHandoff(room);
   } else if (data.link===room.link && actor.stream && other?.stream) {
     if (command==='ready') {
-      if (actor.ready!==(data.ready===true)) {actor.ready=data.ready===true; broadcast(room);}
+      const ready = data.ready === true && data.rules === peer.rulesVersion;
+      if (actor.ready !== ready) {actor.ready=ready; broadcast(room);}
     }
     else {
       const desc=data.description;

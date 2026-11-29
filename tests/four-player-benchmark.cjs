@@ -223,7 +223,7 @@ async function pickups(pages, screenshot) {
   await all(pages, (page, seat) => walk(page, approach[seat]));
   await Promise.all([walk(pages[0], [5, 5]), walk(pages[2], [7, 5])]);
   await Promise.all([walk(pages[0], [6, 5]), walk(pages[2], [6, 5])]);
-  await Promise.all([walk(pages[1], [6, 3]), walk(pages[3], [6, 7])]);
+  await walk(pages[3], [6, 7]);
   await all(pages, page => page.waitForFunction(() => BubbleNet.state.game.items.length === 0));
   const after = await inventories(pages);
   for (const type of Object.keys(after.game[0])) {

@@ -9,7 +9,7 @@
 
   const P = window.BubblePeer;
   // Bump this capability if the deterministic simulation or step encoding changes.
-  const replayVersion = 1;
+  const replayVersion = P?.rulesVersion;
   let link = null, linkNumber = -1, linkOpen = false;
   let direct = null, serverRtt = null, peerRtt = null, lastPong = 0;
   let serverSampleAt = -Infinity, pingSession = null;
@@ -52,7 +52,7 @@
     finally { if (pingSession===target) pingSession=null; }
   }
   function ensureLink(next) {
-    if (next.players.length!==2 || !P || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
+    if (next.players.length!==2 || !P || next.rules!==replayVersion || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
       if (link) closeLink();
       return;
     }
@@ -70,7 +70,7 @@
           if (!valid()) return;
           linkOpen=true; lastPong=performance.now();
           link.send({type:'ping',at:lastPong});
-          void command('ready',{link:generation,ready:current.seat!==0 || !document.hidden}).catch(()=>{});
+          void command('ready',{link:generation,rules:replayVersion,ready:current.seat!==0 || !document.hidden}).catch(()=>{});
         },
         closed:()=>{
           if (!valid()) return;
@@ -247,7 +247,7 @@
     if (!session || session.code !== next.code || (state && state.revision > next.revision)) return;
     if (!state || next.turn !== state.turn) resetInput();
     ensureLink(next);
-    if (next.direct && next.players.length===2 && P) {
+    if (next.direct && next.players.length===2 && P && next.rules===replayVersion) {
       if (!direct || direct.round!==next.round || direct.turn!==next.turn) {
         if (!next.handingOff) initDirect(next);
       } else if (next.frame<=direct.frame && state) {
@@ -471,7 +471,7 @@
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)setInput({dx:0,dy:0});
     if (session?.seat===0 && linkOpen) {
-      void command('ready',{link:linkNumber,ready:!document.hidden}).catch(()=>{});
+      void command('ready',{link:linkNumber,rules:replayVersion,ready:!document.hidden}).catch(()=>{});
       if(document.hidden && direct)stopDirect(true);
     }
   });

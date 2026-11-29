@@ -1,6 +1,10 @@
 # 春日庭院 · 实机美术校对
 
-下文记录 v1.2.0 的庭院美术迭代。v1.3.0 添加了单人练习与常驻道具栏。[查看新版实机画面](practice-inventory.webp)
+v1.6.0 修正了两名玩家从不同方向靠近滑动箱时可能穿入箱体的问题。下面是相同输入下滑动途中的画面，左侧为修正前，右侧为修正后。当前版本的容量道具以「+1」显示。[查看五种道具的实机画面](practice-capacity.webp)
+
+![双人推箱前后对照，修正后蓝色角色在滑动箱腾出格子前停在边缘](sliding-crate.webp)
+
+下文记录 v1.2.0 的庭院美术迭代。v1.3.0 添加了单人练习与常驻道具栏。[查看当时的实机画面](practice-inventory.webp)
 
 截图来自桌面 Chromium 的组队战与双人合作实机对局。最终一轮使用同屏双人合作。测试玩家从左上角出发，向右、向下拾取道具，再放置水泡。角色、比分、倒计时、拾取计数和水流的位置均由当局产生。原始对照使用 1536 × 1024 截图，下面三张过程图缩小以方便查看。
 
@@ -27,7 +31,7 @@
 | 角色 | [actors.png](../assets/art/actors.png)，1152 × 384 | 4 名角色，每人 16 格。含四向站立与步态、眨眼、放泡、受困、救援、落败和庆祝，可复用的步态格参与循环 |
 | 场景与地面 | [庭院](../assets/art/world-sakura.png)，1024 × 684；[草地](../assets/art/world-grass.png)，704 × 576 | 11 × 9 块草皮。另八张主题地图各有场景与地面图集 |
 | 独立装饰 | [world-decor.png](../assets/art/world-decor.png)，512 × 279 | 木桥、招财猫、两盏灯笼与左下樱枝分别绘制。建筑、水渠和其余大树冠在静态外围景片中 |
-| 障碍与道具 | [objects.png](../assets/art/objects.png)，单格 128 × 128；[主题障碍](../assets/art/objects-biomes.png) | 石块、两类木箱、花丛、碎木及六种道具。八个其他主题另有各自的固定与可破坏障碍 |
+| 障碍与道具 | [objects.png](../assets/art/objects.png)，单格 128 × 128；[主题障碍](../assets/art/objects-biomes.png) | 石块、两类木箱、花丛、碎木及五种道具。「+1」容量徽章在地图和道具栏共用同一张像素原画。八个其他主题另有各自的固定与可破坏障碍 |
 | 水泡与水流 | [water.png](../assets/art/water.png)，单格 128 × 128 | 水泡呼吸、临爆预警、受困泡壳，以及水柱交汇、直段、端部和消散 |
 | 屏上界面 | [HUD 图标](../assets/art/hud-icons.png)、[底板](../assets/art/hud-panels.png)、[标识](../assets/art/hud-logo.png)、[触屏按键](../assets/art/hud-touch.png) | 图标与底板按区域采样，实时数值单独排字 |
 

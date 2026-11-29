@@ -111,7 +111,7 @@ test('mixed four-player rooms keep human credentials, readiness and bot configur
   assert.equal((await cmd('start')).status,200);
   const duo = await state();
   assert.deepEqual(duo.game.players.map(p=>p.bot),[false,false,true,true]);
-  for (const s of [host,next]) await cmd('ready',{link:duo.link,ready:true},s);
+  for (const s of [host,next]) await cmd('ready',{link:duo.link,rules:duo.rules,ready:true},s);
   await until(s=>s.direct);
 });
 

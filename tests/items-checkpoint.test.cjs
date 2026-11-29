@@ -12,7 +12,7 @@ function give(game, seat, type) {
   game.update(frame);
 }
 
-test('spring courtyard is 13×11, with all six items placed on reachable squares', () => {
+test('spring courtyard is 13×11, with all five items placed on reachable squares', () => {
   const game = createGame();
   assert.equal(game.map, 'sakura');
   assert.deepEqual([game.width, game.height], [13, 11]);
@@ -41,30 +41,30 @@ test('pickup totals and per-type history belong to each seat, including capped u
   assert.equal(guest.capacity, 5);
   assert.equal(guest.power, 3);
   assert.equal(guest.speed, 3.55 + 0.42);
-  assert.equal(guest.items, 13);
-  assert.deepEqual(guest.pickups, { capacity: 8, power: 1, speed: 1, lightning: 1, shield: 1, needle: 1 });
+  assert.equal(guest.items, 12);
+  assert.deepEqual(guest.pickups, { capacity: 8, power: 1, speed: 1, shield: 1, needle: 1 });
   assert.equal(host.items, 1);
   assert.equal(host.pickups.capacity, 0);
   assert.equal(host.pickups.needle, 1);
   assert.equal(game.stats.items, 1);
 });
 
-test('lightning refreshes its limit and expires without changing the shoes upgrade', () => {
-  const game = duel(), p = game.players[1];
-  give(game, 1, 'speed');
-  give(game, 1, 'lightning');
-  let x = p.x;
-  game.update(frame, { 1: { dx: -1 } });
-  assert.ok(Math.abs(x - p.x - p.speed * 1.4 * frame) < 1e-8);
-  game.update(2);
-  give(game, 1, 'lightning');
-  assert.ok(p.boost > 4.9 && p.boost <= 5);
-  game.update(5.01);
-  x = p.x;
-  game.update(frame, { 1: { dx: -1 } });
-  assert.equal(p.boost, 0);
-  assert.ok(Math.abs(x - p.x - p.speed * frame) < 1e-8);
-  assert.equal(p.pickups.lightning, 2);
+test('old checkpoints retire lightning without changing the remaining inventory and upgrades', () => {
+  const game = duel();
+  give(game, 0, 'speed');
+  const saved = snapshot(game);
+  saved.items.push({x: 2, y: 1, type: 'lightning'});
+  saved.players[0].boost = 4;
+  saved.players[0].pickups.lightning = 2;
+  saved.players[0].items += 2;
+  saved.stats.items += 2;
+  const restored = createGame({snapshot: saved});
+  assert.deepEqual(snapshot(restored), snapshot(game));
+  assert.equal(saved.players[0].boost, 4);
+
+  const p = restored.players[0], x = p.x;
+  restored.update(frame, [{dx: 1}]);
+  assert.ok(Math.abs(p.x - x - p.speed * frame) < 1e-8);
 });
 
 test('shield protects against splashes for six seconds and needle frees its holder once', () => {

@@ -38,7 +38,7 @@ test('mixed arena bots navigate, place bubbles and collect items across all nine
 });
 
 test('a mixed checkpoint keeps bot decisions, inventories and winners in sync through the rest of a round', () => {
-  const game = createGame({ mode: 'four', botSeats: [1, 3], seed: 17, countdown: 0 });
+  const game = createGame({ mode: 'four', botSeats: [1, 3], seed: 1, countdown: 0 });
   for (let t = 0; t < 100; t++) game.update(0.05);
   const restored = createGame({ snapshot: snapshot(game) });
   // A stray human input for a bot seat must not change its AI decisions.

@@ -37,7 +37,7 @@
     stone: [0, .99, 1.11], crate: [1, .98, 1.08], push: [2, .98, 1.08],
     bushWhite: [3, 1, 1.06], bushPink: [4, .99, 1.08], chips: [5, .78, .72],
   };
-  const badges = {capacity: 6, power: 7, speed: 8, lightning: 9, shield: 10, needle: 11};
+  const badges = {capacity: 6, power: 7, speed: 8, shield: 10, needle: 11};
   // Each environment has one immovable landmark and one destructible prop.
   // Their breadth and height preserve the painted silhouettes at the same zoom.
   const biomeProps = {
@@ -74,13 +74,13 @@
   }
 
   // item() fills the supplied destination. The same source serves board and HUD.
-  function item(ctx, type, x, y, size = 64, onGround = false) {
+  function item(ctx, type, x, y, size = 64, onGround = false, lift = 0) {
     if (!Object.hasOwn(badges, type)) return;
     if (onGround) groundShadow(ctx, 6, x + size / 2, y + size, size * 1.06, size * .28);
-    sprite(ctx, objects, badges[type], x, y, size, size);
+    sprite(ctx, objects, badges[type], x, y - lift, size, size);
   }
 
-  function bubble(ctx, bomb, x, y, size = 64, time = 0, reducedMotion = false) {
+  function bubble(ctx, bomb, x, y, size = 64, time = 0, reducedMotion = false, lift = 0) {
     const hot = bomb.timer < .68;
     const beat = Math.floor(time * (hot ? 9 : 3)) % 4;
     const frame = reducedMotion ? (hot ? 2 : 0) :
@@ -88,7 +88,7 @@
     const width = [0.92, 0.96, 0.98][frame] * size;
     const height = [1.01, .87, 1.07][frame] * size;
     groundShadow(ctx, 7, x + size / 2, y + size - 1, size * .94, size * .32);
-    sprite(ctx, water, frame, x + (size - width) / 2, y + size - height, width, height);
+    sprite(ctx, water, frame, x + (size - width) / 2, y + size - height - lift, width, height);
   }
 
   function shell(ctx, x, y, width, height = width) {

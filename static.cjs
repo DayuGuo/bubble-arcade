@@ -11,6 +11,7 @@ const mime = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.png': 'image/png',
+  '.mp3': 'audio/mpeg',
 };
 
 function digest(bytes) {
@@ -36,6 +37,10 @@ function matchesTag(header = '', tag) {
 function loadStatic(root, scripts) {
   const files = new Map();
   const versions = {};
+  for (const file of ['assets/music/garden.mp3', 'assets/music/rush.mp3']) {
+    const body = fs.readFileSync(path.join(root, file));
+    files.set(file, {body, tag:digest(body), mime:mime['.mp3']});
+  }
   for (const name of fs.readdirSync(path.join(root, 'assets/art'))) {
     if (!/^[a-z][a-z0-9-]*\.png$/.test(name)) continue;
     const file = 'assets/art/' + name;
