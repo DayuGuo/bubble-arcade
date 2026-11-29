@@ -1878,7 +1878,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
         <p>开局满 60 秒时，音乐切换，第一批空投落地。此后每 10 秒会在空地投下 3 至 4 件物品。捡起金框道具可以强化角色，落下的蓝色水泡会沿十字方向爆开。</p>
         <h3>好友联机</h3>
         <p>创建双人房或四人房，把同一份邀请链接发给好友。房主可以点空位的「添加机器人」，也可在开局前移除机器人。席位坐满后即可开始。合作模式里，P1 和 P2 组队挑战两名电脑对手。</p>
-        <p>双人房的两位真人会尝试设备直连。四人房或使用机器人补位的房间由服务器同步对局，同一 Wi-Fi 下可通过本地服务器的邀请链接加入。</p>
+        <p>四人房里只有你和三个电脑时，游戏在你的设备上运行，服务器同步保存进度。两位真人的双人房会尝试设备直连，多人混合房由服务器同步。同一 Wi-Fi 下也可以通过局域网邀请链接加入。</p>
         <p id="guide-keys"></p>
         <section class="panel controls" aria-labelledby="controls-title">
           <header class="panel-head"><h2 id="controls-title">操作指南</h2></header>
@@ -2244,33 +2244,39 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
       return risks;
     }
 
-    function reachable(p, risks) {
+    // Breadth-first order makes the first safe tile the nearest reachable exit.
+    const visited = new Uint8Array(width * height);
+    function searchRoutes(p, risks, rotation, visit) {
       const start = at(p);
       const nodes = [{ ...start, depth: 0, first: null }];
-      const visited = new Set([key(start.x, start.y)]);
-      const rotation = Math.floor(random() * 4);
+      visited.fill(0);
+      visited[key(start.x, start.y)] = 1;
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
+        if (visit(node)) return node.first;
         for (let n = 0; n < 4; n++) {
           const d = DIRECTIONS[(n + rotation) % 4];
           const x = node.x + d.x, y = node.y + d.y, k = key(x, y);
-          if (visited.has(k) || !canEnter(x, y)) continue;
+          if (visited[k] || !canEnter(x, y)) continue;
           const depth = node.depth + 1;
           const danger = risks.get(k);
           if (danger !== undefined && danger < (depth + 0.45) / p.speed) continue;
-          visited.add(k);
+          visited[k] = 1;
           nodes.push({ x, y, depth, first: node.first || { x, y } });
         }
       }
-      return nodes;
+      return null;
+    }
+
+    function escapeStep(p, risks, rotation) {
+      return searchRoutes(p, risks, rotation, node => !risks.has(key(node.x, node.y)));
     }
 
     function nearbyCrate(node) {
       return DIRECTIONS.some(d => isCrate(tiles[node.y + d.y][node.x + d.x]));
     }
 
-    function inRange(node, other, power) {
-      const dest = at(other);
+    function inRange(node, dest, power) {
       if (node.x !== dest.x && node.y !== dest.y) return false;
       const distance = manhattan(node, dest);
       if (distance > power) return false;
@@ -2284,40 +2290,40 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     function chooseStep(p) {
       const current = at(p);
       const risks = threatMap();
-      const nodes = reachable(p, risks);
-      const threatened = risks.has(key(current.x, current.y));
-      if (threatened) {
-        const escape = nodes.find(n => !risks.has(key(n.x, n.y)));
-        return escape ? escape.first : null;
-      }
-      const enemies = players.filter(other => other.team !== p.team && other.alive);
-      const trapped = players.filter(other => other.id !== p.id && other.alive && other.trapped);
+      // Draw the movement search order before evaluating a hypothetical bomb.
+      // Only an escape uses the second draw, preserving replay determinism.
+      const rotation = Math.floor(random() * 4);
+      if (risks.has(key(current.x, current.y))) return escapeStep(p, risks, rotation);
+      const enemies = players.filter(other => other.team !== p.team && other.alive)
+        .map(other => ({...at(other), trapped: other.trapped}));
+      const trapped = players.filter(other => other.id !== p.id && other.alive && other.trapped)
+        .map(other => ({...at(other), team: other.team}));
       const canPlace = !p.cooldown && game.bombs.filter(b => b.owner === p.id).length < p.capacity;
       const enemyInRange = enemies.some(other => !other.trapped && inRange(current, other, p.power));
-      if (canPlace && (enemyInRange || nearbyCrate(current)) && !trapped.some(t => manhattan(current, at(t)) <= 2)) {
+      if (canPlace && (enemyInRange || nearbyCrate(current)) && !trapped.some(t => manhattan(current, t) <= 2)) {
         const future = threatMap({ ...current, power: p.power, timer: FUSE });
-        const escape = reachable(p, future).find(n => !future.has(key(n.x, n.y)));
+        const escape = escapeStep(p, future, Math.floor(random() * 4));
         if (escape && placeBomb(p)) {
           p.cooldown = 0.9 + random() * 0.7;
-          return escape.first;
+          return escape;
         }
       }
       let best = Infinity, step = null;
-      for (const n of nodes) {
-        if (!n.first || risks.has(key(n.x, n.y))) continue;
+      searchRoutes(p, risks, rotation, n => {
+        if (!n.first || risks.has(key(n.x, n.y))) return;
         let value = 30;
         if (game.items.some(item => item.x === n.x && item.y === n.y)) value = -2;
         if (nearbyCrate(n)) value = Math.min(value, 2);
         for (const other of enemies) {
           if (inRange(n, other, p.power)) value = Math.min(value, 0);
-          value = Math.min(value, 4 + manhattan(n, at(other)));
+          value = Math.min(value, 4 + manhattan(n, other));
         }
         for (const other of trapped) {
-          if (!manhattan(n, at(other))) value = other.team === p.team ? -11 : -8;
+          if (!manhattan(n, other)) value = other.team === p.team ? -11 : -8;
         }
         const score = value + n.depth + random() * 0.85;
         if (score < best) { best = score; step = n.first; }
-      }
+      });
       return step;
     }
 
@@ -3246,9 +3252,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   }
   function emitTransport() {
     const usingPeer = !!(direct && linkOpen && !direct.stopping);
-    const kind = usingPeer ? 'direct' : loopback(location.hostname) ? 'local-server' :
+    const localBots = direct?.botHost && !direct.stopping;
+    const kind = localBots ? 'bot-host' : usingPeer ? 'direct' : loopback(location.hostname) ? 'local-server' :
       privateHost(location.hostname) ? 'lan-server' : 'server';
-    const rttMs = usingPeer ? peerRtt : serverRtt;
+    const rttMs = localBots ? null : usingPeer ? peerRtt : serverRtt;
     if (kind!==transport.kind || rttMs!==transport.rttMs) {
       transport={kind,rttMs}; notify('transport',transport);
     }
@@ -3357,6 +3364,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     d.game=window.BubbleGame.createGame({snapshot,sound(name,detail) {
       d.sounds.push({id:++d.soundId,name,detail:detail??null});
       if (d.sounds.length>16) d.sounds.shift();
+      if (d.botHost && detail===0 && (name==='drop' || name==='item' || name==='rescue')) d.urgent=true;
     }});
   }
   function rememberSteps(d, frames) {
@@ -3370,6 +3378,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   }
   function initDirect(next) {
     direct={
+      botHost:!!next.botHost,
       round:next.round, turn:next.turn, frame:next.frame, ack:next.frame, history:[],
       sounds:[...next.sounds], soundId:next.soundId, stopping:false, sending:false,
       remoteInput:P.neutral, remoteDrops:0, remoteAt:0, lastFrameAt:performance.now(),
@@ -3400,7 +3409,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     const first=final ? earliest : d.ack;
     const data={round:d.round,turn:d.turn,first,frames:d.history.slice(first-earliest),final};
     if (final) d.finalSent=true;
-    else d.sending=true;
+    else {d.sending=true; d.urgent=false;}
     d.lastBatchAt=performance.now();
     try {
       if (final) {
@@ -3421,7 +3430,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     const d=direct;
     if (!d || d.stopping || !state || status!=='connected') return;
     const now=performance.now();
-    if (!linkOpen || (session.seat===1 && now-d.lastFrameAt>2000)) {stopDirect(true); return;}
+    if ((!d.botHost && !linkOpen) || (session.seat===1 && now-d.lastFrameAt>2000)) {stopDirect(true); return;}
     if (session.seat!==0) return;
     if (d.frame-d.ack>=P.historySize-4) {stopDirect(true); return;}
     // Avoid a burst of catch-up ticks when the host's tab has been suspended.
@@ -3441,15 +3450,17 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     if (frames.length) {
       rememberSteps(d,frames);
       const game=P.snapshot(d.game);
-      if (d.replaying && d.frame-d.keyframe<5*P.hz) {
-        link.send({type:'steps',round:d.round,turn:d.turn,frame:d.frame,frames});
-      } else {
-        d.keyframe=d.frame;
-        link.send({type:'frame',replay:replayVersion,round:d.round,turn:d.turn,frame:d.frame,frames:d.history,game,sounds:d.sounds});
+      if (!d.botHost) {
+        if (d.replaying && d.frame-d.keyframe<5*P.hz) {
+          link.send({type:'steps',round:d.round,turn:d.turn,frame:d.frame,frames});
+        } else {
+          d.keyframe=d.frame;
+          link.send({type:'frame',replay:replayVersion,round:d.round,turn:d.turn,frame:d.frame,frames:d.history,game,sounds:d.sounds});
+        }
       }
       publishDirect(d,game);
     }
-    if ((now-d.lastBatchAt>=800 || d.game.result) && now>=(d.retryAfter || 0)) void sendBatch(d);
+    if ((d.urgent || now-d.lastBatchAt >= (d.botHost ? 200 : 800) || d.game.result) && now>=(d.retryAfter || 0)) void sendBatch(d);
   }
 
   function notify(name, value) {
@@ -3470,7 +3481,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     if (!session || session.code !== next.code || (state && state.revision > next.revision)) return;
     if (!state || next.turn !== state.turn) resetInput();
     ensureLink(next);
-    if (next.direct && next.players.length===2 && P && next.rules===replayVersion) {
+    if (((next.direct && next.players.length===2) || next.botHost) && P && next.rules===replayVersion) {
       if (!direct || direct.round!==next.round || direct.turn!==next.turn) {
         // A seat lookup on reload can predate the stream's handoff barrier.
         // Only a live producer has an input journal worth submitting.
@@ -3479,7 +3490,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         next={...next,frame:direct.frame,game:state.game,sounds:state.sounds};
       }
       if (next.handingOff && direct) stopDirect(false);
-      else if (!linkOpen && direct && !direct.stopping) stopDirect(true);
+      else if (!linkOpen && direct && !direct.botHost && !direct.stopping) stopDirect(true);
     } else if (direct) {
       direct=null;
       clearInterval(frameTimer); frameTimer=null;
@@ -3526,7 +3537,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     if (options.data !== undefined) headers['Content-Type']='application/json';
     try {
       const res = await fetch(url,{method:options.data===undefined?'GET':'POST',headers,
-        body:options.data===undefined?undefined:JSON.stringify(options.data),signal:abort.signal,cache:'no-store'});
+        body:options.data===undefined?undefined:JSON.stringify(options.data),signal:abort.signal,cache:'no-store',
+        keepalive:!!options.keepalive});
       let data;
       try {data=await res.json();} catch {throw new Error('当前地址没有运行泡泡大作战联机服务器。');}
       if (!res.ok) {
@@ -3656,7 +3668,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     if (!direct && now-lastSentAt<38) return;
     const different=movement.dx!==lastSent.dx || movement.dy!==lastSent.dy;
     if (!different && !pendingDrops && (!(movement.dx||movement.dy)||now-lastSentAt<300)) return;
-    if (direct || state.direct) {
+    if (direct || state.direct || state.botHost) {
       if (!direct || direct.stopping || session.seat===0 || !linkOpen) return;
       const drop=pendingDrops>0;
       if (link.send({type:'input',round:direct.round,turn:direct.turn,value:P.encode({...movement,drop})})) {
@@ -3695,6 +3707,9 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   window.addEventListener('blur',()=>setInput({dx:0,dy:0}));
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)setInput({dx:0,dy:0});
+    if(document.hidden && direct?.botHost && !direct.stopping) {
+      void command('pause').catch(()=>{});
+    }
     if (session?.seat===0 && linkOpen) {
       void command('ready',{link:linkNumber,rules:replayVersion,ready:!document.hidden}).catch(()=>{});
       if(document.hidden && direct)stopDirect(true);
@@ -3702,6 +3717,16 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   });
   window.addEventListener('pagehide',()=>{
     if (!session)return;
+    // A refresh can race the stream disconnect. Upload the bounded journal
+    // before unloading so the server can also accept its overlapping tail.
+    if (direct?.botHost && direct.frame>direct.ack) {
+      const d=direct;
+      const journal={round:d.round,turn:d.turn,first:d.ack,frames:d.history.slice(d.ack-d.frame),final:true};
+      // Some browsers cancel keepalive requests on reload. The next document
+      // can submit the very same inputs while the server is pausing the room.
+      try {sessionStorage.setItem(storageKey,JSON.stringify({code:session.code,token:session.token,journal}));} catch {}
+      void request(endpoint(session,'checkpoint'),{token:session.token,keepalive:true,data:journal}).catch(()=>{});
+    }
     run++;controller?.abort();epoch=0;if(direct)direct.stopping=true;closeLink();resetInput();setStatus('reconnecting');emitTransport();
   });
   window.addEventListener('pageshow',e=>{
@@ -3725,14 +3750,21 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       if (session) return true;
       const saved=loadSaved();
       if (!saved?.token || !saved.code)return false;
-      try {bind(await request(endpoint(saved,'seat'),{token:saved.token}));return true;}
+      try {
+        if (saved.journal) {
+          await request(endpoint(saved,'checkpoint'),{token:saved.token,data:saved.journal,timeout:1200}).catch(()=>{});
+        }
+        bind(await request(endpoint(saved,'seat'),{token:saved.token}));return true;
+      }
       catch(error){
         if([401,404].includes(error.status)){try {sessionStorage.removeItem(storageKey);}catch{} return false;}
         throw error;
       }
     },
     configure(options){return command('configure',options);},
-    start(){return command('start');},emote(id){return command('emote',{id});},pause(){return command('pause');},resume(){return command('resume');},
+    start(){return command('start',{botReplay:document.hidden?undefined:replayVersion});},
+    emote(id){return command('emote',{id});},pause(){return command('pause');},
+    resume(){return command('resume',{botReplay:document.hidden?undefined:replayVersion});},
     lobby(){return command('lobby');},setInput,
     async leave(){
       if(!session)return;
@@ -4302,8 +4334,12 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
         if(game.result){changePhase('ended');$('overlay-primary').focus({preventScroll:true});}
       }
     }
-    if ((phase==='playing' || phase==='ended' || phase==='ready') && stamp-lastPaint >= (phase==='playing'?15:160)) {
-      lastPaint=stamp;paint(phase==='playing'?game.stats.elapsed:phase==='ready'?stamp/1000:game.stats.elapsed);
+    const paintInterval=phase==='playing'?1000/60:160;
+    const intervals=Math.floor((stamp-lastPaint+.5)/paintInterval);
+    if ((phase==='playing' || phase==='ended' || phase==='ready') && intervals>0) {
+      // Carry the remainder so a 75/90/144 Hz display still draws 60 frames a second.
+      lastPaint+=intervals*paintInterval;
+      paint(phase==='playing'?game.stats.elapsed:phase==='ready'?stamp/1000:game.stats.elapsed);
     }
     window.requestAnimationFrame(frame);
   }
@@ -4335,13 +4371,13 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
 
   function renderTransport() {
     const node=$('transport'), route=net.transport || {kind:'server'};
-    const names={direct:'设备直连', 'local-server':'本机服务器入口', 'lan-server':'局域网服务器', server:'房间服务器'};
+    const names={direct:'设备直连', 'bot-host':'本机对战 · 三名电脑', 'local-server':'本机服务器入口', 'lan-server':'局域网服务器', server:'房间服务器'};
     const rtt=Number.isFinite(route.rttMs)?' · '+Math.round(route.rttMs)+' ms':'';
     const text=roomStatus==='reconnecting'?'正在重连…':(names[route.kind]||'房间服务器')+rtt;
     if(node.textContent!==text)node.textContent=text;
     $('match-room').textContent=text;
     node.dataset.route=route.kind;
-    node.title='当前对战数据线路与实测往返时间';
+    node.title=route.kind==='bot-host'?'本机响应操作，房间服务器同步保存对局':'当前对战数据线路与实测往返时间';
   }
 
   function renderRoomSeats(seats, session, canManage, pending) {

@@ -474,8 +474,12 @@
         if(game.result){changePhase('ended');$('overlay-primary').focus({preventScroll:true});}
       }
     }
-    if ((phase==='playing' || phase==='ended' || phase==='ready') && stamp-lastPaint >= (phase==='playing'?15:160)) {
-      lastPaint=stamp;paint(phase==='playing'?game.stats.elapsed:phase==='ready'?stamp/1000:game.stats.elapsed);
+    const paintInterval=phase==='playing'?1000/60:160;
+    const intervals=Math.floor((stamp-lastPaint+.5)/paintInterval);
+    if ((phase==='playing' || phase==='ended' || phase==='ready') && intervals>0) {
+      // Carry the remainder so a 75/90/144 Hz display still draws 60 frames a second.
+      lastPaint+=intervals*paintInterval;
+      paint(phase==='playing'?game.stats.elapsed:phase==='ready'?stamp/1000:game.stats.elapsed);
     }
     window.requestAnimationFrame(frame);
   }
@@ -507,13 +511,13 @@
 
   function renderTransport() {
     const node=$('transport'), route=net.transport || {kind:'server'};
-    const names={direct:'设备直连', 'local-server':'本机服务器入口', 'lan-server':'局域网服务器', server:'房间服务器'};
+    const names={direct:'设备直连', 'bot-host':'本机对战 · 三名电脑', 'local-server':'本机服务器入口', 'lan-server':'局域网服务器', server:'房间服务器'};
     const rtt=Number.isFinite(route.rttMs)?' · '+Math.round(route.rttMs)+' ms':'';
     const text=roomStatus==='reconnecting'?'正在重连…':(names[route.kind]||'房间服务器')+rtt;
     if(node.textContent!==text)node.textContent=text;
     $('match-room').textContent=text;
     node.dataset.route=route.kind;
-    node.title='当前对战数据线路与实测往返时间';
+    node.title=route.kind==='bot-host'?'本机响应操作，房间服务器同步保存对局':'当前对战数据线路与实测往返时间';
   }
 
   function renderRoomSeats(seats, session, canManage, pending) {

@@ -3,8 +3,10 @@
 const http = require('node:http');
 const crypto = require('node:crypto');
 const os = require('node:os');
+const {pipeline} = require('node:stream');
+const {createGzip, constants} = require('node:zlib');
 const {roomClientResolver} = require('./client-ip.cjs');
-const {loadStatic} = require('./static.cjs');
+const {loadStatic, acceptsGzip} = require('./static.cjs');
 const { createGame, mapIds } = require('./game.js');
 const peer = require('./peer.js');
 const { publicState, peerReady, writeEvent, sendSignal, broadcast, heartbeat, resumeStream } = require('./room-stream.cjs');
@@ -56,7 +58,7 @@ function newRoom(mode, map) {
   const room = {
     code: id, mode, map, phase: 'lobby', reason: null, round: 0, turn: 0, revision: 0,
     seats: Array(modeCapacity.get(mode)).fill(null), botSeats: new Set(),
-    link:0, direct:false, frame:0, handoff:null, game:null, sounds: [], soundId: 0,
+    link:0, direct:false, botHost:false, frame:0, handoff:null, game:null, sounds: [], soundId: 0,
     createdAt: Date.now(), activeAt: Date.now(), tickAt: performance.now(), idleBroadcastAt: Date.now(),
   };
   room.seats[0] = newSeat();
@@ -92,7 +94,7 @@ function resetLink(room) {
 }
 function removeGuest(room, seat) {
   resetLink(room);
-  room.direct=false; room.handoff=null;
+  room.direct=false; room.botHost=false; room.handoff=null;
   const s = room.seats[seat];
   room.seats[seat] = null;
   if (s?.stream) { writeEvent(s.stream, 'closed', {why:'left'}); s.stream.end(); s.stream = null; }
@@ -116,9 +118,14 @@ function validateOptions(options) {
 function connectStream(req, res, room, s) {
   renewSeatQuota(s,Date.now());
   const prev = s.stream;
-  if (room.direct) requestHandoff(room,'paused','disconnect');
+  if (browserSimulated(room)) requestHandoff(room,'paused','disconnect');
   resetLink(room);
-  s.stream = res;
+  // Repeated player paths and water timers compress across ticks. Flush each
+  // event so a small movement still reaches the browser in this same tick.
+  const gzip = acceptsGzip(req.headers['accept-encoding']);
+  const output = gzip ? createGzip({level:1, windowBits:12, memLevel:4,
+    flush:constants.Z_SYNC_FLUSH, highWaterMark:4096}) : res;
+  s.stream = output;
   s.compact = req.headers['x-bubble-state'] === 'delta-v1';
   s.sentRevision = -1;
   s.epoch++;
@@ -127,22 +134,27 @@ function connectStream(req, res, room, s) {
   s.blockedSince = 0;
   clearInput(s);
   if (prev) { writeEvent(prev, 'closed', {why:'replaced'}); prev.end(); }
+  if (gzip) {
+    res.setHeader('Content-Encoding', 'gzip');
+    // A disconnect or stalled-seat timeout must release both streams.
+    pipeline(output, res, () => {});
+  }
   res.writeHead(200, {
     'Content-Type':'text/event-stream; charset=utf-8', 'Cache-Control':'no-store, no-transform',
-    'X-Accel-Buffering':'no', Connection:'keep-alive',
+    'X-Accel-Buffering':'no', Vary:'Accept-Encoding', Connection:'keep-alive',
   });
   req.socket.setNoDelay(true);
   res.flushHeaders();
-  writeEvent(res, 'welcome', {epoch:s.epoch});
+  writeEvent(output, 'welcome', {epoch:s.epoch});
   broadcast(room);
-  res.on('drain', () => resumeStream(room, s, res));
+  output.on('drain', () => resumeStream(room, s, output));
   res.on('close', () => {
-    if (s.stream !== res || !rooms.has(room.code) || !room.seats.includes(s)) return;
+    if (s.stream !== output || !rooms.has(room.code) || !room.seats.includes(s)) return;
     s.stream = null;
     s.offlineSince = Date.now();
     clearInput(s);
     resetLink(room);
-    if (room.direct) requestHandoff(room,'paused','disconnect');
+    if (browserSimulated(room)) requestHandoff(room,'paused','disconnect');
     else if (room.phase === 'playing') changePhase(room, 'paused', 'disconnect');
     broadcast(room);
   });
@@ -150,7 +162,7 @@ function connectStream(req, res, room, s) {
 
 function input(room, seat, data) {
   const s = room.seats[seat];
-  if (room.direct || room.phase !== 'playing' || room.game.countdown > 0 || data.epoch !== s.epoch || !s.stream || data.turn !== room.turn) return;
+  if (browserSimulated(room) || room.phase !== 'playing' || room.game.countdown > 0 || data.epoch !== s.epoch || !s.stream || data.turn !== room.turn) return;
   check(Number.isSafeInteger(data.seq) && data.seq > 0 && [-1,0,1].includes(data.dx) &&
     [-1,0,1].includes(data.dy) && typeof data.drop === 'boolean', 400, '按键数据无效。');
   if (data.dropTotal!==undefined) check(Number.isSafeInteger(data.dropTotal) && data.dropTotal>=0,400,'按键数据无效。');
@@ -166,7 +178,7 @@ function input(room, seat, data) {
 // Freeze direct producers before releasing the server simulation. Both seats
 // retain a short journal so that a departing host can be recovered by its peer.
 function requestHandoff(room, phase = 'playing', reason = null) {
-  if (!room.direct) return;
+  if (!browserSimulated(room)) return;
   if (room.handoff) {
     if (phase === 'paused') Object.assign(room.handoff,{phase,reason});
     return;
@@ -178,7 +190,7 @@ function requestHandoff(room, phase = 'playing', reason = null) {
 }
 function finishHandoff(room) {
   const {phase,reason} = room.handoff;
-  room.direct=false; room.handoff=null;
+  room.direct=false; room.botHost=false; room.handoff=null;
   if (phase==='playing' && !room.game.result) {
     resetLink(room);
     // Give server play time to settle after a failed or congested direct link.
@@ -188,7 +200,7 @@ function finishHandoff(room) {
   broadcast(room);
 }
 function checkpoint(room, seat, data) {
-  if (!room.direct || room.round!==data.round || room.turn!==data.turn) return;
+  if (!browserSimulated(room) || room.round!==data.round || room.turn!==data.turn) return;
   check(seat===0 || room.handoff,403,'请由房主同步进度。');
   const {first,frames} = data;
   check(Number.isSafeInteger(first) && first >= 0 && first <= room.frame &&
@@ -218,13 +230,14 @@ function peerCommand(room,seat,command,data) {
     for (const s of room.seats) if (s?.stream) writeEvent(s.stream,'emote',{id:data.id,seat});
     return;
   }
-  // A two-seat offer or input journal cannot represent a four-player round.
+  if (command==='checkpoint') return checkpoint(room,seat,data);
+  if (command==='fallback') {
+    if (browserSimulated(room) && room.round===data.round && room.turn===data.turn) requestHandoff(room);
+    return;
+  }
   if (room.seats.length!==2) return;
   const other=room.seats[1-seat];
-  if (command==='checkpoint') checkpoint(room,seat,data);
-  else if (command==='fallback') {
-    if (room.direct && room.round===data.round && room.turn===data.turn) requestHandoff(room);
-  } else if (data.link===room.link && actor.stream && other?.stream) {
+  if (data.link===room.link && actor.stream && other?.stream) {
     if (command==='ready') {
       const ready = data.ready === true && data.rules === peer.rulesVersion;
       if (actor.ready !== ready) {actor.ready=ready; broadcast(room);}
@@ -238,10 +251,16 @@ function peerCommand(room,seat,command,data) {
     }
   }
 }
-function chooseTransport(room) {
+function browserSimulated(room) {
+  return room.direct || room.botHost;
+}
+function chooseTransport(room, botReplay) {
   room.frame=0;
   room.handoff=null;
   room.direct=peerReady(room);
+  // The journal has one input per human. All three other seats must be AI,
+  // with the same deterministic rules running on the host and the server.
+  room.botHost=botReplay===peer.rulesVersion && room.mode==='four' && room.botSeats.size===3;
   room.directHostEpoch=room.seats[0].epoch;
   room.directAt=performance.now();
   room.lastCheckpoint=Date.now();
@@ -285,7 +304,7 @@ function action(room, seat, command, data) {
     check(allSeatsReady(room), 409, '请邀请玩家或添加机器人填满席位，并等待真人上线。');
     room.round++; room.nextDirectAt=0;
     room.sounds = [];
-    chooseTransport(room);
+    chooseTransport(room,data.botReplay);
     room.game = createGame({seed:crypto.randomInt(1,0xffffffff),
       mode:room.mode, map:room.map, botSeats:[...room.botSeats], sound(name, detail) {
         room.sounds.push({id:++room.soundId,name,detail:detail ?? null});
@@ -301,13 +320,13 @@ function action(room, seat, command, data) {
   case 'pause':
     if (room.phase === 'paused') return;
     check(room.phase === 'playing', 409, '当前没有进行中的对局。');
-    if (room.direct) {requestHandoff(room,'paused','manual'); return;}
+    if (browserSimulated(room)) {requestHandoff(room,'paused','manual'); return;}
     changePhase(room, 'paused', 'manual');
     break;
   case 'resume':
     if (room.phase === 'playing') return;
     check(room.phase === 'paused' && allSeatsReady(room), 409, '所有真人玩家都在线时才能继续。');
-    chooseTransport(room);
+    chooseTransport(room,data.botReplay);
     changePhase(room, 'playing');
     break;
   default: throw new HttpError(404,'没有这个操作。');
@@ -330,7 +349,7 @@ function tick() {
     for (const s of room.seats) {
       if (s?.blockedSince && now - s.blockedSince > 10_000) s.stream?.destroy();
     }
-    if (room.direct) {
+    if (browserSimulated(room)) {
       if (room.handoff && now>=room.handoff.until) finishHandoff(room);
       else if (now-room.lastCheckpoint>2800 || mono-room.directAt-room.frame*1000/peer.hz>3200) requestHandoff(room);
       heartbeat(room, now);

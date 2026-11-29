@@ -32,6 +32,19 @@ async function run() {
       for (let i = 21; i <= 27; i++) window.advanceGameFrame(stamp + i * 100);
     }, start);
     assert.match(await page.locator('#live-player').textContent(), /被水泡困住/, 'Bubble fuse at 10 FPS');
+    await page.locator('#field-pause').click();
+    await page.locator('#practice-restart').click();
+    const counts = await page.evaluate(stamp => {
+      const draw = BubbleArt.drawBoard;
+      let paints = 0;
+      BubbleArt.drawBoard = (...args) => { paints++; draw(...args); };
+      return [75, 90, 144].map(hz => {
+        paints = 0;
+        for (let i = 0; i < hz; i++) window.advanceGameFrame(stamp += 1000 / hz);
+        return paints;
+      });
+    }, start + 2700);
+    for (const count of counts) assert.ok(Math.abs(count - 60) <= 1, 'High refresh paint count: ' + count);
   } finally {
     await browser.close();
   }

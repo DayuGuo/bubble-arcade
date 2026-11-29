@@ -334,33 +334,39 @@
       return risks;
     }
 
-    function reachable(p, risks) {
+    // Breadth-first order makes the first safe tile the nearest reachable exit.
+    const visited = new Uint8Array(width * height);
+    function searchRoutes(p, risks, rotation, visit) {
       const start = at(p);
       const nodes = [{ ...start, depth: 0, first: null }];
-      const visited = new Set([key(start.x, start.y)]);
-      const rotation = Math.floor(random() * 4);
+      visited.fill(0);
+      visited[key(start.x, start.y)] = 1;
       for (let i = 0; i < nodes.length; i++) {
         const node = nodes[i];
+        if (visit(node)) return node.first;
         for (let n = 0; n < 4; n++) {
           const d = DIRECTIONS[(n + rotation) % 4];
           const x = node.x + d.x, y = node.y + d.y, k = key(x, y);
-          if (visited.has(k) || !canEnter(x, y)) continue;
+          if (visited[k] || !canEnter(x, y)) continue;
           const depth = node.depth + 1;
           const danger = risks.get(k);
           if (danger !== undefined && danger < (depth + 0.45) / p.speed) continue;
-          visited.add(k);
+          visited[k] = 1;
           nodes.push({ x, y, depth, first: node.first || { x, y } });
         }
       }
-      return nodes;
+      return null;
+    }
+
+    function escapeStep(p, risks, rotation) {
+      return searchRoutes(p, risks, rotation, node => !risks.has(key(node.x, node.y)));
     }
 
     function nearbyCrate(node) {
       return DIRECTIONS.some(d => isCrate(tiles[node.y + d.y][node.x + d.x]));
     }
 
-    function inRange(node, other, power) {
-      const dest = at(other);
+    function inRange(node, dest, power) {
       if (node.x !== dest.x && node.y !== dest.y) return false;
       const distance = manhattan(node, dest);
       if (distance > power) return false;
@@ -374,40 +380,40 @@
     function chooseStep(p) {
       const current = at(p);
       const risks = threatMap();
-      const nodes = reachable(p, risks);
-      const threatened = risks.has(key(current.x, current.y));
-      if (threatened) {
-        const escape = nodes.find(n => !risks.has(key(n.x, n.y)));
-        return escape ? escape.first : null;
-      }
-      const enemies = players.filter(other => other.team !== p.team && other.alive);
-      const trapped = players.filter(other => other.id !== p.id && other.alive && other.trapped);
+      // Draw the movement search order before evaluating a hypothetical bomb.
+      // Only an escape uses the second draw, preserving replay determinism.
+      const rotation = Math.floor(random() * 4);
+      if (risks.has(key(current.x, current.y))) return escapeStep(p, risks, rotation);
+      const enemies = players.filter(other => other.team !== p.team && other.alive)
+        .map(other => ({...at(other), trapped: other.trapped}));
+      const trapped = players.filter(other => other.id !== p.id && other.alive && other.trapped)
+        .map(other => ({...at(other), team: other.team}));
       const canPlace = !p.cooldown && game.bombs.filter(b => b.owner === p.id).length < p.capacity;
       const enemyInRange = enemies.some(other => !other.trapped && inRange(current, other, p.power));
-      if (canPlace && (enemyInRange || nearbyCrate(current)) && !trapped.some(t => manhattan(current, at(t)) <= 2)) {
+      if (canPlace && (enemyInRange || nearbyCrate(current)) && !trapped.some(t => manhattan(current, t) <= 2)) {
         const future = threatMap({ ...current, power: p.power, timer: FUSE });
-        const escape = reachable(p, future).find(n => !future.has(key(n.x, n.y)));
+        const escape = escapeStep(p, future, Math.floor(random() * 4));
         if (escape && placeBomb(p)) {
           p.cooldown = 0.9 + random() * 0.7;
-          return escape.first;
+          return escape;
         }
       }
       let best = Infinity, step = null;
-      for (const n of nodes) {
-        if (!n.first || risks.has(key(n.x, n.y))) continue;
+      searchRoutes(p, risks, rotation, n => {
+        if (!n.first || risks.has(key(n.x, n.y))) return;
         let value = 30;
         if (game.items.some(item => item.x === n.x && item.y === n.y)) value = -2;
         if (nearbyCrate(n)) value = Math.min(value, 2);
         for (const other of enemies) {
           if (inRange(n, other, p.power)) value = Math.min(value, 0);
-          value = Math.min(value, 4 + manhattan(n, at(other)));
+          value = Math.min(value, 4 + manhattan(n, other));
         }
         for (const other of trapped) {
-          if (!manhattan(n, at(other))) value = other.team === p.team ? -11 : -8;
+          if (!manhattan(n, other)) value = other.team === p.team ? -11 : -8;
         }
         const score = value + n.depth + random() * 0.85;
         if (score < best) { best = score; step = n.first; }
-      }
+      });
       return step;
     }
 

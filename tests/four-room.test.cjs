@@ -42,10 +42,15 @@ test('four seats can play, reconnect, rematch and reuse vacancies without changi
   async function connect(seat) {
     const controller = new AbortController();
     streams.set(seat.token,controller);
+    // Exercise both encodings in the same room, including the reconnect.
+    const compressed = seat.seat !== 1;
     const response = await fetch(endpoint+'stream',{
-      signal:controller.signal, headers:{...headers(seat),'X-Bubble-State':'delta-v1'},
+      signal:controller.signal, headers:{...headers(seat),'X-Bubble-State':'delta-v1',
+        'Accept-Encoding':compressed ? 'gzip' : 'gzip;q=0, identity'},
     });
     assert.equal(response.status,200);
+    assert.equal(response.headers.get('content-encoding'),compressed ? 'gzip' : null);
+    assert.equal(response.headers.get('vary'),'Accept-Encoding');
     const reader = response.body.getReader();
     let welcome = '';
     while (!welcome.includes('\n\n')) {

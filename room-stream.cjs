@@ -11,7 +11,7 @@ function publicState(room) {
   return {
     code: room.code, phase: room.phase, reason: room.reason, map: room.map, mode: room.mode,
     round:room.round, turn:room.turn, revision:room.revision, link:room.link, rules:peer.rulesVersion,
-    direct:room.direct, handingOff:!!room.handoff, peerReady:peerReady(room), frame:room.frame, soundId:room.soundId,
+    direct:room.direct, botHost:!!room.botHost, handingOff:!!room.handoff, peerReady:peerReady(room), frame:room.frame, soundId:room.soundId,
     players: room.seats.map((s, seat) => room.botSeats?.has(seat)
       ? {seat, occupied:true, connected:false, bot:true}
       : {seat, occupied:!!s, connected:!!s?.stream}),

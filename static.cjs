@@ -96,4 +96,4 @@ function loadStatic(root, scripts) {
   };
 }
 
-module.exports = {loadStatic};
+module.exports = {loadStatic, acceptsGzip};

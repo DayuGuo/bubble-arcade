@@ -23,9 +23,10 @@
   }
   function emitTransport() {
     const usingPeer = !!(direct && linkOpen && !direct.stopping);
-    const kind = usingPeer ? 'direct' : loopback(location.hostname) ? 'local-server' :
+    const localBots = direct?.botHost && !direct.stopping;
+    const kind = localBots ? 'bot-host' : usingPeer ? 'direct' : loopback(location.hostname) ? 'local-server' :
       privateHost(location.hostname) ? 'lan-server' : 'server';
-    const rttMs = usingPeer ? peerRtt : serverRtt;
+    const rttMs = localBots ? null : usingPeer ? peerRtt : serverRtt;
     if (kind!==transport.kind || rttMs!==transport.rttMs) {
       transport={kind,rttMs}; notify('transport',transport);
     }
@@ -134,6 +135,7 @@
     d.game=window.BubbleGame.createGame({snapshot,sound(name,detail) {
       d.sounds.push({id:++d.soundId,name,detail:detail??null});
       if (d.sounds.length>16) d.sounds.shift();
+      if (d.botHost && detail===0 && (name==='drop' || name==='item' || name==='rescue')) d.urgent=true;
     }});
   }
   function rememberSteps(d, frames) {
@@ -147,6 +149,7 @@
   }
   function initDirect(next) {
     direct={
+      botHost:!!next.botHost,
       round:next.round, turn:next.turn, frame:next.frame, ack:next.frame, history:[],
       sounds:[...next.sounds], soundId:next.soundId, stopping:false, sending:false,
       remoteInput:P.neutral, remoteDrops:0, remoteAt:0, lastFrameAt:performance.now(),
@@ -177,7 +180,7 @@
     const first=final ? earliest : d.ack;
     const data={round:d.round,turn:d.turn,first,frames:d.history.slice(first-earliest),final};
     if (final) d.finalSent=true;
-    else d.sending=true;
+    else {d.sending=true; d.urgent=false;}
     d.lastBatchAt=performance.now();
     try {
       if (final) {
@@ -198,7 +201,7 @@
     const d=direct;
     if (!d || d.stopping || !state || status!=='connected') return;
     const now=performance.now();
-    if (!linkOpen || (session.seat===1 && now-d.lastFrameAt>2000)) {stopDirect(true); return;}
+    if ((!d.botHost && !linkOpen) || (session.seat===1 && now-d.lastFrameAt>2000)) {stopDirect(true); return;}
     if (session.seat!==0) return;
     if (d.frame-d.ack>=P.historySize-4) {stopDirect(true); return;}
     // Avoid a burst of catch-up ticks when the host's tab has been suspended.
@@ -218,15 +221,17 @@
     if (frames.length) {
       rememberSteps(d,frames);
       const game=P.snapshot(d.game);
-      if (d.replaying && d.frame-d.keyframe<5*P.hz) {
-        link.send({type:'steps',round:d.round,turn:d.turn,frame:d.frame,frames});
-      } else {
-        d.keyframe=d.frame;
-        link.send({type:'frame',replay:replayVersion,round:d.round,turn:d.turn,frame:d.frame,frames:d.history,game,sounds:d.sounds});
+      if (!d.botHost) {
+        if (d.replaying && d.frame-d.keyframe<5*P.hz) {
+          link.send({type:'steps',round:d.round,turn:d.turn,frame:d.frame,frames});
+        } else {
+          d.keyframe=d.frame;
+          link.send({type:'frame',replay:replayVersion,round:d.round,turn:d.turn,frame:d.frame,frames:d.history,game,sounds:d.sounds});
+        }
       }
       publishDirect(d,game);
     }
-    if ((now-d.lastBatchAt>=800 || d.game.result) && now>=(d.retryAfter || 0)) void sendBatch(d);
+    if ((d.urgent || now-d.lastBatchAt >= (d.botHost ? 200 : 800) || d.game.result) && now>=(d.retryAfter || 0)) void sendBatch(d);
   }
 
   function notify(name, value) {
@@ -247,7 +252,7 @@
     if (!session || session.code !== next.code || (state && state.revision > next.revision)) return;
     if (!state || next.turn !== state.turn) resetInput();
     ensureLink(next);
-    if (next.direct && next.players.length===2 && P && next.rules===replayVersion) {
+    if (((next.direct && next.players.length===2) || next.botHost) && P && next.rules===replayVersion) {
       if (!direct || direct.round!==next.round || direct.turn!==next.turn) {
         // A seat lookup on reload can predate the stream's handoff barrier.
         // Only a live producer has an input journal worth submitting.
@@ -256,7 +261,7 @@
         next={...next,frame:direct.frame,game:state.game,sounds:state.sounds};
       }
       if (next.handingOff && direct) stopDirect(false);
-      else if (!linkOpen && direct && !direct.stopping) stopDirect(true);
+      else if (!linkOpen && direct && !direct.botHost && !direct.stopping) stopDirect(true);
     } else if (direct) {
       direct=null;
       clearInterval(frameTimer); frameTimer=null;
@@ -303,7 +308,8 @@
     if (options.data !== undefined) headers['Content-Type']='application/json';
     try {
       const res = await fetch(url,{method:options.data===undefined?'GET':'POST',headers,
-        body:options.data===undefined?undefined:JSON.stringify(options.data),signal:abort.signal,cache:'no-store'});
+        body:options.data===undefined?undefined:JSON.stringify(options.data),signal:abort.signal,cache:'no-store',
+        keepalive:!!options.keepalive});
       let data;
       try {data=await res.json();} catch {throw new Error('当前地址没有运行泡泡大作战联机服务器。');}
       if (!res.ok) {
@@ -433,7 +439,7 @@
     if (!direct && now-lastSentAt<38) return;
     const different=movement.dx!==lastSent.dx || movement.dy!==lastSent.dy;
     if (!different && !pendingDrops && (!(movement.dx||movement.dy)||now-lastSentAt<300)) return;
-    if (direct || state.direct) {
+    if (direct || state.direct || state.botHost) {
       if (!direct || direct.stopping || session.seat===0 || !linkOpen) return;
       const drop=pendingDrops>0;
       if (link.send({type:'input',round:direct.round,turn:direct.turn,value:P.encode({...movement,drop})})) {
@@ -472,6 +478,9 @@
   window.addEventListener('blur',()=>setInput({dx:0,dy:0}));
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)setInput({dx:0,dy:0});
+    if(document.hidden && direct?.botHost && !direct.stopping) {
+      void command('pause').catch(()=>{});
+    }
     if (session?.seat===0 && linkOpen) {
       void command('ready',{link:linkNumber,rules:replayVersion,ready:!document.hidden}).catch(()=>{});
       if(document.hidden && direct)stopDirect(true);
@@ -479,6 +488,16 @@
   });
   window.addEventListener('pagehide',()=>{
     if (!session)return;
+    // A refresh can race the stream disconnect. Upload the bounded journal
+    // before unloading so the server can also accept its overlapping tail.
+    if (direct?.botHost && direct.frame>direct.ack) {
+      const d=direct;
+      const journal={round:d.round,turn:d.turn,first:d.ack,frames:d.history.slice(d.ack-d.frame),final:true};
+      // Some browsers cancel keepalive requests on reload. The next document
+      // can submit the very same inputs while the server is pausing the room.
+      try {sessionStorage.setItem(storageKey,JSON.stringify({code:session.code,token:session.token,journal}));} catch {}
+      void request(endpoint(session,'checkpoint'),{token:session.token,keepalive:true,data:journal}).catch(()=>{});
+    }
     run++;controller?.abort();epoch=0;if(direct)direct.stopping=true;closeLink();resetInput();setStatus('reconnecting');emitTransport();
   });
   window.addEventListener('pageshow',e=>{
@@ -502,14 +521,21 @@
       if (session) return true;
       const saved=loadSaved();
       if (!saved?.token || !saved.code)return false;
-      try {bind(await request(endpoint(saved,'seat'),{token:saved.token}));return true;}
+      try {
+        if (saved.journal) {
+          await request(endpoint(saved,'checkpoint'),{token:saved.token,data:saved.journal,timeout:1200}).catch(()=>{});
+        }
+        bind(await request(endpoint(saved,'seat'),{token:saved.token}));return true;
+      }
       catch(error){
         if([401,404].includes(error.status)){try {sessionStorage.removeItem(storageKey);}catch{} return false;}
         throw error;
       }
     },
     configure(options){return command('configure',options);},
-    start(){return command('start');},emote(id){return command('emote',{id});},pause(){return command('pause');},resume(){return command('resume');},
+    start(){return command('start',{botReplay:document.hidden?undefined:replayVersion});},
+    emote(id){return command('emote',{id});},pause(){return command('pause');},
+    resume(){return command('resume',{botReplay:document.hidden?undefined:replayVersion});},
     lobby(){return command('lobby');},setInput,
     async leave(){
       if(!session)return;

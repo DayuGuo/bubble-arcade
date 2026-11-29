@@ -79,3 +79,14 @@ test('a reloaded host leaves the final journal to browsers that ran the direct t
   assert.equal(commands.some(c=>c.action==='checkpoint'), false);
   await net.leave();
 });
+
+test('a bot host retries the saved inputs on reload if the unload request was lost', async () => {
+  const {net, saved, commands} = browserRoom({code:'ABC234', phase:'paused', players:[], turn:3});
+  const seat = JSON.parse(saved.get(storageKey));
+  const journal = {round:1, turn:2, first:30, frames:[76,85], final:true};
+  saved.set(storageKey, JSON.stringify({...seat,journal}));
+  assert(await net.reconnect());
+  assert.deepEqual(commands.filter(c => c.action==='checkpoint'), [{action:'checkpoint',data:journal}]);
+  assert.equal(JSON.parse(saved.get(storageKey)).journal, undefined);
+  await net.leave();
+});
