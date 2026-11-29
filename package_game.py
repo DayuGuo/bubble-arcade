@@ -36,8 +36,8 @@ def build():
     license_text = (ROOT / 'LICENSE').read_text(encoding='utf-8').rstrip()
     standalone = standalone.replace('<html lang="zh-CN">', f'<!--\n{license_text}\n-->\n<html lang="zh-CN">', 1)
     files = dict.fromkeys(['index.html', *styles, *scripts, 'server.cjs',
-                           'README.md', 'LICENSE', LAUNCHER, 'Dockerfile', 'package_game.py',
-                           'tests/crates-countdown.test.cjs'])
+                           'README.md', 'docs/spring-courtyard.png', 'LICENSE', LAUNCHER, 'Dockerfile', 'package_game.py',
+                           *(str(path.relative_to(ROOT)) for path in sorted((ROOT / 'tests').glob('*.test.cjs')))])
     # Stage both outputs on the same filesystem. A missing runtime asset
     # or a failed zip write never truncates a previously working build.
     with tempfile.TemporaryDirectory(prefix='.bubble-build-', dir=ROOT) as temporary:

@@ -1,11 +1,13 @@
-/* Original pixel art for the arena and its four little navigators. */
+/* Arena rendering. Tile logic and simulation live in game.js. */
 (function () {
   'use strict';
 
-  const TILE = 30;
+  const TILE = 32;
+  const art = window.GardenAtlas;
   const caches = new WeakMap();
   const ink = '#23374a';
   const themes = {
+    sakura: {wood:'#c99560', woodLight:'#edbd80', woodDark:'#976342', boxInk:'#71534b'},
     harbor: {
       floor: ['#c4dfa9', '#b8d8a0'], rim: ['#afd197', '#a6ca90'], fleck: '#99bc87', light: '#d5e9b9',
       stone: ['#9ab9ad', '#a9c5b9'], stoneLight: '#c5d9c7', stoneMid: '#75978f', stoneDark: '#537775',
@@ -42,13 +44,6 @@
       wood:'#b4866a',woodLight:'#e4a879',woodDark:'#88614f',boxInk:'#543f42'
     }
   };
-  const suits = [
-    {edge:'#234e86', dark:'#306bb1', mid:'#4d99e5', bright:'#86c5ff', pale:'#c7ecff', mark:'#ffe3a1', hair:'#74513e', skin:'#ffd6a1'},
-    {edge:'#1d5e64', dark:'#218580', mid:'#3db5a7', bright:'#84dcca', pale:'#cefae2', mark:'#d8f69a', hair:'#584840', skin:'#f4c493'},
-    {edge:'#874455', dark:'#bc536a', mid:'#e37684', bright:'#ffa5a3', pale:'#ffdfc7', mark:'#ffedaa', hair:'#724637', skin:'#ffd2a2'},
-    {edge:'#815030', dark:'#b97336', mid:'#e8a34d', bright:'#ffcd7c', pale:'#fff0ba', mark:'#9cdddb', hair:'#65473e', skin:'#dfac83'}
-  ];
-
   function rect(c, color, x, y, w, h) {
     c.fillStyle = color;
     c.fillRect(x, y, w, h);
@@ -547,237 +542,103 @@
     rect(c,glint,14,13,1,1);
   }
 
-  function visorEmblem(c, id, p) {
-    if (id===0) {
-      rect(c, p.dark, 13, 4, 5, 4);
-      rect(c, p.pale, 15, 3, 2, 5);
-      rect(c, p.pale, 13, 5, 6, 1);
-    } else if (id===1) {
-      rect(c, p.edge, 15, 0, 2, 5);
-      rect(c, '#70aa73', 11, 0, 4, 2);
-      rect(c, '#9dd78b', 11, 0, 2, 1);
-      rect(c, '#4b936c', 13, 2, 3, 1);
-      rect(c, p.pale, 17, 4, 2, 2);
-    } else if (id===2) {
-      rect(c, p.edge, 4, 2, 4, 5);
-      rect(c, p.edge, 23, 2, 4, 5);
-      rect(c, p.mid, 5, 2, 2, 3);
-      rect(c, p.mid, 24, 2, 2, 3);
-      rect(c, p.pale, 6, 3, 1, 1);
-      rect(c, p.pale, 24, 3, 1, 1);
-    } else {
-      rect(c, p.edge, 7, 5, 17, 3);
-      rect(c, '#775d47', 10, 4, 5, 5);
-      rect(c, '#775d47', 17, 4, 5, 5);
-      rect(c, '#8fcecf', 11, 5, 3, 3);
-      rect(c, '#8fcecf', 18, 5, 3, 3);
-      rect(c, '#d8edce', 11, 5, 2, 1);
-      rect(c, '#d8edce', 18, 5, 2, 1);
-    }
-  }
-
-  // Character coordinate space is 30×30, with a slightly oversized hood and short feet.
-  function navigator(c,id,dir,step,blink) {
-    id = ((id || 0) % 4 + 4) % 4;
-    const p = suits[id];
-    const side = dir === 'left' ? -1 : dir === 'right' ? 1 : 0;
-    const back = dir==='up';
-    const leftFoot = step===1 ? -1 : 0, rightFoot = step===2 ? -1 : 0;
-    rect(c, ink, 8, 25+leftFoot, 6, 4);
-    rect(c, ink, 17, 25+rightFoot, 6, 4);
-    rect(c, p.edge, 8, 26+leftFoot, 5, 2);
-    rect(c, p.edge, 18, 26+rightFoot, 5, 2);
-    rect(c, p.pale, 8, 27+leftFoot, 4, 1);
-    rect(c, p.pale, 19, 27+rightFoot, 3, 1);
-    rect(c, ink, 8, 18, 15, 8);
-    rect(c, ink, 10, 24, 11, 3);
-    rect(c, p.dark, 9, 19, 13, 6);
-    rect(c, p.mid, 11, 20, 9, 5);
-    rect(c, p.bright, 12, 21, 6, 2);
-    rect(c, p.edge, 11, 25, 8, 1);
-    rect(c, ink, 5, 20+leftFoot, 5, 5);
-    rect(c, ink, 21, 20+rightFoot, 5, 5);
-    rect(c, p.mid, 6, 20+leftFoot, 3, 4);
-    rect(c, p.mid, 22, 20+rightFoot, 3, 4);
-    rect(c, p.skin, 6, 23+leftFoot, 3, 1);
-    rect(c, p.skin, 22, 23+rightFoot, 3, 1);
-    if (!back) {
-      rect(c, '#f2dcad', 11, 20, 8, 2);
-      rect(c, p.mark, 17, 22, 2, 2);
-    } else {
-      rect(c, p.edge, 11, 20, 9, 5);
-      rect(c, p.bright, 12, 21, 7, 2);
-    }
-    const bob=step===2 ? -1 : 0;
-    c.save(); c.translate(0,bob);
-    silhouette(c, ink, 3, 1, 25, [8,5,4,3,2,1,1,0,0,0,0,0,0,0,1,1,2,3,4,6,8]);
-    silhouette(c, p.edge, 4, 2, 23, [7,4,3,2,1,1,0,0,0,0,0,0,0,0,1,2,3,4,7]);
-    silhouette(c, p.mid, 5, 2, 21, [6,3,2,1,1,0,0,0,0,0,0,0,0,1,1,2,3,5]);
-    rect(c,p.bright,10,3,9,2);
-    rect(c,p.bright,7,5,5,2);
-    rect(c,p.pale,8,5,3,1);
-    rect(c,p.bright,6,7,2,2);
-    rect(c,p.dark,23,6,2,10);
-    rect(c,p.edge,24,11,2,5);
-    if (back) {
-      rect(c,p.bright,10,6,3,5);
-      rect(c,p.dark,7,15,16,2);
-      rect(c,p.edge,11,18,9,1);
-      visorEmblem(c,id,p);
-      c.restore(); return;
-    }
-    visorEmblem(c,id,p);
-    const fx=7+side;
-    silhouette(c,p.edge,fx-1,9,19,[4,2,1,0,0,0,0,1,2,3,5]);
-    silhouette(c,'#cc916d',fx,10,17,[3,1,0,0,0,0,0,1,2,4]);
-    silhouette(c,p.skin,fx,10,17,[4,2,1,0,0,0,0,1,3]);
-    rect(c,p.hair,fx+3,10,10,1);
-    rect(c,p.hair,fx+2,11,3,1);
-    rect(c,p.hair,fx+6,11,3,1);
-    rect(c,p.hair,fx+10,11,1,2);
-    const eyes = side === -1 ? [fx+2,fx+8] : side === 1 ? [fx+6,fx+12] : [fx+3,fx+11];
-    eyes.forEach((x) => {
-      rect(c,'#483d3f',x,blink ? 15 : 13,2,blink ? 1 : 4);
-      if (!blink) rect(c,'#fff4d1',x,13,1,1);
-    });
-    rect(c,'#eaaa86',fx+1,16,2,1);
-    rect(c,'#eaaa86',fx+13,16,2,1);
-    const mouth=fx+7+side*2;
-    rect(c,'#a46c5d',mouth,17,3,1);
-    rect(c,p.bright,4,11,2,4);
-    c.restore();
-  }
-
   function shadow(c, x, y, width) {
     rect(c,'rgba(51,79,72,.22)',x+2,y,width-4,1);
     rect(c,'rgba(51,79,72,.22)',x,y+1,width,2);
     rect(c,'rgba(51,79,72,.22)',x+2,y+3,width-4,1);
   }
 
-  function balloon(c, bomb, time) {
-    const hot=bomb.timer<0.7;
-    const beat=hot && Math.floor(time*10)%2===1;
-    c.save(); c.translate(bomb.x*TILE,bomb.y*TILE);
-    shadow(c,4,23,23);
-    if (beat) c.translate(0,-1);
-    silhouette(c,'#245875',3,5,24,[8,6,4,3,2,1,1,0,0,0,0,0,0,0,1,1,2,3,4,6,8]);
-    silhouette(c,'#35a2cf',4,6,22,[7,5,3,2,1,1,0,0,0,0,0,0,0,1,1,2,3,5,7]);
-    silhouette(c,'#6ed6e5',5,6,19,[6,4,3,2,1,1,0,0,0,0,0,0,1,1,2,3,5]);
-    rect(c,'#a1edf0',7,11,4,5);
-    rect(c,'#e7fff2',8,10,4,2);
-    rect(c,'#effff7',7,12,2,2);
-    rect(c,'#a1edf0',12,8,3,1);
-    rect(c,'#2787b5',12,23,9,1);
-    rect(c,beat ? '#ffce79' : '#28759a',13,3,4,4);
-    rect(c,beat ? '#ffedaa' : '#a7ecde',12,3,5,1);
+  function balloon(c,bomb,time,reduced) {
+    const x=bomb.x*TILE, y=bomb.y*TILE;
+    const hot=bomb.timer<.68;
+    const stage=reduced?0:Math.floor(time*(hot?12:3))%2;
+    const rx=hot?13:12, ry=hot?12+stage:12-stage;
+    c.save();c.translate(x,y);
+    shadow(c,3,25,26);
+    const cy=17+(stage && !hot?1:0);
+    art.oval(c,'#427e99',16,cy,rx+1,ry+1);
+    art.oval(c,'#b8ebed',16,cy-1,rx,ry);
+    art.oval(c,'#65bde1',16,cy,rx-1,ry-1);
+    art.oval(c,'#4398cc',17,cy+3,rx-3,ry-5);
+    art.oval(c,'rgba(144,217,238,.72)',14,cy-4,rx-4,ry-6);
+    rect(c,'#e9fff3',8,cy-7,5,2);rect(c,'#f5fff8',7,cy-5,3,3);
+    rect(c,'#c3f4f0',20,cy+6,4,2);rect(c,'#a2dcea',10,cy+7,4,1);
+    rect(c,'#457d97',14,cy-ry-3,5,5);rect(c,hot?'#f3ab71':'#74c7d5',14,cy-ry-3,4,3);
+    rect(c,hot?'#fff0af':'#d9f5e7',15,cy-ry-3,2,1);
+    if(hot){if(stage)art.sparkle(c,'#fff4c4',22,3,2);else rect(c,'#efbb79',21,3,2,1);}
     c.restore();
   }
 
   function item(c,it,time) {
-    c.save(); c.translate(it.x*TILE,it.y*TILE);
-    shadow(c,7,22,16);
-    c.translate(0,Math.sin(time*3+it.x*.8)>0?0:1);
-    const type = it.type;
-    const color = type==='power' ? '#ecaa67' : type==='speed' ? '#8dbe83' : '#75c6d0';
-    silhouette(c,'#496d65',5,5,20,[4,2,1,0,0,0,0,0,0,0,0,0,0,1,2,4]);
-    silhouette(c,color,6,5,18,[4,2,1,0,0,0,0,0,0,0,0,0,1,2,4]);
-    rect(c,'#ecf2cb',8,7,13,1);
-    if(type==='power') {
-      rect(c,'#aa633e',13,7,5,3);
-      rect(c,'#fff2b5',14,8,3,3);
-      silhouette(c,'#9b603d',10,11,10,[3,2,1,0,0,0,1]);
-      rect(c,'#f4c66c',12,13,6,3);
-      rect(c,'#fff2b5',12,12,2,2);
-    } else if(type==='speed') {
-      rect(c,'#48735b',10,10,5,6);
-      rect(c,'#48735b',9,15,12,3);
-      rect(c,'#f4f1ca',11,10,3,5);
-      rect(c,'#d1e4b4',13,13,5,3);
-      rect(c,'#f3f0d5',10,16,10,1);
-    } else {
-      silhouette(c,'#477d8a',10,8,10,[4,3,2,1,0,0,0,1,2,3]);
-      silhouette(c,'#9be0de',11,9,8,[3,2,1,0,0,0,1]);
-      rect(c,'#edffed',12,12,2,2);
-    }
-    c.restore();
+    const x=it.x*TILE,y=it.y*TILE;
+    shadow(c,x+7,y+25,19);
+    art.item(c,it.type,x+3,y+2+(time && Math.sin(time*3+it.x*.8)>0?1:0));
   }
 
   function blastLayer(c,blasts,time) {
-    const points=new Set(blasts.map(b => b.x+','+b.y));
+    const points=new Set(blasts.map(b=>b.x+','+b.y));
     for(const b of blasts) {
-      const near=(dx,dy)=>points.has((b.x+dx)+','+(b.y+dy));
-      const x=b.x*TILE+15, y=b.y*TILE+15;
-      const north=near(0,-1),south=near(0,1),west=near(-1,0),east=near(1,0);
-      const small=b.ttl<.12 ? 1 : 0;
-      const sparkle=(b.x+b.y+Math.floor(time*12))%5;
-      const layers=[['#299cc1',9],['#59d2e4',7],['#a8eff1',4],['#edfff5',2]];
-      for(const [color,size] of layers) {
-        const r=Math.max(1,size-small);
-        rect(c,color,x-r+2,y-r,r*2-3,r*2+1);
-        rect(c,color,x-r,y-r+2,r*2+1,r*2-3);
-        if(north) rect(c,color,x-r+1,y-15,r*2-1,15);
-        if(south) rect(c,color,x-r+1,y,r*2-1,15);
-        if(west) rect(c,color,x-15,y-r+1,15,r*2-1);
-        if(east) rect(c,color,x,y-r+1,15,r*2-1);
+      const x=b.x*TILE+16,y=b.y*TILE+16;
+      // Old snapshots do not include ray edges. New snapshots distinguish
+      // a true arm from two adjacent, independent detonations.
+      const links=Number.isInteger(b.edges)?b.edges:
+        [[1,0,1],[0,1,2],[-1,0,4],[0,-1,8]].reduce((mask,[dx,dy,bit])=>
+          points.has((b.x+dx)+','+(b.y+dy))?mask|bit:mask,0);
+      const decay=b.ttl<.13;
+      const swell=b.ttl>.34?1:0;
+      rect(c,decay?'rgba(145,228,233,.18)':'rgba(119,205,225,.32)',x-16,y-16,TILE,TILE);
+      const foam=(b.x*7+b.y*3+Math.floor(time*17))%5;
+      for(const [col,size] of [['#3c96ba',10],['#65c5e6',8],['#adebf0',5],['#f0ffef',3]]) {
+        const r=Math.max(1,size-(decay?3:swell));
+        art.oval(c,col,x,y,r+1,r);
+        if(links&1)rect(c,col,x,y-r+1,16,2*r-1);
+        if(links&2)rect(c,col,x-r+1,y,2*r-1,16);
+        if(links&4)rect(c,col,x-16,y-r+1,16,2*r-1);
+        if(links&8)rect(c,col,x-r+1,y-16,2*r-1,16);
       }
-      rect(c,'#e5fff7',x-8+sparkle,y-7,3,1);
-      rect(c,'#74d6dc',x+7,y+6+sparkle,2,2);
+      rect(c,'#edfff4',x-10+foam,y-8,4,2);
+      rect(c,'#c6f5f0',x+9,y+5+foam,2,3);
+      if(!decay) {rect(c,'#edfef2',x+6+foam,y-11,2,2);rect(c,'#6dc3df',x-10,y+7+foam,2,2);}
     }
   }
 
-  function trappedBubble(c,front) {
-    if(!front) {
-      c.globalAlpha=.50;
-      silhouette(c,'#71cedd',0,0,30,[10,7,5,4,3,2,2,1,1,1,0,0,0,0,0,0,0,0,0,1,1,1,2,2,3,4,5,7,10]);
-      c.globalAlpha=1;
-      return;
+  function paintPlayer(c,p,time,game,options) {
+    const winner=game.result && game.result.winner===p.team;
+    if(!p.alive && !(p.action==='defeat' && p.actionTime>0))return;
+    const x=Math.round(p.x*TILE), y=Math.round(p.y*TILE);
+    const reduced=options.reducedMotion;
+    const walking=p.moving && !p.trapped && !reduced;
+    const stride=walking?1+Math.floor(time*10)%2:0;
+    let pose=Math.floor((time+p.id*.73)*7)%33===0 && !reduced?'blink':'idle';
+    if(p.actionTime>0 && p.action)pose=p.action;
+    if(p.trapped)pose='trapped';
+    if(winner && p.alive)pose='victory';
+    const bob=winner && !reduced?Math.floor(time*4)%2:0;
+    c.save();c.translate(x,y);
+    shadow(c,-12,8,24);
+    if(p.boost>0) {
+      rect(c,'#fff2a4',-12,7,5,2);rect(c,'#edc56f',-14,10,6,1);
     }
-    const arcs=[[9,0,12,1],[6,1,4,1],[3,4,2,2],[1,7,2,3],[0,10,1,10],[1,20,2,3],[4,25,2,2],[8,27,5,1],[10,28,10,1],[21,26,4,1],[26,22,2,3],[28,18,1,5],[29,10,1,9],[25,3,2,3],[21,1,3,1]];
-    for(const [x,y,w,h] of arcs) rect(c,'#76d9e2',x,y,w,h);
-    rect(c,'#effff9',5,5,4,2);
-    rect(c,'#effff9',4,7,2,3);
-    rect(c,'#c7ffff',10,3,4,1);
-    rect(c,'#c7ffff',23,23,3,2);
-  }
-
-  function directionOf(player) {
-    const d=player.dir;
-    if(typeof d === 'string') return d;
-    if(d && d.x) return d.x>0?'right':'left';
-    if(d && d.y) return d.y>0?'down':'up';
-    return 'down';
-  }
-
-  function paintPlayer(c,p,time,cache) {
-    if(!p.alive) return;
-    const before=cache.tracking.get(p.id);
-    const dx=before ? p.x-before.x : 0,dy=before ? p.y-before.y : 0;
-    const moving=Math.abs(dx)+Math.abs(dy)>.001;
-    const lastMove=moving ? time : before ? before.lastMove : -1;
-    cache.tracking.set(p.id,{x:p.x,y:p.y,lastMove});
-    const walking=p.moving || (time-lastMove<.12 && time>=lastMove);
-    const stride=walking && !p.trapped ? Math.floor(time*10)%3 : 0;
-    const blink=Math.floor((time+p.id*1.19)*8)%35===0;
-    c.save(); c.translate(Math.round(p.x*TILE)-15,Math.round(p.y*TILE)-16);
-    shadow(c,4,26,23);
-    if(p.trapped) trappedBubble(c,false);
+    if(p.trapped)art.oval(c,'rgba(108,193,217,.55)',0,-7,15.5,19);
+    if(p.shield>0){
+      art.oval(c,'rgba(125,202,236,.35)',0,-4,16,17);
+      for(const [px,py] of [[-15,-9],[13,-10],[-13,3],[11,4]])rect(c,'#b1edf3',px,py,2,4);
+      if(!reduced)art.sparkle(c,'#f2ffed',Math.floor(time*4)%2?12:-12,-16,2);
+    }
     c.save();
-    if (p.immune>0 && Math.floor(time*11)%2===1) c.globalAlpha=.65;
-    navigator(c,p.id,directionOf(p),stride,blink);
-    c.restore();
+    if(!p.alive)c.globalAlpha=Math.min(1,p.actionTime*3);
+    else if(p.immune>0 && !p.trapped && !reduced)c.globalAlpha=Math.floor(time*6)%2?.72:1;
+    const dir=pose==='defeat'||pose==='victory'||p.trapped?'down':(p.dir||'down');
+    art.character(c,p.id,dir,stride,pose,-16,-32-bob+(pose==='defeat'?3:0));c.restore();
     if(p.trapped) {
-      trappedBubble(c,true);
-      rect(c,'#355873',8,28,15,3);
-      rect(c,p.trapped<1.5 ? '#f39880' : '#a2e5ed',9,29,Math.ceil(Math.min(1,p.trapped/4.5)*13),1);
+      const arcs=[[-6,-26,12,1],[-11,-23,4,1],[-15,-17,2,4],[-16,-12,1,10],[-14,3,2,3],
+        [-11,7,3,2],[-6,10,12,1],[10,6,3,2],[14,-6,1,9],[14,-14,1,6],[10,-22,3,2],[7,-24,3,1]];
+      for(const [px,py,w,h] of arcs)rect(c,'#a8e8ee',px,py,w,h);
+      rect(c,'#f2fff6',-11,-21,4,2);rect(c,'#e7fff0',-13,-19,2,3);
+      rect(c,'#355873',-8,12,16,3);rect(c,p.trapped<1.5?'#f39d90':'#a2e5ed',-7,13,Math.ceil(Math.min(1,p.trapped/4.5)*14),1);
     }
-    if(cache.twoPlayers && !p.bot) {
-      // Mark both local humans, even when the heads turn and obscure their crests.
-      rect(c,ink,0,-4,12,8);
-      rect(c,p.id===0?'#88d9ff':'#ffe2a0',1,-3,10,6);
-      c.save(); c.translate(3,-2);
-      const glyph = p.id===0 ? ['xx..x.','x.x.x.','xx..x.','x...x.','x..xxx'] : ['xx.xxx','x.x..x','xx.xxx','x..x..','x..xxx'];
-      pixelSprite(c,glyph,{x:ink},1); c.restore();
-    }
+    const emote=options.emotes?.[p.id];
+    if(emote)art.emote(c,emote,8,-30);
     c.restore();
   }
 
@@ -799,100 +660,114 @@
     rect(c,shade,14,23,4,1);
   }
 
-  function drawTerrain(c,tiles,key) {
-    const t = themes[key];
-    const rows = tiles.length, cols = tiles[0].length;
+  function drawTerrain(c,tiles,key,left,top) {
+    const t=themes[key], rows=tiles.length,cols=tiles[0].length;
+    const spring=key==='sakura';
+    if(spring) art.courtyard(c,c.canvas.width,c.canvas.height,left,top,TILE,rows);
+    const stamp=document.createElement('canvas');
+    stamp.width=stamp.height=30;
+    const tile=stamp.getContext('2d');
     for(let y=0;y<rows;y++) for(let x=0;x<cols;x++) {
-      const n=hash(x,y), value=tiles[y][x];
-      c.save(); c.translate(x*TILE,y*TILE);
-      floor(c,t,x,y,n,key);
-      if(key==='harbor' && x===Math.floor(cols/2) && y===Math.floor(rows/2)) dockStamp(c,t);
+      const n=hash(x,y),value=tiles[y][x],exterior=x===0||y===0||x===cols-1||y===rows-1;
+      const px=left+x*TILE,py=top+y*TILE;
+      if(spring) {
+        if(exterior)continue;
+        art.grass(c,px,py,(x+y)%2,n);
+        if(value==='#') art.stone(c,n%2,px,py);
+        if(value==='+') {
+          if(n%4<2)art.bush(c,n%2,px,py);
+          else art.wood(c,false,px,py);
+        }
+        continue;
+      }
+      tile.clearRect(0,0,30,30);
+      floor(tile,t,x,y,n,key);
+      if(key==='harbor' && x===Math.floor(cols/2) && y===Math.floor(rows/2))dockStamp(tile,t);
       if(value==='#') {
-        if(x===0 || y===0 || x===cols-1 || y===rows-1) border(c,x,y,cols,rows,n,key,t);
-        else if(key==='garden' && n%3!==0) hedge(c,n,true);
-        else if(t.stone) stone(c,t,n);
-        else terrainFeature(c,key,n);
-      } else if(value==='+') crate(c,t,key);
-      c.restore();
+        if(exterior)border(tile,x,y,cols,rows,n,key,t);
+        else if(key==='garden' && n%3!==0)hedge(tile,n,true);
+        else if(t.stone)stone(tile,t,n);
+        else terrainFeature(tile,key,n);
+      } else if(value==='+')crate(tile,t,key);
+      // Preserve each original sprite at its authored density. Extend the
+      // last ground pixels to pad heritage tiles to the common 32px grid.
+      c.drawImage(stamp,px,py);
+      c.drawImage(stamp,29,0,1,30,px+30,py,2,30);
+      c.drawImage(stamp,0,29,30,1,px,py+30,30,2);
+      c.drawImage(stamp,29,29,1,1,px+30,py+30,2,2);
     }
   }
 
   function drawBoard(canvas,game,options={}) {
-    if(!canvas || !game || !game.tiles || !game.tiles.length) return;
-    const tiles=game.tiles;
-    const width=tiles[0].length*TILE,height=tiles.length*TILE;
+    if(!canvas || !game?.tiles?.length)return;
+    const tiles=game.tiles,requested=options.map||game.map||'sakura';
+    const key=Object.hasOwn(themes,requested)?requested:'sakura';
+    const left=key==='sakura'?16:0,top=key==='sakura'?24:0,bottom=key==='sakura'?10:0;
+    const width=left*2+tiles[0].length*TILE,height=top+tiles.length*TILE+bottom;
     let cache=caches.get(canvas);
     if(!cache) {
-      const terrain=canvas.ownerDocument.createElement('canvas');
-      cache={terrain,pushSprite:canvas.ownerDocument.createElement('canvas'),tracking:new Map(),key:''};
+      cache={terrain:document.createElement('canvas'),pushSprite:document.createElement('canvas'),key:''};
       caches.set(canvas,cache);
     }
-    if(canvas.width!==width || canvas.height!==height) {
-      canvas.width=width;canvas.height=height;
-    }
+    if(canvas.width!==width || canvas.height!==height){canvas.width=width;canvas.height=height;}
     canvas.style.imageRendering='pixelated';
-    const requested=options.map || game.map || 'harbor';
-    const key=Object.hasOwn(themes,requested)?requested:'harbor';
     const signature=key+'_'+tiles.map(row=>typeof row==='string'?row:row.join('')).join('|');
     if(cache.key!==signature) {
-      // The moving crate layer leaves the cached floor intact while a box slides.
       const fixedLayout=signature.replace(/X/g,'.');
       if(cache.fixedLayout!==fixedLayout) {
         cache.terrain.width=width;cache.terrain.height=height;
-        drawTerrain(cache.terrain.getContext('2d'),tiles,key);
+        drawTerrain(cache.terrain.getContext('2d'),tiles,key,left,top);
         cache.fixedLayout=fixedLayout;
       }
       if(cache.pushTheme!==key) {
-        cache.pushSprite.width=TILE;cache.pushSprite.height=TILE;
-        pushCrate(cache.pushSprite.getContext('2d'),themes[key]);
+        cache.pushSprite.width=cache.pushSprite.height=TILE;
+        const sprite=cache.pushSprite.getContext('2d');
+        if(key==='sakura')art.wood(sprite,true);else pushCrate(sprite,themes[key]);
         cache.pushTheme=key;
       }
       cache.pushables=[];
-      for(let y=0;y<tiles.length;y++) for(let x=0;x<tiles[y].length;x++)
-        if(tiles[y][x]==='X') cache.pushables.push({x,y});
+      for(let y=0;y<tiles.length;y++)for(let x=0;x<tiles[y].length;x++)
+        if(tiles[y][x]==='X')cache.pushables.push({x,y});
       cache.key=signature;
     }
-    if(cache.game!==game) {
-      cache.game=game;
-      cache.tracking.clear();
-      cache.twoPlayers=(game.players || []).filter(p=>!p.bot).length===2;
-    }
     const c=canvas.getContext('2d');
-    c.imageSmoothingEnabled=false;
-    c.drawImage(cache.terrain,0,0);
-    const time=Number.isFinite(options.time)?options.time:performance.now()/1000;
+    c.imageSmoothingEnabled=false;c.drawImage(cache.terrain,0,0);
+    const time=options.reducedMotion?0:Number.isFinite(options.time)?options.time:performance.now()/1000;
+    c.save();c.translate(left,top);
     for(const box of cache.pushables) {
-      const slide=game.pushes?.find(p=>p.x===box.x && p.y===box.y && p.ttl>0 && p.duration>0);
+      const slide=game.pushes?.find(p=>p.x===box.x&&p.y===box.y&&p.ttl>0&&p.duration>0);
       let x=box.x,y=box.y;
       if(slide) {
         const remaining=Math.min(1,slide.ttl/slide.duration);
-        x+=(slide.fromX-x)*remaining;
-        y+=(slide.fromY-y)*remaining;
+        x+=(slide.fromX-x)*remaining;y+=(slide.fromY-y)*remaining;
       }
       c.drawImage(cache.pushSprite,Math.round(x*TILE),Math.round(y*TILE));
     }
-    for(const it of game.items || []) item(c,it,time);
-    for(const b of game.bombs || []) balloon(c,b,time);
-    if(game.blasts && game.blasts.length) blastLayer(c,game.blasts,time);
-    const players=(game.players || []).slice().sort((a,b)=>a.y-b.y);
-    for(const p of players) paintPlayer(c,p,time,cache);
+    for(const it of game.items||[])item(c,it,time);
+    for(const b of game.bombs||[])balloon(c,b,time,options.reducedMotion);
+    if(game.blasts?.length)blastLayer(c,game.blasts,time);
+    const players=(game.players||[]).slice().sort((a,b)=>a.y-b.y);
+    for(const player of players)paintPlayer(c,player,time,game,options);
+    c.restore();
   }
 
   function drawPortrait(canvas,id,opts={}) {
-    if(!canvas) return;
-    // An untouched <canvas> is 300×150; replace this with a square native sprite.
-    if(canvas.width===300 && canvas.height===150) canvas.width=canvas.height=60;
-    const w=canvas.width,h=canvas.height;
-    const c=canvas.getContext('2d');
-    c.save();
+    if(!canvas)return;
+    if(canvas.width===300 && canvas.height===150)canvas.width=canvas.height=40;
+    const w=canvas.width,h=canvas.height,c=canvas.getContext('2d');
     c.clearRect(0,0,w,h);
-    if(opts.background) rect(c,opts.background,0,0,w,h);
-    c.imageSmoothingEnabled=false;
-    const unit=Math.min(w/(opts.face?27:30),h/(opts.face?23:31));
-    c.translate((w-30*unit)/2,opts.face?unit*.2:(h-30*unit)/2);
-    c.scale(unit,unit);
-    navigator(c,id,opts.dir || 'down',0,Boolean(opts.blink));
-    c.restore();
+    if(opts.background)rect(c,opts.background,0,0,w,h);
+    const scale=opts.face?Math.min(w/31,h/31):Math.min(w/32,h/44);
+    art.character(c,id,opts.dir||'down',0,opts.blink?'blink':'idle',(w-32*scale)/2,
+      opts.face?-4*scale:(h-44*scale)/2-2*scale,Math.round(32*scale),Math.round(48*scale));
+    canvas.style.imageRendering='pixelated';
+  }
+
+  function drawItemIcon(canvas,type) {
+    if(!canvas)return;
+    if(canvas.width===300 && canvas.height===150)canvas.width=canvas.height=26;
+    const c=canvas.getContext('2d'),w=canvas.width,h=canvas.height,size=Math.min(w,h);
+    c.clearRect(0,0,w,h);art.item(c,type,(w-size)/2,(h-size)/2,size,size);
     canvas.style.imageRendering='pixelated';
   }
 
@@ -931,6 +806,14 @@
   }
 
   function drawPostcard(c,key) {
+    if(key==='sakura'){
+      rect(c,'#e5e3c9',0,0,72,44);
+      art.oval(c,'#f7cda1',49,11,6,6);
+      art.poly(c,'#a6b7a1',[[0,21],[12,14],[22,16],[34,6],[42,10],[57,19],[72,15],[72,27],[0,27]]);
+      rect(c,'#a8bf86',0,24,72,20);rect(c,'#87bab4',0,32,72,12);
+      art.shrine(c,27,12,.5);art.bridge(c,24,35,26,.85);art.tree(c,9,35,.53,false,4);
+      art.tree(c,70,34,.42,false,6);return;
+    }
     const [sky,sun,distant,near,ground]=skylines[key];
     rect(c,sky,0,0,72,44);
     silhouette(c,sun,51,3,10,[3,1,1,0,0,0,0,1,1,3]);
@@ -1023,7 +906,7 @@
 
   function drawMapThumb(canvas,key) {
     if(!canvas) return;
-    key=Object.hasOwn(themes,key)?key:'harbor';
+    key=Object.hasOwn(themes,key)?key:'sakura';
     if(!thumbCache.has(key)) {
       const art=canvas.ownerDocument.createElement('canvas');
       art.width=72;art.height=44;
@@ -1036,5 +919,5 @@
     canvas.style.imageRendering='pixelated';
   }
 
-  window.BubbleArt={drawBoard,drawPortrait,drawMapThumb};
+  window.BubbleArt={drawBoard,drawPortrait,drawMapThumb,drawItemIcon};
 }());

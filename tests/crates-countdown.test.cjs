@@ -4,7 +4,7 @@ const { createGame, mapIds } = require('../game.js');
 
 // From the source checkout: node --test tests/crates-countdown.test.cjs
 const right = { 0: { dx: 1 } };
-const duel = () => createGame({ mode: 'versus', countdown: 0, random: () => 0.1 });
+const duel = () => createGame({ map: 'harbor', mode: 'versus', countdown: 0, random: () => 0.1 });
 
 test('the opening freezes both players and does not spend match time or queue a bomb', () => {
   const game = createGame({ mode: 'versus' });

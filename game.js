@@ -1,8 +1,6 @@
 (function (root) {
   'use strict';
 
-  const WIDTH = 15;
-  const HEIGHT = 11;
   const ROUND_TIME = 120;
   const FUSE = 2.45;
   const SPLASH_TIME = 0.43;
@@ -15,11 +13,19 @@
     { x: -1, y: 0, name: 'left' },
     { x: 0, y: -1, name: 'up' },
   ];
-  const ITEM_TYPES = ['capacity', 'power', 'speed'];
+  const ITEM_TYPES = Object.freeze(['capacity', 'power', 'speed', 'lightning', 'shield', 'needle']);
+  const BOOST_TIME = 5;
+  const SHIELD_TIME = 6;
+  const TRAP_TIME = 4.5;
+  const effectiveSpeed = p => p.speed * (p.boost > 0 ? 1.4 : 1);
 
   // Each row describes the left half, including the centre. Mirror it so both
   // teams have the same routes, power-ups and cover at the start of a round.
   const MAP_HALVES = {
+    sakura: [
+      '#######', '#...X..', '#.#.#.+', '#.+.+..', '#+#.#.#',
+      '#.+....', '#+#.#.#', '#.+.+..', '#.#.#.+', '#...X..', '#######',
+    ],
     harbor: [
       '########', '#...X..+', '#.#.#+#.', '#...+...', '#+#+#.#.',
       '#.+..+..', '#.#+#.#.', '#...+..+', '#.#.#+#.', '#...X...', '########',
@@ -63,38 +69,64 @@
       '#.##.+.+', '#+....##', '#..#X..#', '#.#..#..', '#...++.#', '########',
     ],
   };
-  const SPAWNS = [[1, 1], [1, 9], [13, 1], [13, 9]];
-  const key = (x, y) => y * WIDTH + x;
   const at = p => ({ x: Math.floor(p.x), y: Math.floor(p.y) });
   const manhattan = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
   const isCrate = tile => tile === '+' || tile === 'X';
 
   function createGame(options = {}) {
-    const mode = ['team', 'solo', 'duo', 'versus'].includes(options.mode) ? options.mode : 'team';
-    const map = Object.hasOwn(MAP_HALVES, options.map) ? options.map : 'harbor';
-    const random = options.random || Math.random;
+    // A checkpoint is taken from the server or another browser. Clone it once
+    // so rendering a received frame and advancing the simulation stay independent.
+    const saved = options.snapshot ? JSON.parse(JSON.stringify(options.snapshot)) : null;
+    const config = saved || options;
+    const mode = ['team', 'solo', 'duo', 'versus'].includes(config.mode) ? config.mode : 'team';
+    const map = Object.hasOwn(MAP_HALVES, config.map) ? config.map : 'sakura';
     const sound = typeof options.sound === 'function' ? options.sound : () => {};
-    const tiles = MAP_HALVES[map].map(half => [...half, ...half.slice(0, -1).split('').reverse()]);
-    const spawns = mode === 'versus' ? [SPAWNS[0], SPAWNS[2]] : SPAWNS;
+    const tiles = saved ? saved.tiles.map(row => [...row]) :
+      MAP_HALVES[map].map(half => [...half, ...half.slice(0, -1).split('').reverse()]);
+    const height = tiles.length, width = tiles[0].length;
+    const key = (x, y) => y * width + x;
+    const corners = [[1, 1], [1, height - 2], [width - 2, 1], [width - 2, height - 2]];
+    const spawns = mode === 'versus' ? [corners[0], corners[2]] : corners;
     const twoHumans = mode === 'duo' || mode === 'versus';
+    const game = {
+      countdown: options.countdown === 0 ? 0 : 3,
+      timeLeft: ROUND_TIME, result: null, bombs: [], blasts: [], items: [], pushes: [],
+      stats: { elapsed: 0, kos: 0, rescues: 0, crates: 0, items: 0 },
+      ...saved, mode, map, width, height, tiles, update,
+      randomState: (saved?.randomState ?? options.seed ?? Math.floor(Math.random() * 0x100000000)) >>> 0,
+    };
+    // Mulberry32 uses one serializable uint32. Every subsequent bot decision
+    // and crate drop is reproducible from a checkpoint and the same inputs.
+    const random = options.random || (() => {
+      let t = game.randomState = (game.randomState + 0x6D2B79F5) >>> 0;
+      t = Math.imul(t ^ t >>> 15, t | 1);
+      t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+      return ((t ^ t >>> 14) >>> 0) / 0x100000000;
+    });
     const players = spawns.map(([x, y], id) => ({
       id, x: x + 0.5, y: y + 0.5, dir: 'down',
       team: mode === 'solo' || mode === 'versus' ? id : Math.floor(id / 2),
       bot: id >= (twoHumans ? 2 : 1),
       alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
-      target: null, think: 0.20 + random() * 0.35, cooldown: 0,
+      boost: 0, shield: 0, needles: 0, action: null, actionTime: 0,
+      target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
       moving: false, push: null, trappedBy: null, kos: 0, rescues: 0, crates: 0, items: 0,
+      ...saved?.players[id],
+      pickups: Object.fromEntries(ITEM_TYPES.map(type => [type, saved?.players[id].pickups?.[type] || 0])),
     }));
-    const game = {
-      mode, map, tiles, players, bombs: [], blasts: [], items: [], pushes: [],
-      countdown: options.countdown === 0 ? 0 : 3,
-      timeLeft: ROUND_TIME, result: null,
-      stats: { elapsed: 0, kos: 0, rescues: 0, crates: 0, items: 0 }, update,
-    };
-    [[3, 2, 'capacity'], [11, 2, 'capacity'], [5, 5, 'power'], [9, 5, 'power'],
-     [3, 8, 'speed'], [11, 8, 'speed']].forEach(([x, y, type]) => {
-      if (tiles[y][x] === '.') game.items.push({ x, y, type });
-    });
+    game.players = players;
+    if (!saved) {
+      const landmarks = [[3, 2, 'capacity'], [5, 5, 'power'], [3, height - 3, 'speed']];
+      if (map === 'sakura') {
+        const center = (width - 1) / 2;
+        landmarks.push([center, 3, 'lightning'], [center, 5, 'needle'], [center, 7, 'shield']);
+      }
+      for (const [left, y, type] of landmarks) {
+        for (const x of new Set([left, width - 1 - left])) {
+          if (tiles[y][x] === '.') game.items.push({ x, y, type });
+        }
+      }
+    }
 
     const bombAt = (x, y) => game.bombs.find(b => b.x === x && b.y === y);
     const open = (x, y) => tiles[y] && tiles[y][x] === '.';
@@ -106,18 +138,28 @@
           game.bombs.filter(b => b.owner === p.id).length >= p.capacity) return false;
       const inSplash = game.blasts.some(b => b.x === x && b.y === y);
       game.bombs.push({ x, y, owner: p.id, power: p.power, timer: inSplash ? 0 : FUSE });
+      p.action = 'place';
+      p.actionTime = 0.24;
       sound('drop', p.id);
       return true;
     }
 
     function footprint(bomb) {
-      const cells = [{ x: bomb.x, y: bomb.y }];
-      for (const d of DIRECTIONS) {
+      const center = { x: bomb.x, y: bomb.y, edges: 0 };
+      const cells = [center];
+      for (let direction = 0; direction < DIRECTIONS.length; direction++) {
+        const d = DIRECTIONS[direction];
+        let previous = center;
         for (let n = 1; n <= bomb.power; n++) {
           const x = bomb.x + d.x * n;
           const y = bomb.y + d.y * n;
           if (!tiles[y] || tiles[y][x] === '#') break;
-          cells.push({ x, y });
+          // Only join hit tiles that belong to this ray. Separate bursts in
+          // adjacent lanes can touch visually without flowing into each other.
+          previous.edges |= 1 << direction;
+          const cell = { x, y, edges: 1 << ((direction + 2) % 4) };
+          cells.push(cell);
+          previous = cell;
           if (isCrate(tiles[y][x]) || bombAt(x, y)) break;
         }
       }
@@ -133,7 +175,9 @@
         const bomb = pending[i];
         for (const cell of footprint(bomb)) {
           const k = key(cell.x, cell.y);
-          if (!covered.has(k)) covered.set(k, { ...cell, owner: bomb.owner, ttl: SPLASH_TIME });
+          const overlap = covered.get(k);
+          if (overlap) overlap.edges |= cell.edges;
+          else covered.set(k, { ...cell, owner: bomb.owner, ttl: SPLASH_TIME });
           const next = bombAt(cell.x, cell.y);
           if (next && !exploded.has(next)) {
             exploded.add(next);
@@ -267,7 +311,7 @@
           if (visited.has(k) || !canEnter(x, y)) continue;
           const depth = node.depth + 1;
           const danger = risks.get(k);
-          if (danger !== undefined && danger < (depth + 0.45) / p.speed) continue;
+          if (danger !== undefined && danger < (depth + 0.45) / effectiveSpeed(p)) continue;
           visited.add(k);
           nodes.push({ x, y, depth, first: node.first || { x, y } });
         }
@@ -344,7 +388,7 @@
       const distance = Math.abs(dx) + Math.abs(dy);
       if (distance < 0.005) { p.target = null; return; }
       const horizontal = Math.abs(dx) >= Math.abs(dy);
-      p.moving = move(p, horizontal ? dx : 0, horizontal ? 0 : dy, Math.min(p.speed * dt, distance));
+      p.moving = move(p, horizontal ? dx : 0, horizontal ? 0 : dy, Math.min(effectiveSpeed(p) * dt, distance));
       if (!p.moving || Math.abs(tx - p.x) + Math.abs(ty - p.y) < 0.005) p.target = null;
     }
 
@@ -353,6 +397,9 @@
       p.trapped = 0;
       p.target = null;
       p.push = null;
+      p.moving = false;
+      p.action = 'defeat';
+      p.actionTime = 0.55;
       if (owner != null && players[owner].team !== p.team) {
         players[owner].kos++;
         if (owner === 0) game.stats.kos++;
@@ -360,16 +407,42 @@
       sound('ko', p.id);
     }
 
+    function release(p) {
+      p.trapped = 0;
+      p.trappedBy = null;
+      p.immune = 1.05;
+      p.action = 'rescue';
+      p.actionTime = 0.48;
+      sound('rescue', p.id);
+    }
+
+    function collect(p, type) {
+      switch (type) {
+        case 'capacity': p.capacity = Math.min(5, p.capacity + 1); break;
+        case 'power': p.power = Math.min(8, p.power + 1); break;
+        case 'speed': p.speed = Math.min(5.6, p.speed + 0.42); break;
+        case 'lightning': p.boost = BOOST_TIME; break;
+        case 'shield': p.shield = SHIELD_TIME; break;
+        case 'needle': p.needles++; break;
+        default: return;
+      }
+      p.pickups[type]++;
+      p.items++;
+      if (p.id === 0) game.stats.items++;
+      sound('item', p.id);
+    }
+
     function resolveContacts() {
       for (const p of players) {
         if (!p.alive) continue;
         const pos = at(p);
-        if (!p.trapped && !p.immune) {
+        if (!p.trapped && !p.immune && !p.shield) {
           const hit = game.blasts.find(b => b.x === pos.x && b.y === pos.y);
           if (hit) {
-            p.trapped = 4.5;
+            p.trapped = TRAP_TIME;
             p.trappedBy = hit.owner;
             p.target = null;
+            p.push = null;
             sound('trap', p.id);
           }
         }
@@ -383,23 +456,16 @@
           if (contact.team !== p.team) {
             eliminate(p, contact.id);
           } else {
-            p.trapped = 0;
-            p.trappedBy = null;
-            p.immune = 1.05;
+            release(p);
             contact.rescues++;
             if (contact.id === 0) game.stats.rescues++;
-            sound('rescue', p.id);
           }
         } else {
           const pos = at(p);
           const index = game.items.findIndex(item => item.x === pos.x && item.y === pos.y);
           if (index < 0) continue;
           const { type } = game.items.splice(index, 1)[0];
-          if (type === 'speed') p.speed = Math.min(5.6, p.speed + 0.42);
-          else p[type] = Math.min(type === 'power' ? 8 : 5, p[type] + 1);
-          p.items++;
-          if (p.id === 0) game.stats.items++;
-          sound('item', p.id);
+          collect(p, type);
         }
       }
     }
@@ -431,9 +497,20 @@
       resolveContacts();
       for (const p of players) {
         p.moving = false;
+        p.actionTime = Math.max(0, p.actionTime - dt);
+        if (!p.actionTime) p.action = null;
         if (!p.alive) continue;
+        p.boost = Math.max(0, p.boost - dt);
+        p.shield = Math.max(0, p.shield - dt);
         p.cooldown = Math.max(0, p.cooldown - dt);
         p.immune = Math.max(0, p.immune - dt);
+        const input = inputs[p.id] || {};
+        const use = first && input.drop;
+        const useNeedle = p.trapped && p.needles > 0 && (p.bot ? p.trapped < TRAP_TIME - 0.55 : use);
+        if (useNeedle) {
+          p.needles--;
+          release(p);
+        }
         if (p.trapped) {
           p.trapped = Math.max(0, p.trapped - dt);
           if (!p.trapped) { eliminate(p, p.trappedBy); continue; }
@@ -441,9 +518,8 @@
         if (p.bot) {
           if (!p.trapped) moveBot(p, dt);
         } else {
-          const input = inputs[p.id] || {};
-          if (first && input.drop) placeBomb(p);
-          p.moving = move(p, input.dx || 0, input.dy || 0, dt * (p.trapped ? 0.75 : p.speed));
+          if (use && !useNeedle) placeBomb(p);
+          p.moving = move(p, input.dx || 0, input.dy || 0, dt * (p.trapped ? 0.75 : effectiveSpeed(p)));
           pressCrate(p, input, dt);
         }
       }
@@ -483,7 +559,8 @@
     return player.team === game.result.winner ? 'win' : 'lose';
   }
 
-  const api = { createGame, outcomeFor, mapIds: Object.freeze(Object.keys(MAP_HALVES)), WIDTH, HEIGHT, ROUND_TIME };
+  const api = { createGame, outcomeFor, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
+    WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleGame = api;
 })(typeof window !== 'undefined' ? window : globalThis);

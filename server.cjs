@@ -5,14 +5,27 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const path = require('node:path');
 const fs = require('node:fs/promises');
-const { createGame } = require('./game.js');
+const { createGame, mapIds } = require('./game.js');
+const peer = require('./peer.js');
+const systemFiles = require('node:fs');
+function virtualHost() {
+  if (systemFiles.existsSync('/.dockerenv') || systemFiles.existsSync('/run/.containerenv')) return true;
+  if (process.platform!=='linux') return false;
+  try {
+    const model=systemFiles.readFileSync('/sys/class/dmi/id/product_name','utf8');
+    return /virtual|kvm|qemu|vmware|hvm|parallels|virtualbox|hyper-v|openstack/i.test(model) ||
+      /\bhypervisor\b/.test(systemFiles.readFileSync('/proc/cpuinfo','utf8'));
+  } catch {return false;}
+}
+const onVirtualHost=virtualHost();
 
 const port = Number(process.env.PORT ?? 4173);
 const host = process.env.HOST || '0.0.0.0';
 const publicOrigin = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).origin : null;
-const maps = new Set(['harbor', 'garden', 'market', 'reef', 'snow', 'ruins', 'orchard', 'lava']);
+const maps = new Set(mapIds);
+const emotes = new Set(['wave','heart','cheer','gg']);
 const modes = new Set(['versus', 'duo']);
-const files = new Set(['index.html', 'app.js', 'game.js', 'draw.js', 'hero.js', 'style.css', 'net.js', '泡泡大作战.html']);
+const files = new Set(['index.html', 'app.js', 'game.js', 'draw.js', 'hero.js', 'style.css', 'net.js', 'atlas.js', 'peer.js', '泡泡大作战.html']);
 const rooms = new Map();
 const quotas = new Map();
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -30,7 +43,7 @@ function code() {
 function newSeat() {
   return {
     token: crypto.randomBytes(24).toString('base64url'), stream: null, offlineSince: Date.now(),
-    epoch: 0, seq: 0, dx: 0, dy: 0, drops: 0, lastInput: 0, blockedSince: 0,
+    epoch: 0, seq: 0, dropTotal:0, dx: 0, dy: 0, drops: 0, lastInput: 0, blockedSince: 0,
     budgetAt: Date.now(), budget: 55,
   };
 }
@@ -39,7 +52,7 @@ function newRoom(mode, map) {
   do { id = code(); } while (rooms.has(id));
   const room = {
     code: id, mode, map, phase: 'lobby', reason: null, round: 0, turn: 0, revision: 0,
-    seats: [newSeat(), null], game: null, sounds: [], soundId: 0,
+    seats: [newSeat(), null], link:0, direct:false, frame:0, handoff:null, game:null, sounds: [], soundId: 0,
     createdAt: Date.now(), activeAt: Date.now(), tickAt: performance.now(), idleBroadcastAt: Date.now(),
   };
   rooms.set(id, room);
@@ -48,11 +61,12 @@ function newRoom(mode, map) {
 function publicState(room) {
   return {
     code: room.code, phase: room.phase, reason: room.reason, map: room.map, mode: room.mode,
-    round: room.round, turn: room.turn, revision: room.revision,
+    round:room.round, turn:room.turn, revision:room.revision, link:room.link,
+    direct:room.direct, handingOff:!!room.handoff, peerReady:room.seats.every(s=>s?.ready), frame:room.frame, soundId:room.soundId,
     players: room.seats.map((s, seat) => ({ seat, occupied: !!s, connected: !!s?.stream })),
     // Snapshot terrain stays self-contained so reconnects and slow readers
     // recover from any single frame without tracking a missed delta.
-    game: room.game && {...room.game, tiles:room.game.tiles.map(row=>row.join(''))}, sounds: room.sounds,
+    game: room.game && peer.snapshot(room.game), sounds: room.sounds,
   };
 }
 function writeEvent(res, name, data) {
@@ -74,7 +88,7 @@ function changePhase(room, phase, reason = null) {
   room.reason = reason;
   room.turn++;
   room.tickAt = performance.now();
-  room.seats.forEach(clearInput);
+  for (const s of room.seats) if (s) {clearInput(s); s.dropTotal=0;}
 }
 function closeRoom(room, why) {
   rooms.delete(room.code);
@@ -86,7 +100,13 @@ function closeRoom(room, why) {
     res.end();
   }
 }
+function resetLink(room) {
+  room.link++;
+  for (const seat of room.seats) if (seat) seat.ready = false;
+}
 function removeGuest(room) {
+  resetLink(room);
+  room.direct=false; room.handoff=null;
   const s = room.seats[1];
   room.seats[1] = null;
   if (s?.stream) { writeEvent(s.stream, 'closed', {why:'left'}); s.stream.end(); s.stream = null; }
@@ -110,9 +130,11 @@ function validateOptions(options) {
 function connectStream(req, res, room, s) {
   renewSeatQuota(s,Date.now());
   const prev = s.stream;
+  if (room.direct) requestHandoff(room,'paused','disconnect');
+  resetLink(room);
   s.stream = res;
   s.epoch++;
-  s.seq = 0;
+  s.seq = 0; s.dropTotal=0;
   s.offlineSince = 0;
   s.blockedSince = 0;
   clearInput(s);
@@ -131,23 +153,103 @@ function connectStream(req, res, room, s) {
     s.stream = null;
     s.offlineSince = Date.now();
     clearInput(s);
-    if (room.phase === 'playing') changePhase(room, 'paused', 'disconnect');
+    resetLink(room);
+    if (room.direct) requestHandoff(room,'paused','disconnect');
+    else if (room.phase === 'playing') changePhase(room, 'paused', 'disconnect');
     broadcast(room);
   });
 }
 
 function input(room, seat, data) {
   const s = room.seats[seat];
-  if (room.phase !== 'playing' || room.game.countdown > 0 || data.epoch !== s.epoch || !s.stream || data.turn !== room.turn) return;
+  if (room.direct || room.phase !== 'playing' || room.game.countdown > 0 || data.epoch !== s.epoch || !s.stream || data.turn !== room.turn) return;
   check(Number.isSafeInteger(data.seq) && data.seq > 0 && [-1,0,1].includes(data.dx) &&
     [-1,0,1].includes(data.dy) && typeof data.drop === 'boolean', 400, '按键数据无效。');
+  if (data.dropTotal!==undefined) check(Number.isSafeInteger(data.dropTotal) && data.dropTotal>=0,400,'按键数据无效。');
   if (data.seq <= s.seq) return;
   s.seq = data.seq;
   s.dx = data.dx; s.dy = data.dy;
-  if (data.drop) s.drops = Math.min(3, s.drops + 1);
+  if (data.dropTotal!==undefined) {
+    s.drops=Math.min(3,s.drops+Math.max(0,data.dropTotal-s.dropTotal));
+    s.dropTotal=Math.max(s.dropTotal,data.dropTotal);
+  } else if (data.drop) s.drops = Math.min(3, s.drops + 1);
   s.lastInput = Date.now();
 }
+// Freeze direct producers before releasing the server simulation. Both seats
+// retain a short journal so that a departing host can be recovered by its peer.
+function requestHandoff(room, phase = 'playing', reason = null) {
+  if (!room.direct) return;
+  if (room.handoff) {
+    if (phase === 'paused') Object.assign(room.handoff,{phase,reason});
+    return;
+  }
+  room.handoff={phase,reason,until:Date.now()+1800};
+  for (const seat of room.seats) {
+    if (seat?.stream) writeEvent(seat.stream,'handoff',{round:room.round});
+  }
+}
+function finishHandoff(room) {
+  const {phase,reason} = room.handoff;
+  room.direct=false; room.handoff=null;
+  if (phase==='playing' && !room.game.result) {
+    resetLink(room);
+    // Give server play time to settle after a failed or congested direct link.
+    room.nextDirectAt=Date.now()+12000;
+  }
+  changePhase(room,room.game.result ? 'ended' : phase,room.game.result ? null : reason);
+  broadcast(room);
+}
+function checkpoint(room, seat, data) {
+  if (!room.direct || room.round!==data.round || room.turn!==data.turn) return;
+  check(seat===0 || room.handoff,403,'请由房主同步进度。');
+  const {first,frames} = data;
+  check(Number.isSafeInteger(first) && first >= 0 && first <= room.frame &&
+    Array.isArray(frames) && frames.length <= peer.historySize &&
+    frames.every(f=>Number.isInteger(f) && f>=0 && f<324),400,'同步进度无效。');
+  // Bound CPU/time advances even if a seat sends forged batches.
+  check(first+frames.length <= (performance.now()-room.directAt)*peer.hz/1000 + 6,400,'同步时间无效。');
+  for (let i=room.frame-first; i<frames.length && !room.game.result; i++) {
+    peer.advance(room.game,frames[i]);
+    room.frame++;
+  }
+  room.lastCheckpoint=Date.now();
+  if (room.game.result) {
+    room.handoff={phase:'ended'}; finishHandoff(room);
+  } else if (room.handoff && seat===0 && data.final) finishHandoff(room);
+}
+function peerCommand(room,seat,command,data) {
+  const actor=room.seats[seat], other=room.seats[1-seat];
+  if (command==='emote') {
+    check(emotes.has(data.id),400,'表情无效。');
+    check(!actor.lastEmote || Date.now()-actor.lastEmote>=1200,429,'稍等片刻再发表情。');
+    actor.lastEmote=Date.now();
+    for (const s of room.seats) if (s?.stream) writeEvent(s.stream,'emote',{id:data.id,seat});
+  } else if (command==='checkpoint') checkpoint(room,seat,data);
+  else if (command==='fallback') {
+    if (room.direct && room.round===data.round && room.turn===data.turn) requestHandoff(room);
+  } else if (data.link===room.link && actor.stream && other?.stream) {
+    if (command==='ready') {
+      if (actor.ready!==(data.ready===true)) {actor.ready=data.ready===true; broadcast(room);}
+    }
+    else {
+      const desc=data.description;
+      check(desc?.type===(seat===0?'offer':'answer') && typeof desc.sdp==='string' &&
+        desc.sdp.length<=16000 && !/^a=candidate:.* typ (?!host(?: |\r?$))/m.test(desc.sdp),
+        400,'直连协商数据无效。');
+      if (!other.blockedSince) writeEvent(other.stream,'signal',{link:room.link,description:{type:desc.type,sdp:desc.sdp}});
+    }
+  }
+}
+function chooseTransport(room) {
+  room.frame=0;
+  room.handoff=null;
+  room.direct=room.seats.every(s=>s?.ready);
+  room.directAt=performance.now();
+  room.lastCheckpoint=Date.now();
+}
 function action(room, seat, command, data) {
+  if (['signal','ready','checkpoint','fallback','emote'].includes(command)) return peerCommand(room,seat,command,data);
+  if (command==='ping') return;
   if (command === 'input') { input(room, seat, data); return; }
   if (command === 'leave') {
     if (seat === 0) closeRoom(room, 'host-left'); else removeGuest(room);
@@ -164,9 +266,10 @@ function action(room, seat, command, data) {
   case 'start':
     check(['lobby','ended'].includes(room.phase), 409, '对局正在进行。');
     check(bothConnected(room), 409, '请等待两名玩家上线。');
-    room.round++;
+    room.round++; room.nextDirectAt=0;
     room.sounds = [];
-    room.game = createGame({
+    chooseTransport(room);
+    room.game = createGame({seed:crypto.randomInt(1,0xffffffff),
       mode:room.mode, map:room.map, sound(name, detail) {
         room.sounds.push({id:++room.soundId,name,detail:detail ?? null});
         if (room.sounds.length > 16) room.sounds.shift();
@@ -176,16 +279,18 @@ function action(room, seat, command, data) {
     break;
   case 'lobby':
     check(['ended','paused','lobby'].includes(room.phase), 409, '请先暂停游戏。');
-    room.game = null; room.sounds = []; changePhase(room,'lobby');
+    resetLink(room); room.game = null; room.sounds = []; changePhase(room,'lobby');
     break;
   case 'pause':
     if (room.phase === 'paused') return;
     check(room.phase === 'playing', 409, '当前没有进行中的对局。');
+    if (room.direct) {requestHandoff(room,'paused','manual'); return;}
     changePhase(room, 'paused', 'manual');
     break;
   case 'resume':
     if (room.phase === 'playing') return;
     check(room.phase === 'paused' && bothConnected(room), 409, '两名玩家都在线时才能继续。');
+    chooseTransport(room);
     changePhase(room, 'playing');
     break;
   default: throw new HttpError(404,'没有这个操作。');
@@ -205,6 +310,12 @@ function tick() {
     for (const s of room.seats) {
       if (s?.blockedSince && now - s.blockedSince > 10_000) s.stream?.destroy();
     }
+    if (room.direct) {
+      if (room.handoff && now>=room.handoff.until) finishHandoff(room);
+      else if (now-room.lastCheckpoint>2800 || mono-room.directAt-room.frame*1000/peer.hz>3200) requestHandoff(room);
+      if (now-room.idleBroadcastAt>=5000) {broadcast(room); room.idleBroadcastAt=now;}
+      continue;
+    }
     if (room.phase !== 'playing') {
       if (now - room.idleBroadcastAt >= 5000) { broadcast(room); room.idleBroadcastAt = now; }
       continue;
@@ -222,30 +333,40 @@ function tick() {
     if (countingDown && !room.game.countdown) room.turn++;
     room.tickAt = mono;
     if (room.game.result) changePhase(room,'ended');
+    // ICE can finish after Start. Consume queued inputs on the server first,
+    // then give the browser an exact simulation boundary and a new input turn.
+    else if (room.seats.every(s=>s?.ready && s.stream) && now>=(room.nextDirectAt || 0)) {
+      chooseTransport(room);
+      changePhase(room,'playing');
+    }
     broadcast(room);
   }
 }
 
 function lanOrigin() {
+  // Container interfaces and loopback port forwards do not describe a
+  // shareable address on the user's Wi-Fi. Support an explicit LAN origin.
+  if (process.env.LAN_URL) return new URL(process.env.LAN_URL).origin;
+  if (onVirtualHost || !['::','0.0.0.0'].includes(host)) return null;
   const interfaces = Object.entries(os.networkInterfaces()).flatMap(([name,entries]) =>
     (entries || []).filter(i => i.family === 'IPv4' && !i.internal &&
       /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address))
       .map(i=>({name,ip:i.address})));
   function rank(n) { return /^(wl|wlan|wifi|en|eth)/i.test(n) ? 2 : /docker|br-|tailscale|veth|tun|virbr/i.test(n) ? 0 : 1; }
-  interfaces.sort((a,b)=>rank(b.name)-rank(a.name));
-  return interfaces[0] ? 'http://' + interfaces[0].ip + ':' + server.address().port : null;
+  const physical=interfaces.filter(i=>rank(i.name)===2 && !/^(tun|tap|veth|virbr|docker|br-)/i.test(i.name));
+  return physical.length===1 ? 'http://' + physical[0].ip + ':' + server.address().port : null;
 }
 function json(res, status, value) {
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
   res.end(JSON.stringify(value));
 }
-async function body(req) {
+async function body(req, limit=4096) {
   check((req.headers['content-type'] || '').split(';')[0].trim() === 'application/json', 415, '请使用 JSON 数据。');
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    check(size <= 4096, 413, '发送的数据过大。');
+    check(size <= limit, 413, '发送的数据过大。');
     chunks.push(chunk);
   }
   try {
@@ -258,8 +379,9 @@ function seatReply(req, room, seat) {
   const local = ['localhost','127.0.0.1','[::1]','0.0.0.0'].includes(
     new URL('http://' + req.headers.host).hostname);
   const localPeer = ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+  const proxied=!!(req.headers.forwarded || req.headers['x-forwarded-for'] || req.headers['x-forwarded-host']);
   return {code:room.code, seat, token:room.seats[seat].token,
-    lanOrigin:local && localPeer && req.headers['x-lan-invite']==='1' ? lanOrigin() : null, publicOrigin, state:publicState(room)};
+    lanOrigin:local && localPeer && !proxied && req.headers['x-lan-invite']==='1' ? lanOrigin() : null, publicOrigin, state:publicState(room)};
 }
 function authorize(req,room) {
   const header = req.headers.authorization || '';
@@ -300,13 +422,13 @@ async function route(req, res) {
   if (pathname === '/api/rooms' && req.method === 'POST') {
     roomQuota(req);
     const data = await body(req);
-    const options = {mode:data.mode ?? 'versus', map:data.map ?? 'harbor'};
+    const options = {mode:data.mode ?? 'versus', map:data.map ?? 'sakura'};
     validateOptions(options);
     check(rooms.size < 128,503,'房间已满，请稍后再试。');
     const room = newRoom(options.mode, options.map);
     json(res,201,seatReply(req,room,0)); return;
   }
-  const match = /^\/api\/rooms\/([A-Z2-9]{6})\/(join|seat|stream|input|configure|start|pause|resume|lobby|leave)$/.exec(pathname);
+  const match = /^\/api\/rooms\/([A-Z2-9]{6})\/(join|seat|stream|input|configure|start|pause|resume|lobby|leave|signal|ready|checkpoint|fallback|emote|ping)$/.exec(pathname);
   check(match,404,'请求地址无效。');
   const [,id,command] = match, room = rooms.get(id);
   if(command==='join')roomQuota(req);
@@ -323,7 +445,7 @@ async function route(req, res) {
   if (command==='seat' && req.method==='GET') {json(res,200,seatReply(req,room,seat));return;}
   check(req.method==='POST',405,'请求方式无效。');
   renewSeatQuota(actor,Date.now());
-  const data = await body(req);
+  const data = await body(req,command==='signal' ? 20000 : 4096);
   check(rooms.get(id)===room && room.seats[seat]===actor,409,'房间状态已改变，请重新加入。');
   action(room,seat,command,data); room.activeAt = Date.now();
   json(res,200,{ok:true});
