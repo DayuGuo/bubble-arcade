@@ -2,7 +2,7 @@
 
 在像素庭院里放水泡，炸开木箱，躲过连锁水柱。你可以独自练习，和好友组队打电脑，或在四人房里各自为战。
 
-**[在线试玩](https://bubble-arcade.anotherdayu.com/)** · [下载离线版](https://github.com/DayuGuo/bubble-arcade/releases/latest/download/bubble-arcade.html)
+**[在线试玩](https://bubble-arcade.anotherdayu.com/)** · **[下载 macOS 安装包](https://github.com/DayuGuo/bubble-arcade/releases/latest/download/Bubble-Arcade-macOS.dmg)** · [下载离线版](https://github.com/DayuGuo/bubble-arcade/releases/latest/download/bubble-arcade.html)
 
 ![春日庭院的实机画面，场边道具栏记录每位角色的拾取次数](docs/item-pickups.webp)
 
@@ -26,7 +26,15 @@
 
 场边的道具栏显示每位角色各捡了多少件。点头像或道具栏，可以查看当前能力、护盾剩余时间和还能用几枚自救针。
 
-## 自己开房
+## 在 Mac 上开房
+
+1. 下载 macOS 安装包，打开 DMG，把游戏拖进「应用程序」后双击打开。应用自带游戏、音乐和房间服务器。
+2. 在大厅创建双人房或四人房，点击窗口里的「邀请好友」，让同一 Wi-Fi 下的朋友扫描二维码，或把房间链接发给对方。朋友用手机或电脑浏览器打开即可。
+3. 空位可以添加机器人。对局期间让 Mac 保持唤醒，退出应用会关闭本机的房间。
+
+支持 Apple 芯片与 Intel Mac，系统要求 macOS 13.5 或更高。首次打开若被 macOS 拦截，在「系统设置 → 隐私与安全性」为本应用选择「仍要打开」。系统询问本地网络或入站连接权限时，选择「允许」即可局域网联机。
+
+## 用 Node.js 开房
 
 电脑安装 Node.js 18 或更新版本，在仓库目录运行 `node server.cjs`，打开 [本机大厅](http://localhost:4173/)。同一 Wi-Fi 下的好友用终端显示的局域网地址加入。macOS 也可以双击 `启动双人联机.command` 开服。
 

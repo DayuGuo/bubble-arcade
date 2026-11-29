@@ -1,0 +1,43 @@
+name: macOS installer
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build universal disk image
+        run: bash macos/build.sh "$RUNNER_TEMP/mac-build"
+      - name: Install, launch and play on Apple Silicon
+        run: bash macos/smoke.sh "$RUNNER_TEMP/mac-build/Bubble-Arcade-macOS.dmg"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: macOS-installer
+          path: ${{ runner.temp }}/mac-build/Bubble-Arcade-macOS.dmg
+          if-no-files-found: error
+          compression-level: 0
+
+  intel:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: macOS-installer
+          path: ${{ runner.temp }}/mac-build
+      - name: Install, launch and play on Intel
+        run: bash macos/smoke.sh "$RUNNER_TEMP/mac-build/Bubble-Arcade-macOS.dmg"

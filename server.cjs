@@ -383,18 +383,20 @@ function tick() {
   }
 }
 
-function lanOrigin() {
+function lanOrigins() {
   // Container interfaces and loopback port forwards do not describe a
   // shareable address on the user's Wi-Fi. Support an explicit LAN origin.
-  if (process.env.LAN_URL) return new URL(process.env.LAN_URL).origin;
-  if (onVirtualHost || !['::','0.0.0.0'].includes(host)) return null;
-  const interfaces = Object.entries(os.networkInterfaces()).flatMap(([name,entries]) =>
-    (entries || []).filter(i => i.family === 'IPv4' && !i.internal &&
-      /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address))
-      .map(i=>({name,ip:i.address})));
-  function rank(n) { return /^(wl|wlan|wifi|en|eth)/i.test(n) ? 2 : /docker|br-|tailscale|veth|tun|virbr/i.test(n) ? 0 : 1; }
-  const physical=interfaces.filter(i=>rank(i.name)===2 && !/^(tun|tap|veth|virbr|docker|br-)/i.test(i.name));
-  return physical.length===1 ? 'http://' + physical[0].ip + ':' + server.address().port : null;
+  if (process.env.LAN_URL) return [new URL(process.env.LAN_URL).origin];
+  if (onVirtualHost || !['::','0.0.0.0'].includes(host)) return [];
+  const addresses = Object.entries(os.networkInterfaces())
+    .filter(([name])=>/^(wl|wifi|en|eth)/i.test(name))
+    .flatMap(([,entries])=>(entries || []).filter(i=>i.family==='IPv4' && !i.internal))
+    .filter(i=>process.platform==='darwin' || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address));
+  return [...new Set(addresses.map(i=>'http://' + i.address + ':' + server.address().port))];
+}
+function lanOrigin() {
+  const origins=lanOrigins();
+  return origins.length===1 ? origins[0] : null;
 }
 function json(res, status, value) {
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
@@ -499,8 +501,11 @@ server.keepAliveTimeout = 5000;
 const ticker = setInterval(tick,50);
 const cleaner = setInterval(()=>{const now=Date.now();for(const [ip,v] of quotas)if(now>=v.until)quotas.delete(ip);},60_000);
 server.on('close',()=>{clearInterval(ticker); clearInterval(cleaner);});
-server.listen(port,host,()=>{
-  process.send?.({type:'listening',port:server.address().port});
-  console.log('Bubble Arcade: http://localhost:' + server.address().port);
-  if(lanOrigin())console.log('LAN: ' + lanOrigin());
-});
+if (require.main===module) {
+  server.listen(port,host,()=>{
+    process.send?.({type:'listening',port:server.address().port});
+    console.log('Bubble Arcade: http://localhost:' + server.address().port);
+    if(lanOrigin())console.log('LAN: ' + lanOrigin());
+  });
+}
+module.exports = {server,lanOrigins};
