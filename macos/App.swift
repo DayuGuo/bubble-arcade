@@ -265,9 +265,10 @@ private final class GameApp: NSObject, NSApplicationDelegate, WKNavigationDelega
         }
         return loading.hidden;
         """
-        webView.callAsyncJavaScript(checkLobby, arguments: [:], in: nil, contentWorld: .page) { [weak self] result in
+        Task { @MainActor [weak self] in
+            let ready = try? await webView.callAsyncJavaScript(checkLobby, arguments: [:], in: nil, contentWorld: .page)
             guard let self = self, self.isGameURL(self.web.url) else { return }
-            if case .success(let value) = result, value as? Bool == true {
+            if ready as? Bool == true {
                 self.status.isHidden = true
                 self.shareButton.isEnabled = true
                 self.window.makeFirstResponder(self.web)
