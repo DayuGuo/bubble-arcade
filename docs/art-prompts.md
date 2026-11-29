@@ -84,3 +84,13 @@ Generate a professional production transparent sprite sheet containing exactly F
 ## 移动端方向键与操作键
 
 A production transparent PNG spritesheet for touchscreen controls for the existing Hi-bit Cozy Pixel Art arcade game. Use provided game reference for palette, dark plum borders, warm highlights, square-pixel clusters and the embossed feel of its right-hand buttons. Exactly SIX isolated square keycap sprites in a precise 3-column x 2-row grid. Each with generous true transparent margin, same front-on view and same size. FIRST ROW left to right = arrow pointing UP, arrow pointing LEFT, arrow pointing DOWN. SECOND ROW = arrow pointing RIGHT, bright sapphire water-bomb with jewel-like glint, slender pretty silver rescue needle on a folded rose-pink sash. The arrows are SINGLE bold, ivory, solid, directional arcade arrows, unmistakable orientation. The four arrow keys have dark charcoal plum polished faces. Bubble and needle keys have a rich ocean-blue polished face with a few subtle sakura details. Pixel-artist drawn game buttons, modest highlights on upper left, dark cropped lower rim, no text, no letters, no numbers, no outer panels, no grid outlines. Detailed hi-bit Japanese arcade RPG inventory icon feel, not emoji, not generic vector UI. Genuine transparent canvas, landscape 3:2.
+
+## 屈臂手臂与粉底自救针
+
+v1.6.1 使用内置 ImageGen 分别编辑原图集中的三个单元。每次以对应的旧图标为输入，最终按原尺寸、轮廓和透明边缘装回图集。
+
+| 素材 | 编辑提示词要点 |
+| --- | --- |
+| 水滴道具 | 保留金框和青绿珐琅底。中央画一只屈肘的手臂，拳头在左上，肘在左下，右侧肱二头肌隆起。杏桃色高光、铜色暗面和深棕像素轮廓，缩小到 24 像素也能认出。 |
+| 自救针道具 | 保留金框和带针眼的银针，针尖朝左下。珐琅底色改成樱花粉，中央用玫瑰粉，边缘用覆盆子色阴影。 |
+| 触屏自救键 | 保留银针、丝带、花瓣、深色外框和左上高光。按键底面和内侧倒角改成樱粉色，丝带用偏深的莓粉色。 |

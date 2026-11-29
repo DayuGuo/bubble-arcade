@@ -1,0 +1,51 @@
+# 开服与联机
+
+## 在 VPS 上开服
+
+在装有 Git 和 Docker 的服务器上运行以下命令。
+
+```sh
+git clone https://github.com/DayuGuo/bubble-arcade.git
+cd bubble-arcade
+docker build -t bubble-arcade .
+docker run -d --name bubble-arcade --restart unless-stopped -p 4173:4173 bubble-arcade
+```
+
+在云防火墙和主机防火墙中开放 TCP 4173。用手机流量打开 `http://服务器公网IP:4173/`，即可检查外网能否进入大厅。用 `docker logs bubble-arcade` 查看日志。
+
+## 使用域名和 HTTPS
+
+如果在同一台 VPS 上用 Caddy 反向代理，把游戏子域名的 DNS 记录指向 VPS，开放 TCP 80 和 443。首次启动容器时，将端口参数换成 `-p 127.0.0.1:4173:4173`。将自己的域名写入下面的 Caddyfile 并重载 Caddy。
+
+```caddyfile
+game.example.com {
+    reverse_proxy 127.0.0.1:4173 {
+        flush_interval -1
+    }
+}
+```
+
+通过游戏域名进入大厅，邀请链接会使用同一域名。游戏通过 SSE 推送对局，使用 Nginx 时请在反向代理配置中设置 `proxy_buffering off;`。房间保存在内存中，每个站点运行一个游戏服务实例。
+
+默认按 TCP 对端地址统计创建和加入房间的请求。部署反向代理时，可以用 `TRUSTED_PROXY_IPS` 列出游戏服务实际连接到的代理 IP，多个地址用逗号分隔。Caddy 和 Node 通过本机回环相连时可设 `TRUSTED_PROXY_IPS=127.0.0.1,::1`。Docker 部署时填写容器看到的代理地址。代理应根据实际对端设置或追加 `X-Forwarded-For`。服务从右向左经过已配置的代理，取第一个玩家地址计数。
+
+## 更新现有站点
+
+服务重启会清空房间，可以等玩家打完当前对局再更新。
+
+1. 在 VPS 的仓库目录运行 `git pull --ff-only origin main`。
+2. 直接运行 Node 时，重启现有游戏进程。Docker 部署时，运行 `docker build -t bubble-arcade .`，再用原来的端口映射、环境变量和重启策略重建容器。
+3. 玩家刷新页面后重新建房。
+
+## 局域网与房间
+
+- **在家开服**　电脑运行 `node server.cjs` 后，同一 Wi-Fi 下的设备都用终端显示的局域网地址打开大厅。线路显示「局域网服务器」时，四人房的对战流量留在本地。端口占用时，macOS 或 Linux 可运行 `PORT=4180 node server.cjs`。
+- **公网房间**　双人房内的两位真人会尝试通过 WebRTC 直连，成功后房间会显示「设备直连」和往返延迟。四人房或有机器人补位的房间由服务器同步。整局都需保持与房间服务器的连接。
+- **邀请链接**　经代理需要指定公网入口时可设 `PUBLIC_URL=https://game.example.com`。从本机回环地址建房且有多块网卡或使用 Docker 时，可设 `LAN_URL=http://房主局域网IP:4173`。Docker 用 `-e` 传入环境变量。好友也可以在同一大厅输入六位房间码。
+- **多房间与重连**　每个服务实例最多保留 128 间房，各房间的对局互相独立。实际能同时流畅运行的房间数取决于服务器和网络。有人断线时对局会暂停，90 秒内连回原座位可以继续。客人离房或超时后，剩下的玩家回到房间大厅。房主离房或超时后房间关闭。
+
+从源码构建离线 HTML 和多人联机包，运行 `python3 package_game.py`。用 `node --test tests/*.test.cjs` 运行规则和联机测试，用 `node --test tests/concurrent-rooms.cjs` 复测两个满员房。[四人对战延迟与同步测试](four-player-test.md)
+
+## 制作参考
+
+双人房间参考了 SineYuan 的 BnBonline，开局倒计时和推箱参考了 tpoisonooo 的 BnB。地图、角色和像素素材由本项目独立制作。[BnBonline](https://github.com/SineYuan/BnBonline) · [BnB](https://github.com/tpoisonooo/BnB) · [实机视觉迭代](visual-review.md)
