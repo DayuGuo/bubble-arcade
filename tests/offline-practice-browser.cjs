@@ -15,9 +15,9 @@ async function run() {
     await page.waitForFunction(() => document.getElementById('loading-art').hidden);
     await page.locator('#practice-start').click();
     for (const selector of ['#field-inventory [data-item=power] .pickup-name', '#inventory [data-item=power] span']) {
-      assert.equal(await page.locator(selector).textContent(), '力量');
+      assert.equal(await page.locator(selector).textContent(), '炸弹');
     }
-    assert.equal(await page.locator('#guide-items').getByText('力量', {exact: true}).count(), 1);
+    assert.equal(await page.locator('#guide-items').getByText('炸弹', {exact: true}).count(), 1);
     const start = await page.evaluate(() => {
       const stamp = performance.now();
       window.advanceGameFrame(stamp);
