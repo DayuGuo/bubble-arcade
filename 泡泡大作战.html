@@ -891,7 +891,7 @@ fieldset {
   color: #676c61;
 }
 
-.room-banner-top,.room-seats,.join-row,.bag-summary {
+.room-banner-top,.join-row,.bag-summary {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -899,27 +899,89 @@ fieldset {
 }
 
 .room-seats {
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  margin: 5px 0;
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 5px;
+  margin: 8px 0;
 }
 
-.room-seats span,.transport,.offline-tip,#room-message,#live-player {
+.room-seat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 6px;
+  min-height: 43px;
+  border: 1px solid #c8d4bf;
+  border-radius: 6px;
+  background: #fcfbf4;
+}
+
+.room-seat > canvas {
+  width: clamp(24px,6vw,33px);
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.room-seat b {
+  display: block;
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.room-seat[data-kind="empty"] {
+  border-style: dashed;
+  background: transparent;
+}
+
+.room-seat[data-kind="empty"] canvas {
+  filter: grayscale(1);
+  opacity: .5;
+}
+
+.seat-status {
+  min-height: 21px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.seat-status small,.seat-tip,.transport,.offline-tip,#room-message,#live-player {
   font-size: 12px;
 }
 
-.room-seats span::before {
-  content: "";
-  display: inline-block;
-  margin-right: 4px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #a49e92;
+.seat-status small,.seat-tip {
+  color: #536052;
 }
 
-.room-seats .connected::before {
-  background: #608460;
+.seat-action {
+  min-height: 24px;
+  padding: 0 3px;
+  border: 0;
+  background: transparent;
+  color: #365844;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.seat-action[data-bot="false"] {
+  color: #795946;
+}
+
+.seat-tip {
+  margin: 5px 0;
+  line-height: 1.4;
+}
+
+@media (max-width: 360px) {
+  .room-seat { gap: 3px; padding-inline: 3px; }
+  .seat-status { gap: 2px; }
+}
+
+@media (max-width: 580px) and (max-height: 650px) {
+  #room-panel { max-height: calc(100dvh - 12px); }
 }
 
 #room-banner {
@@ -1724,10 +1786,11 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
             <strong><span id="room-name">双人房</span> <span id="room-code"></span></strong>
             <button class="mini-link" id="leave-room" type="button">离开</button>
           </div>
-          <div class="room-seats" id="room-seats" aria-label="房间席位"></div>
+          <div class="room-seats" id="room-seats" role="group" aria-label="房间席位"></div>
+          <p class="seat-tip" id="bot-invite-tip" hidden>好友会先加入空位。满员时，开局前加入的好友会接替一名机器人。</p>
           <p id="transport" class="transport"></p>
           <button class="secondary-btn" id="copy-invite" type="button">复制邀请链接</button>
-          <p class="offline-tip" id="invite-tip" hidden>请从两人都能打开的地址建房，或在服务器配置 PUBLIC_URL 或 LAN_URL。好友也可在同一大厅输入房间码。</p>
+          <p class="offline-tip" id="invite-tip" hidden>请从好友能打开的地址建房，或在服务器配置 PUBLIC_URL 或 LAN_URL。好友也可在同一大厅输入房间码。</p>
           <input id="invite-link" class="invite-field" aria-label="邀请链接" readonly hidden>
         </div>
         <div class="setting-body" id="setup">
@@ -1812,8 +1875,8 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
         <h3>六种道具</h3>
         <div class="guide-items" id="guide-items"></div>
         <h3>好友联机</h3>
-        <p>创建双人房或四人房，把同一份邀请链接发给好友。四人乱斗中每人操控一名角色，四人到齐后由房主开局。房主也可以在开局前切换房间玩法。</p>
-        <p>双人房会尝试设备直连。四人房由房间服务器同步对局，同一 Wi-Fi 下可通过本地服务器的邀请链接加入。点场边的线路名称可以查看房间。</p>
+        <p>创建双人房或四人房，把同一份邀请链接发给好友。房主可以点空位的「添加机器人」，也可在开局前移除机器人。席位坐满后即可开始。合作模式里，P1 和 P2 组队挑战两名电脑对手。</p>
+        <p>双人房的两位真人会尝试设备直连。四人房或使用机器人补位的房间由服务器同步对局，同一 Wi-Fi 下可通过本地服务器的邀请链接加入。</p>
         <p id="guide-keys"></p>
         <section class="panel controls" aria-labelledby="controls-title">
           <header class="panel-head"><h2 id="controls-title">操作指南</h2></header>
@@ -1934,7 +1997,8 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     const corners = [[1, 1], [1, height - 2], [width - 2, 1], [width - 2, height - 2]];
     const spawns = practice ? [corners[0]] : mode === 'versus' ? [corners[0], corners[2]] : corners;
     const freeForAll = mode === 'solo' || mode === 'versus' || mode === 'four';
-    const humanCount = mode === 'four' ? 4 : ['duo', 'versus'].includes(mode) ? 2 : 1;
+    const playerSlots = mode === 'four' ? 4 : ['duo', 'versus'].includes(mode) ? 2 : 1;
+    const botSeats = Array.isArray(options.botSeats) ? options.botSeats : [];
     const game = {
       countdown: practice || options.countdown === 0 ? 0 : 3,
       timeLeft: practice ? null : ROUND_TIME, result: null, bombs: [], blasts: [], items: [], pushes: [],
@@ -1953,7 +2017,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     const players = spawns.map(([x, y], id) => ({
       id, x: x + 0.5, y: y + 0.5, dir: 'down',
       team: freeForAll ? id : Math.floor(id / 2),
-      bot: id >= humanCount,
+      bot: id >= playerSlots || (id > 0 && botSeats.includes(id)),
       alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
       boost: 0, shield: 0, needles: 0, action: null, actionTime: 0,
       target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
@@ -3791,7 +3855,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   }
 
   function newGame() {
-    game = BubbleGame.createGame({mode, map, sound:playSound});
+    const botSeats=net.session ? net.state?.players.filter(p=>p.bot).map(p=>p.seat) : undefined;
+    game = BubbleGame.createGame({mode, map, botSeats, sound:playSound});
     inspectedSeat=null;
     emotes.clear();
     rosterState='';inventoryState='';
@@ -3807,7 +3872,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     const roster=$('roster');
     while(roster.children.length>game.players.length)roster.lastElementChild.remove();
     for(const p of game.players) {
-      const status=!p.alive?'出局':p.trapped?'受困':p.shield>0?'护盾':p.boost>0?'加速':p.bot?'CPU':p.id===mySeat()?'你':'玩家';
+      const status=!p.alive?'出局':p.trapped?'受困':p.shield>0?'护盾':p.boost>0?'加速':p.bot?'机器人':p.id===mySeat()?'你':'玩家';
       let el=roster.children[p.id];
       if(!el) {
         el=document.createElement('button');el.type='button';el.dataset.seat=p.id;
@@ -3817,14 +3882,15 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         el.setAttribute('aria-controls','bag-dialog');text.append(name,document.createElement('small'));
         el.append(av,text,count);roster.append(el);BubbleArt.drawPortrait(av,p.id,{face:true});
       }
-      const display=[status,p.items,p.id===selected].join('|');
+      const display=[status,p.items,p.id===selected,p.bot].join('|');
       if(el.dataset.display===display)continue;
       el.dataset.display=display;
+      el.dataset.bot=String(p.bot);
       el.className='player'+(!p.alive?' dead':p.trapped?' trapped':'');
       el.setAttribute('aria-pressed',String(p.id===selected));
       el.querySelector('small').textContent=status;
       el.lastElementChild.textContent='拾取 '+p.items;
-      el.title=names[p.id]+' · '+status+' · 查看道具口袋';
+      el.title=names[p.id]+(p.bot && status!=='机器人'?' · 机器人':'')+' · '+status+' · 查看道具口袋';
     }
     updateFieldInventory();
   }
@@ -3838,12 +3904,12 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
 
   function createPickupRow(player) {
     const row=document.createElement('button');
-    row.className='pickup-row';row.type='button';row.dataset.seat=player.id;
+    row.className='pickup-row';row.type='button';row.dataset.seat=player.id;row.dataset.bot=String(player.bot);
     row.setAttribute('aria-controls','bag-dialog');
     row.setAttribute('aria-haspopup','dialog');
     const owner=document.createElement('span'), seat=document.createElement('b'), label=document.createElement('small');
     owner.className='pickup-owner';seat.textContent='P'+(player.id+1);
-    label.textContent=mode==='four' && player.id===mySeat()?'你':'拾取';
+    label.textContent=player.bot?'机器人':net.session && player.id===mySeat()?'你':'拾取';
     owner.append(seat,label);row.append(owner);
     for(const [type,[name]] of Object.entries(itemGuide)) {
       const slot=document.createElement('span'), text=document.createElement('span');
@@ -3856,16 +3922,17 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
 
   function updateFieldInventory() {
     const hud=$('field-inventory');
-    const humans=game.players.filter(p=>!p.bot);
-    const ownIndex=humans.findIndex(p=>p.id===mySeat());
-    if(ownIndex>0)humans.unshift(humans.splice(ownIndex,1)[0]);
-    const seats=humans.map(p=>p.id).join(',');
+    const roomCapacity=net.session ? net.state?.players.length || 0 : 0;
+    const participants=game.players.filter(p=>!p.bot || p.id<roomCapacity);
+    const ownIndex=participants.findIndex(p=>p.id===mySeat());
+    if(ownIndex>0)participants.unshift(participants.splice(ownIndex,1)[0]);
+    const seats=participants.map(p=>[p.id,p.bot,!!net.session && p.id===mySeat()].join(':')).join(',');
     if(hud.dataset.seats!==seats) {
-      hud.replaceChildren(...humans.map(createPickupRow));
+      hud.replaceChildren(...participants.map(createPickupRow));
       hud.dataset.seats=seats;
     }
     const collected=[];
-    for(const [i,player] of humans.entries()) {
+    for(const [i,player] of participants.entries()) {
       const row=hud.children[i], summary=[];
       const counts=BubbleGame.itemTypes.map(type=>player.pickups?.[type] || 0).join(',');
       if(row.dataset.counts===counts)continue;
@@ -3881,7 +3948,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         slot.lastElementChild.textContent=String(count);
         slot.title=name+' · 已拾取 '+count+' 件';
       }
-      row.setAttribute('aria-label','P'+(player.id+1)+' '+names[player.id]+'的道具口袋，'+(summary.join('，') || '尚未拾取'));
+      row.setAttribute('aria-label','P'+(player.id+1)+' '+names[player.id]+(player.bot?'（机器人）':'')+'的道具口袋，'+(summary.join('，') || '尚未拾取'));
     }
     if(collected.length)$('pickup-notice').textContent=collected.join('。');
   }
@@ -3889,10 +3956,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   function updatePocket() {
     const p=game.players[inspectedSeat??mySeat()] || game.players[0];
     const boost=Math.ceil(p.boost || 0), shield=Math.ceil(p.shield || 0);
-    const key=[p.id,p.items,p.needles,boost,shield,p.power,p.capacity,p.speed,...Object.keys(itemGuide).map(type=>p.pickups?.[type]||0)].join('|');
+    const key=[p.id,p.bot,p.items,p.needles,boost,shield,p.power,p.capacity,p.speed,...Object.keys(itemGuide).map(type=>p.pickups?.[type]||0)].join('|');
     if(key===inventoryState)return;
     inventoryState=key;
-    $('inventory-label').textContent='P'+(p.id+1)+' '+names[p.id]+(p.id===mySeat()?' · 你':'');
+    $('inventory-label').textContent='P'+(p.id+1)+' '+names[p.id]+(p.bot?' · 机器人':p.id===mySeat()?' · 你':'');
     $('bag-total').textContent='共拾取 '+p.items+' 件';
     for(const tile of $('inventory').children) {
       const count=p.pickups?.[tile.dataset.item]||0;
@@ -4134,12 +4201,48 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     node.title='当前对战数据线路与实测往返时间';
   }
 
+  function renderRoomSeats(seats, session, canManage, pending) {
+    const list=$('room-seats');
+    while(list.children.length>seats.length)list.lastElementChild.remove();
+    for(const player of seats) {
+      const id='P'+(player.seat+1);
+      let row=list.children[player.seat];
+      if(!row) {
+        row=document.createElement('div');row.className='room-seat';row.dataset.seat=player.seat;
+        const portrait=document.createElement('canvas');
+        portrait.width=portrait.height=64;portrait.setAttribute('aria-hidden','true');
+        const detail=document.createElement('div'), footer=document.createElement('div');
+        footer.className='seat-status';footer.append(document.createElement('small'));
+        detail.append(document.createElement('b'),footer);row.append(portrait,detail);list.append(row);
+        BubbleArt.drawPortrait(portrait,player.seat,{face:true});
+      }
+      const kind=player.bot?'bot':player.connected?'human':player.occupied?'offline':'empty';
+      row.dataset.kind=kind;
+      row.querySelector('b').textContent=id+' '+(player.occupied?names[player.seat]:'空位');
+      const footer=row.querySelector('.seat-status'), label=footer.firstElementChild;
+      const editing=canManage && player.seat>0 && (player.bot || !player.occupied);
+      const role=player.seat===0?'房主':'玩家';
+      label.textContent=kind==='empty'?'等待加入':kind==='bot'?'机器人':kind==='offline'?'等待重连':
+        role+(player.seat===session.seat?' · 你':'');
+      label.hidden=editing && kind==='empty';
+      let button=footer.querySelector('button');
+      if(!editing){button?.remove();continue;}
+      if(!button) {
+        button=document.createElement('button');button.type='button';
+        button.className='seat-action';button.dataset.botSeat=player.seat;footer.append(button);
+      }
+      button.dataset.bot=String(!player.bot);button.disabled=pending;
+      button.textContent=player.bot?'移除':'添加机器人';
+      button.setAttribute('aria-label',player.bot?'移除 '+id+' 的机器人':'给 '+id+' 添加机器人');
+    }
+  }
+
   function renderRoomControls() {
     const session=net?.session, state=net?.state;
     const guest=!!session && session.seat!==0;
     const seats=state?.players || [];
     const capacity=netMode==='four'?4:2;
-    const present=seats.filter(p=>p.occupied && p.connected).length;
+    const present=seats.filter(p=>p.bot || p.connected).length;
     const missing=!!session && present<capacity;
     const reconnecting=roomStatus==='reconnecting' && !!session;
     $('play-tabs').hidden=!!session;
@@ -4148,11 +4251,11 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     $('local-modes').hidden=onlineView;
     $('room-modes').hidden=!onlineView;
     $('room-modes').disabled=guest || busy || reconnecting;
-    const needsFour=seats.some(p=>p.seat>=2 && p.occupied);
+    const needsFour=seats.some(p=>p.seat>=2 && p.occupied && !p.bot);
     for(const radio of document.querySelectorAll('[name="room-mode"]')){
       radio.checked=radio.value===netMode;
       radio.disabled=needsFour && radio.value!=='four';
-      radio.parentElement.title=radio.disabled?'P3、P4 席位空出后可以切换双人玩法':'';
+      radio.parentElement.title=radio.disabled?'P3、P4 的真人玩家离房后可以切换双人玩法':'';
     }
     $('map').disabled=guest || busy || reconnecting;
     document.querySelectorAll('.map-tile').forEach(b=>b.disabled=$('map').disabled);
@@ -4172,21 +4275,15 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       $('invite-link').value=session.inviteUrl || '';
       $('copy-invite').disabled=!session.inviteUrl;
       $('invite-tip').hidden=!!session.inviteUrl;
-      const list=$('room-seats');list.replaceChildren();
-      for(const player of seats) {
-        const el=document.createElement('span');
-        const role=player.seat===0?'房主':names[player.seat];
-        el.className=player.connected?'connected':'';
-        el.textContent='P'+(player.seat+1)+' '+(player.occupied ? role+(player.seat===session.seat?'（你）':'')+(player.connected?'':' · 已断线') : '待加入');
-        list.append(el);
-      }
+      renderRoomSeats(seats,session,!guest && state?.phase==='lobby',busy || reconnecting);
+      $('bot-invite-tip').hidden=state?.phase!=='lobby' || !seats.some(p=>p.bot);
     }
     let action=mode==='practice'?'开始练习':'开始对战';
     if(onlineView) {
       if(offline) action='请先启动联机服务';
       else if(!session)action=capacity===4?'创建四人房':'创建双人房';
       else if(reconnecting)action='正在重连…';
-      else if(missing)action='等待好友 · '+present+'/'+capacity;
+      else if(missing)action='等待入座 · '+present+'/'+capacity;
       else if(guest)action='等待房主开局';
     }
     $('start-label').textContent=action;
@@ -4253,7 +4350,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       if(!visualGame || freshRound)visualGame={};
       game=state.game;
       if(!interpolation)Object.assign(visualGame,game);
-    } else if(phaseChange||oldMode!==mode||oldMap!==map||firstRoom) {
+    } else if(phaseChange||oldMode!==mode||oldMap!==map||state.players.some(p=>!!p.bot!==game?.players[p.seat]?.bot)) {
       interpolation=null;visualGame=null;newGame();
     }
     roomRound=state.round;
@@ -4282,7 +4379,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     if(sounds.length)lastSound=sounds[sounds.length-1].id;
     else if(lastSound===null)lastSound=0;
     const signature=[state.code,state.round,state.phase,state.reason,mode,map,
-      ...state.players.map(p=>Number(p.connected)+':'+Number(p.occupied))].join('-');
+      ...state.players.map(p=>[p.connected,p.occupied,!!p.bot].join(':'))].join('-');
     if(signature!==lobbySignature) {lobbySignature=signature;renderRoomControls();}
     if(firstRoom && incoming==='ready')openRoom();
   }
@@ -4336,6 +4433,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     if(net.session)roomAction(()=>net.configure({mode:selected,map}));
     else {netMode=mode=selected;newGame();renderRoomControls();}
   }));
+  $('room-seats').addEventListener('click',e=>{
+    const button=e.target.closest('button[data-bot-seat]');
+    if(button && !button.disabled)roomAction(()=>net.configure({botSeat:Number(button.dataset.botSeat),bot:button.dataset.bot==='true'}));
+  });
   $('join-form').addEventListener('submit',e=>{
     e.preventDefault();unlockAudio();
     let input=$('join-code').value.trim();

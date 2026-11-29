@@ -150,7 +150,8 @@
   }
 
   function newGame() {
-    game = BubbleGame.createGame({mode, map, sound:playSound});
+    const botSeats=net.session ? net.state?.players.filter(p=>p.bot).map(p=>p.seat) : undefined;
+    game = BubbleGame.createGame({mode, map, botSeats, sound:playSound});
     inspectedSeat=null;
     emotes.clear();
     rosterState='';inventoryState='';
@@ -166,7 +167,7 @@
     const roster=$('roster');
     while(roster.children.length>game.players.length)roster.lastElementChild.remove();
     for(const p of game.players) {
-      const status=!p.alive?'出局':p.trapped?'受困':p.shield>0?'护盾':p.boost>0?'加速':p.bot?'CPU':p.id===mySeat()?'你':'玩家';
+      const status=!p.alive?'出局':p.trapped?'受困':p.shield>0?'护盾':p.boost>0?'加速':p.bot?'机器人':p.id===mySeat()?'你':'玩家';
       let el=roster.children[p.id];
       if(!el) {
         el=document.createElement('button');el.type='button';el.dataset.seat=p.id;
@@ -176,14 +177,15 @@
         el.setAttribute('aria-controls','bag-dialog');text.append(name,document.createElement('small'));
         el.append(av,text,count);roster.append(el);BubbleArt.drawPortrait(av,p.id,{face:true});
       }
-      const display=[status,p.items,p.id===selected].join('|');
+      const display=[status,p.items,p.id===selected,p.bot].join('|');
       if(el.dataset.display===display)continue;
       el.dataset.display=display;
+      el.dataset.bot=String(p.bot);
       el.className='player'+(!p.alive?' dead':p.trapped?' trapped':'');
       el.setAttribute('aria-pressed',String(p.id===selected));
       el.querySelector('small').textContent=status;
       el.lastElementChild.textContent='拾取 '+p.items;
-      el.title=names[p.id]+' · '+status+' · 查看道具口袋';
+      el.title=names[p.id]+(p.bot && status!=='机器人'?' · 机器人':'')+' · '+status+' · 查看道具口袋';
     }
     updateFieldInventory();
   }
@@ -197,12 +199,12 @@
 
   function createPickupRow(player) {
     const row=document.createElement('button');
-    row.className='pickup-row';row.type='button';row.dataset.seat=player.id;
+    row.className='pickup-row';row.type='button';row.dataset.seat=player.id;row.dataset.bot=String(player.bot);
     row.setAttribute('aria-controls','bag-dialog');
     row.setAttribute('aria-haspopup','dialog');
     const owner=document.createElement('span'), seat=document.createElement('b'), label=document.createElement('small');
     owner.className='pickup-owner';seat.textContent='P'+(player.id+1);
-    label.textContent=mode==='four' && player.id===mySeat()?'你':'拾取';
+    label.textContent=player.bot?'机器人':net.session && player.id===mySeat()?'你':'拾取';
     owner.append(seat,label);row.append(owner);
     for(const [type,[name]] of Object.entries(itemGuide)) {
       const slot=document.createElement('span'), text=document.createElement('span');
@@ -215,16 +217,17 @@
 
   function updateFieldInventory() {
     const hud=$('field-inventory');
-    const humans=game.players.filter(p=>!p.bot);
-    const ownIndex=humans.findIndex(p=>p.id===mySeat());
-    if(ownIndex>0)humans.unshift(humans.splice(ownIndex,1)[0]);
-    const seats=humans.map(p=>p.id).join(',');
+    const roomCapacity=net.session ? net.state?.players.length || 0 : 0;
+    const participants=game.players.filter(p=>!p.bot || p.id<roomCapacity);
+    const ownIndex=participants.findIndex(p=>p.id===mySeat());
+    if(ownIndex>0)participants.unshift(participants.splice(ownIndex,1)[0]);
+    const seats=participants.map(p=>[p.id,p.bot,!!net.session && p.id===mySeat()].join(':')).join(',');
     if(hud.dataset.seats!==seats) {
-      hud.replaceChildren(...humans.map(createPickupRow));
+      hud.replaceChildren(...participants.map(createPickupRow));
       hud.dataset.seats=seats;
     }
     const collected=[];
-    for(const [i,player] of humans.entries()) {
+    for(const [i,player] of participants.entries()) {
       const row=hud.children[i], summary=[];
       const counts=BubbleGame.itemTypes.map(type=>player.pickups?.[type] || 0).join(',');
       if(row.dataset.counts===counts)continue;
@@ -240,7 +243,7 @@
         slot.lastElementChild.textContent=String(count);
         slot.title=name+' · 已拾取 '+count+' 件';
       }
-      row.setAttribute('aria-label','P'+(player.id+1)+' '+names[player.id]+'的道具口袋，'+(summary.join('，') || '尚未拾取'));
+      row.setAttribute('aria-label','P'+(player.id+1)+' '+names[player.id]+(player.bot?'（机器人）':'')+'的道具口袋，'+(summary.join('，') || '尚未拾取'));
     }
     if(collected.length)$('pickup-notice').textContent=collected.join('。');
   }
@@ -248,10 +251,10 @@
   function updatePocket() {
     const p=game.players[inspectedSeat??mySeat()] || game.players[0];
     const boost=Math.ceil(p.boost || 0), shield=Math.ceil(p.shield || 0);
-    const key=[p.id,p.items,p.needles,boost,shield,p.power,p.capacity,p.speed,...Object.keys(itemGuide).map(type=>p.pickups?.[type]||0)].join('|');
+    const key=[p.id,p.bot,p.items,p.needles,boost,shield,p.power,p.capacity,p.speed,...Object.keys(itemGuide).map(type=>p.pickups?.[type]||0)].join('|');
     if(key===inventoryState)return;
     inventoryState=key;
-    $('inventory-label').textContent='P'+(p.id+1)+' '+names[p.id]+(p.id===mySeat()?' · 你':'');
+    $('inventory-label').textContent='P'+(p.id+1)+' '+names[p.id]+(p.bot?' · 机器人':p.id===mySeat()?' · 你':'');
     $('bag-total').textContent='共拾取 '+p.items+' 件';
     for(const tile of $('inventory').children) {
       const count=p.pickups?.[tile.dataset.item]||0;
@@ -493,12 +496,48 @@
     node.title='当前对战数据线路与实测往返时间';
   }
 
+  function renderRoomSeats(seats, session, canManage, pending) {
+    const list=$('room-seats');
+    while(list.children.length>seats.length)list.lastElementChild.remove();
+    for(const player of seats) {
+      const id='P'+(player.seat+1);
+      let row=list.children[player.seat];
+      if(!row) {
+        row=document.createElement('div');row.className='room-seat';row.dataset.seat=player.seat;
+        const portrait=document.createElement('canvas');
+        portrait.width=portrait.height=64;portrait.setAttribute('aria-hidden','true');
+        const detail=document.createElement('div'), footer=document.createElement('div');
+        footer.className='seat-status';footer.append(document.createElement('small'));
+        detail.append(document.createElement('b'),footer);row.append(portrait,detail);list.append(row);
+        BubbleArt.drawPortrait(portrait,player.seat,{face:true});
+      }
+      const kind=player.bot?'bot':player.connected?'human':player.occupied?'offline':'empty';
+      row.dataset.kind=kind;
+      row.querySelector('b').textContent=id+' '+(player.occupied?names[player.seat]:'空位');
+      const footer=row.querySelector('.seat-status'), label=footer.firstElementChild;
+      const editing=canManage && player.seat>0 && (player.bot || !player.occupied);
+      const role=player.seat===0?'房主':'玩家';
+      label.textContent=kind==='empty'?'等待加入':kind==='bot'?'机器人':kind==='offline'?'等待重连':
+        role+(player.seat===session.seat?' · 你':'');
+      label.hidden=editing && kind==='empty';
+      let button=footer.querySelector('button');
+      if(!editing){button?.remove();continue;}
+      if(!button) {
+        button=document.createElement('button');button.type='button';
+        button.className='seat-action';button.dataset.botSeat=player.seat;footer.append(button);
+      }
+      button.dataset.bot=String(!player.bot);button.disabled=pending;
+      button.textContent=player.bot?'移除':'添加机器人';
+      button.setAttribute('aria-label',player.bot?'移除 '+id+' 的机器人':'给 '+id+' 添加机器人');
+    }
+  }
+
   function renderRoomControls() {
     const session=net?.session, state=net?.state;
     const guest=!!session && session.seat!==0;
     const seats=state?.players || [];
     const capacity=netMode==='four'?4:2;
-    const present=seats.filter(p=>p.occupied && p.connected).length;
+    const present=seats.filter(p=>p.bot || p.connected).length;
     const missing=!!session && present<capacity;
     const reconnecting=roomStatus==='reconnecting' && !!session;
     $('play-tabs').hidden=!!session;
@@ -507,11 +546,11 @@
     $('local-modes').hidden=onlineView;
     $('room-modes').hidden=!onlineView;
     $('room-modes').disabled=guest || busy || reconnecting;
-    const needsFour=seats.some(p=>p.seat>=2 && p.occupied);
+    const needsFour=seats.some(p=>p.seat>=2 && p.occupied && !p.bot);
     for(const radio of document.querySelectorAll('[name="room-mode"]')){
       radio.checked=radio.value===netMode;
       radio.disabled=needsFour && radio.value!=='four';
-      radio.parentElement.title=radio.disabled?'P3、P4 席位空出后可以切换双人玩法':'';
+      radio.parentElement.title=radio.disabled?'P3、P4 的真人玩家离房后可以切换双人玩法':'';
     }
     $('map').disabled=guest || busy || reconnecting;
     document.querySelectorAll('.map-tile').forEach(b=>b.disabled=$('map').disabled);
@@ -531,21 +570,15 @@
       $('invite-link').value=session.inviteUrl || '';
       $('copy-invite').disabled=!session.inviteUrl;
       $('invite-tip').hidden=!!session.inviteUrl;
-      const list=$('room-seats');list.replaceChildren();
-      for(const player of seats) {
-        const el=document.createElement('span');
-        const role=player.seat===0?'房主':names[player.seat];
-        el.className=player.connected?'connected':'';
-        el.textContent='P'+(player.seat+1)+' '+(player.occupied ? role+(player.seat===session.seat?'（你）':'')+(player.connected?'':' · 已断线') : '待加入');
-        list.append(el);
-      }
+      renderRoomSeats(seats,session,!guest && state?.phase==='lobby',busy || reconnecting);
+      $('bot-invite-tip').hidden=state?.phase!=='lobby' || !seats.some(p=>p.bot);
     }
     let action=mode==='practice'?'开始练习':'开始对战';
     if(onlineView) {
       if(offline) action='请先启动联机服务';
       else if(!session)action=capacity===4?'创建四人房':'创建双人房';
       else if(reconnecting)action='正在重连…';
-      else if(missing)action='等待好友 · '+present+'/'+capacity;
+      else if(missing)action='等待入座 · '+present+'/'+capacity;
       else if(guest)action='等待房主开局';
     }
     $('start-label').textContent=action;
@@ -612,7 +645,7 @@
       if(!visualGame || freshRound)visualGame={};
       game=state.game;
       if(!interpolation)Object.assign(visualGame,game);
-    } else if(phaseChange||oldMode!==mode||oldMap!==map||firstRoom) {
+    } else if(phaseChange||oldMode!==mode||oldMap!==map||state.players.some(p=>!!p.bot!==game?.players[p.seat]?.bot)) {
       interpolation=null;visualGame=null;newGame();
     }
     roomRound=state.round;
@@ -641,7 +674,7 @@
     if(sounds.length)lastSound=sounds[sounds.length-1].id;
     else if(lastSound===null)lastSound=0;
     const signature=[state.code,state.round,state.phase,state.reason,mode,map,
-      ...state.players.map(p=>Number(p.connected)+':'+Number(p.occupied))].join('-');
+      ...state.players.map(p=>[p.connected,p.occupied,!!p.bot].join(':'))].join('-');
     if(signature!==lobbySignature) {lobbySignature=signature;renderRoomControls();}
     if(firstRoom && incoming==='ready')openRoom();
   }
@@ -695,6 +728,10 @@
     if(net.session)roomAction(()=>net.configure({mode:selected,map}));
     else {netMode=mode=selected;newGame();renderRoomControls();}
   }));
+  $('room-seats').addEventListener('click',e=>{
+    const button=e.target.closest('button[data-bot-seat]');
+    if(button && !button.disabled)roomAction(()=>net.configure({botSeat:Number(button.dataset.botSeat),bot:button.dataset.bot==='true'}));
+  });
   $('join-form').addEventListener('submit',e=>{
     e.preventDefault();unlockAudio();
     let input=$('join-code').value.trim();

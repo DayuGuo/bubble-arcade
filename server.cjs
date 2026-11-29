@@ -55,7 +55,8 @@ function newRoom(mode, map) {
   do { id = code(); } while (rooms.has(id));
   const room = {
     code: id, mode, map, phase: 'lobby', reason: null, round: 0, turn: 0, revision: 0,
-    seats: Array(modeCapacity.get(mode)).fill(null), link:0, direct:false, frame:0, handoff:null, game:null, sounds: [], soundId: 0,
+    seats: Array(modeCapacity.get(mode)).fill(null), botSeats: new Set(),
+    link:0, direct:false, frame:0, handoff:null, game:null, sounds: [], soundId: 0,
     createdAt: Date.now(), activeAt: Date.now(), tickAt: performance.now(), idleBroadcastAt: Date.now(),
   };
   room.seats[0] = newSeat();
@@ -106,8 +107,8 @@ function renewSeatQuota(s, now) {
   check(s.budget >= 1, 429, '操作过快，请稍后再试。');
   s.budget--;
 }
-function allConnected(room) {
-  return room.seats.every(s => s?.stream);
+function allSeatsReady(room) {
+  return room.seats.every((s, i) => s?.stream || room.botSeats.has(i));
 }
 function validateOptions(options) {
   check(modeCapacity.has(options.mode) && maps.has(options.map), 400, '地图或模式无效。');
@@ -254,22 +255,33 @@ function action(room, seat, command, data) {
     const next = {mode:data.mode ?? room.mode, map:data.map ?? room.map};
     validateOptions(next);
     const capacity = modeCapacity.get(next.mode);
+    const editsBot = Object.hasOwn(data,'botSeat') || Object.hasOwn(data,'bot');
+    if (editsBot) {
+      check(Number.isInteger(data.botSeat) && data.botSeat>0 && data.botSeat<capacity &&
+        typeof data.bot==='boolean', 400, '请选择有效的机器人席位。');
+      check(!room.seats[data.botSeat], 409, '这个席位已由真人玩家占用。');
+    }
     if (capacity !== room.seats.length) {
       check(!room.seats.slice(capacity).some(Boolean), 409, '请等待第 3、4 位玩家离开后再切换双人模式。');
       room.seats = Array.from({length:capacity}, (_,i) => room.seats[i] ?? null);
+      for (const i of room.botSeats) if (i>=capacity) room.botSeats.delete(i);
       resetLink(room);
+    }
+    if (editsBot) {
+      if (data.bot) room.botSeats.add(data.botSeat);
+      else room.botSeats.delete(data.botSeat);
     }
     room.mode = next.mode; room.map = next.map;
     break;
   }
   case 'start':
     check(['lobby','ended'].includes(room.phase), 409, '对局正在进行。');
-    check(allConnected(room), 409, '请等待所有座位的玩家上线。');
+    check(allSeatsReady(room), 409, '请邀请玩家或添加机器人填满席位，并等待真人上线。');
     room.round++; room.nextDirectAt=0;
     room.sounds = [];
     chooseTransport(room);
     room.game = createGame({seed:crypto.randomInt(1,0xffffffff),
-      mode:room.mode, map:room.map, sound(name, detail) {
+      mode:room.mode, map:room.map, botSeats:[...room.botSeats], sound(name, detail) {
         room.sounds.push({id:++room.soundId,name,detail:detail ?? null});
         if (room.sounds.length > 16) room.sounds.shift();
       },
@@ -288,7 +300,7 @@ function action(room, seat, command, data) {
     break;
   case 'resume':
     if (room.phase === 'playing') return;
-    check(room.phase === 'paused' && allConnected(room), 409, '所有玩家都在线时才能继续。');
+    check(room.phase === 'paused' && allSeatsReady(room), 409, '所有真人玩家都在线时才能继续。');
     chooseTransport(room);
     changePhase(room, 'playing');
     break;
@@ -323,6 +335,7 @@ function tick() {
       continue;
     }
     const inputs = room.seats.map(s => {
+      if (!s) return {};
       if (now-s.lastInput > 750) clearInput(s);
       const move = {dx:s.dx, dy:s.dy, drop:s.drops>0};
       if (move.drop) s.drops--;
@@ -433,8 +446,10 @@ async function route(req, res) {
   if (command === 'join' && req.method === 'POST') {
     await body(req);
     check(rooms.get(id)===room,404,'房间已关闭。');
-    const seat = room.seats.indexOf(null);
+    let seat = room.seats.findIndex((s, i) => !s && !room.botSeats.has(i));
+    if (seat<0) seat = room.seats.indexOf(null);
     check(seat > 0 && room.phase==='lobby',409,'房间已满或对局已开始。');
+    room.botSeats.delete(seat);
     room.seats[seat] = newSeat(); room.activeAt = Date.now();
     broadcast(room); json(res,201,seatReply(req,room,seat)); return;
   }

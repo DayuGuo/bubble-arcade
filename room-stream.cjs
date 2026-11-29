@@ -12,7 +12,9 @@ function publicState(room) {
     code: room.code, phase: room.phase, reason: room.reason, map: room.map, mode: room.mode,
     round:room.round, turn:room.turn, revision:room.revision, link:room.link,
     direct:room.direct, handingOff:!!room.handoff, peerReady:peerReady(room), frame:room.frame, soundId:room.soundId,
-    players: room.seats.map((s, seat) => ({ seat, occupied: !!s, connected: !!s?.stream })),
+    players: room.seats.map((s, seat) => room.botSeats?.has(seat)
+      ? {seat, occupied:true, connected:false, bot:true}
+      : {seat, occupied:!!s, connected:!!s?.stream}),
     game: room.game && peer.snapshot(room.game), sounds: room.sounds,
   };
 }

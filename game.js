@@ -89,7 +89,8 @@
     const corners = [[1, 1], [1, height - 2], [width - 2, 1], [width - 2, height - 2]];
     const spawns = practice ? [corners[0]] : mode === 'versus' ? [corners[0], corners[2]] : corners;
     const freeForAll = mode === 'solo' || mode === 'versus' || mode === 'four';
-    const humanCount = mode === 'four' ? 4 : ['duo', 'versus'].includes(mode) ? 2 : 1;
+    const playerSlots = mode === 'four' ? 4 : ['duo', 'versus'].includes(mode) ? 2 : 1;
+    const botSeats = Array.isArray(options.botSeats) ? options.botSeats : [];
     const game = {
       countdown: practice || options.countdown === 0 ? 0 : 3,
       timeLeft: practice ? null : ROUND_TIME, result: null, bombs: [], blasts: [], items: [], pushes: [],
@@ -108,7 +109,7 @@
     const players = spawns.map(([x, y], id) => ({
       id, x: x + 0.5, y: y + 0.5, dir: 'down',
       team: freeForAll ? id : Math.floor(id / 2),
-      bot: id >= humanCount,
+      bot: id >= playerSlots || (id > 0 && botSeats.includes(id)),
       alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
       boost: 0, shield: 0, needles: 0, action: null, actionTime: 0,
       target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
