@@ -4,6 +4,8 @@
   const embedded = window.BubbleEmbeddedArt || {};
   const versions = window.BubbleArtVersions || {};
   window.BubbleAssetURL = path => embedded[path] || (versions[path] ? path + '?v=' + versions[path] : path);
+  const garden = document.getElementById('loading-garden');
+  garden.src = window.BubbleAssetURL('assets/art/loading-garden.png');
   window.loadBubblePNG = async path => {
     const image = new Image();
     image.src = window.BubbleAssetURL(path);

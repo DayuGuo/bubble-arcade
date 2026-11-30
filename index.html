@@ -8,7 +8,45 @@
     <link rel="stylesheet" href="style.css">
   </head>
   <body>
-    <main id="lobby" class="page">
+    <section id="loading-art" class="loading-art" aria-labelledby="loading-title">
+      <div class="loading-card">
+        <img id="loading-garden" width="360" height="144" alt="">
+        <div class="loading-caption">
+          <h2 id="loading-title">泡泡大作战</h2>
+          <div class="loading-line">
+            <p id="loading-status" role="status">正在准备庭院…</p>
+            <span id="loading-count" aria-hidden="true">0 / 4</span>
+          </div>
+          <progress id="loading-progress" aria-label="游戏素材组加载进度" value="0" max="4"></progress>
+          <button id="retry-art" class="secondary-btn" type="button" hidden>重新载入</button>
+        </div>
+      </div>
+    </section>
+    <script>
+      (() => {
+        const splash = document.getElementById('loading-art');
+        const retry = document.getElementById('retry-art');
+        try {
+          if (localStorage.getItem('bubble-arcade-loaded')) splash.classList.add('returning');
+        } catch {}
+        function failed(message) {
+          splash.classList.remove('returning');
+          document.getElementById('loading-status').textContent = message;
+          document.getElementById('loading-progress').hidden = true;
+          document.getElementById('loading-count').hidden = true;
+          retry.hidden = false;
+        }
+        splash.addEventListener('booterror', event => failed(event.detail));
+        window.addEventListener('error', event => {
+          if (!splash.hidden && (event.target instanceof HTMLScriptElement || event instanceof ErrorEvent)) {
+            failed('游戏程序未能启动，请重新载入。');
+          }
+        }, true);
+        retry.addEventListener('click', () => location.reload());
+      })();
+    </script>
+    <script src="atlas.js"></script>
+    <main id="lobby" class="page" inert>
       <h1 class="sr-only">泡泡大作战</h1>
       <section id="arena" aria-labelledby="arena-title">
         <div class="scene">
@@ -71,10 +109,6 @@
             </div>
           </div>
           <p id="field-notice" role="status" hidden></p>
-          <div class="loading-art" id="loading-art" role="status">
-            <span>正在载入庭院…</span>
-            <button type="button" id="retry-art" hidden>重新载入</button>
-          </div>
         </div>
         <section id="field-inventory" class="field-inventory" aria-label="各玩家本局已拾取的道具"></section>
         <div id="pickup-notice" class="sr-only" role="status"></div>
@@ -291,7 +325,6 @@
     </dialog>
     <div id="announce" class="sr-only" role="status" aria-live="polite"></div>
     <script src="game.js"></script>
-    <script src="atlas.js"></script>
     <script src="hero.js"></script>
     <script src="world-art.js"></script>
     <script src="actors-art.js"></script>

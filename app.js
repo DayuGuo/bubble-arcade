@@ -1,18 +1,31 @@
 (async () => {
   'use strict';
-  const loading = document.getElementById('loading-art');
+  const $ = id => document.getElementById(id);
+  const loading = $('loading-art');
   try {
-    await Promise.all([window.BubbleArt.ready, document.querySelector('[data-game-logo]').decode()]);
+    const groups = [
+      ['地图', window.WorldArt.ready], ['角色', window.ActorArt.ready],
+      ['水泡与道具', window.BubbleObjects.ready],
+      ['界面', Promise.all([window.HudArt.ready, document.querySelector('[data-game-logo]').decode()])]
+    ];
+    const pending = new Set(groups.map(([name]) => name));
+    const progress = $('loading-progress');
+    progress.max = groups.length;
+    await Promise.all([window.BubbleArt.ready, ...groups.map(async ([name, ready]) => {
+      await ready;
+      if (!$('retry-art').hidden) return;
+      pending.delete(name);
+      progress.value = groups.length - pending.size;
+      $('loading-count').textContent = progress.value + ' / ' + groups.length;
+      if (pending.size === 1) $('loading-status').textContent = '正在载入' + [...pending][0] + '…';
+    })]);
   } catch (error) {
-    loading.firstElementChild.textContent = '庭院素材载入失败，请重新载入。';
-    const retry = document.getElementById('retry-art');
-    retry.hidden = false;
-    retry.addEventListener('click', () => location.reload());
+    loading.dispatchEvent(new CustomEvent('booterror', {detail:'游戏素材未能载入，请重试。'}));
     console.error(error);
     return;
   }
+  if (!$('retry-art').hidden) return;
 
-  const $ = id => document.getElementById(id);
   const maps = {
     sakura: ['春日庭院', 'Spring Courtyard'],
     harbor: ['海风码头', 'Breezy Harbor'],
@@ -1160,7 +1173,13 @@
   });
   buildGallery();
   resetLobby();
+  $('lobby').inert=false;
   loading.hidden=true;
+  try { localStorage.setItem('bubble-arcade-loaded','1'); } catch {}
   requestAnimationFrame(frame);
   if(!offline) connectOnOpen();
-})();
+})().catch(error => {
+  const loading = document.getElementById('loading-art');
+  if (!loading.hidden) loading.dispatchEvent(new CustomEvent('booterror', {detail:'游戏程序未能启动，请重新载入。'}));
+  console.error(error);
+});
