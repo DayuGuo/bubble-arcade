@@ -7,6 +7,31 @@ const {fork} = require('node:child_process');
 const path = require('node:path');
 const {chromium,webkit} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
+async function checkSystemButtons(page) {
+  const sound=page.locator('#sound-toggle');
+  const soundIcon=()=>sound.locator('canvas').evaluate(canvas=>canvas.toDataURL());
+  const audible=await soundIcon();
+  await page.getByRole('button',{name:'关闭游戏声音',exact:true}).tap();
+  assert.equal(await sound.getAttribute('aria-pressed'),'false');
+  assert.notEqual(await soundIcon(),audible,'Mute has a distinct symbol');
+  await page.getByRole('button',{name:'开启游戏声音',exact:true}).tap();
+  assert.equal(await sound.getAttribute('aria-pressed'),'true');
+  assert.equal(await soundIcon(),audible);
+
+  const emotes=page.getByRole('button',{name:'发送表情',exact:true});
+  await emotes.tap();
+  assert.equal(await emotes.getAttribute('aria-expanded'),'true');
+  await page.locator('#emote-menu').getByRole('button',{name:'你好',exact:true}).tap();
+  assert.equal(await emotes.getAttribute('aria-expanded'),'false');
+  assert.match(await page.locator('#announce').textContent(),/你好/);
+
+  await page.getByRole('button',{name:'游戏设置',exact:true}).tap();
+  const settings=page.getByRole('dialog',{name:'游戏设置'});
+  assert(await settings.isVisible());
+  await settings.getByRole('button',{name:'关闭游戏设置'}).tap();
+  assert(await settings.isHidden());
+}
+
 async function checkPhone(browser, viewport, origin) {
   const page = await browser.newPage({viewport, isMobile:true, hasTouch:true});
   page.setDefaultTimeout(8000);
@@ -18,6 +43,7 @@ async function checkPhone(browser, viewport, origin) {
     for (const button of await page.locator('.ready-actions button:visible').all()) {
       assert(inView(await button.boundingBox()), 'Lobby action fits '+JSON.stringify(viewport));
     }
+    if (viewport.width===390 || viewport.height===320) await checkSystemButtons(page);
     await page.evaluate(()=>{
       const create=BubbleGame.createGame;
       BubbleGame.createGame=options=>{
@@ -65,11 +91,14 @@ async function checkPhone(browser, viewport, origin) {
       const point=(box,id)=>({x:box.x+box.width/2,y:box.y+box.height/2,id});
       const touch=(type,...touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
       const direction=(dx,dy)=>page.waitForFunction(([x,y])=>phoneDirection?.[0]===x && phoneDirection?.[1]===y,[dx,dy]);
+      const buttonDepth=()=>page.locator('#touch-drop .drop-art').evaluate(el=>getComputedStyle(el).transform);
+      const released=await buttonDepth();
       await touch('touchStart',point(right,1));
       await direction(1,0);
       assert.equal(await page.locator('#dpad .held').getAttribute('data-move'),'right');
       await touch('touchStart',point(right,1),point(drop,2));
       await page.waitForFunction(()=>phoneGame.bombs.length===1);
+      assert.notEqual(await buttonDepth(),released,'Dropping with the second thumb depresses the action key');
       await direction(1,0);
       await touch('touchMove',point(down,1),point(drop,2));
       await direction(0,1);
@@ -79,6 +108,7 @@ async function checkPhone(browser, viewport, origin) {
       await direction(-1,0);
       await touch('touchCancel');
       await direction(0,0);
+      assert.equal(await buttonDepth(),released,'Cancellation releases the action key');
       assert.equal(await page.locator('#dpad .held').count(),0);
       await touch('touchStart',point(up,1));
       await direction(0,-1);

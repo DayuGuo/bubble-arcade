@@ -7,12 +7,29 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 async function run() {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({offline: true});
+    const page = await browser.newPage({offline:true,viewport:{width:390,height:844},isMobile:true,hasTouch:true});
     await page.addInitScript(() => {
       window.requestAnimationFrame = callback => { window.advanceGameFrame = callback; return 1; };
     });
     await page.goto(pathToFileURL(path.resolve(__dirname, '../泡泡大作战.html')).href);
     await page.waitForFunction(() => document.getElementById('loading-art').hidden);
+    const toolbarIcons=await page.locator('.system-buttons .system-btn canvas').evaluateAll(canvases=>
+      canvases.map(canvas=>{
+        const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+        return pixels.some((value,i)=>i%4===3 && value>0) ? canvas.toDataURL() : '';
+      }));
+    assert(toolbarIcons.length===3 && toolbarIcons.every(Boolean) && new Set(toolbarIcons).size===3,
+      'Offline toolbar renders three distinct symbols');
+    // Seed a single needle; the bubble, blast and rescue all use the real practice rules.
+    await page.evaluate(()=>{
+      const create=BubbleGame.createGame;
+      BubbleGame.createGame=options=>{
+        const game=create(options);
+        game.players[0].needles=1;
+        window.practiceRound=game;
+        return game;
+      };
+    });
     await page.locator('#practice-start').click();
     for (const selector of ['#field-inventory [data-item=power] .pickup-name', '#inventory [data-item=power] span']) {
       assert.equal(await page.locator(selector).textContent(), '炸弹');
@@ -23,7 +40,16 @@ async function run() {
       window.advanceGameFrame(stamp);
       return stamp;
     });
-    await page.keyboard.press('Space');
+    const action=page.locator('#touch-drop .drop-art');
+    assert(await action.evaluate(async el=>{
+      const image=new Image();
+      image.src=getComputedStyle(el).backgroundImage.slice(5,-2);
+      if(!image.src.startsWith('data:image/png;'))return false;
+      await image.decode();
+      return image.naturalWidth>0;
+    }), 'The offline action artwork is embedded and decodes');
+    const bubbleIcon=await action.screenshot();
+    await page.getByRole('button',{name:'放水泡',exact:true}).tap();
     await page.evaluate(stamp => {
       for (let i = 1; i <= 20; i++) window.advanceGameFrame(stamp + i * 100);
     }, start);
@@ -31,7 +57,18 @@ async function run() {
     await page.evaluate(stamp => {
       for (let i = 21; i <= 27; i++) window.advanceGameFrame(stamp + i * 100);
     }, start);
-    assert.match(await page.locator('#live-player').textContent(), /被水泡困住/, 'Bubble fuse at 10 FPS');
+    assert(await page.evaluate(()=>practiceRound.players[0].trapped>0), 'Bubble fuse at 10 FPS');
+    const rescue=page.getByRole('button',{name:'用自救针',exact:true});
+    assert(await rescue.isVisible());
+    assert(!bubbleIcon.equals(await action.screenshot()), 'The rescue symbol differs from the bubble');
+    await rescue.tap();
+    await page.evaluate(stamp=>window.advanceGameFrame(stamp+2800),start);
+    assert.deepEqual(await page.evaluate(()=>{
+      const {trapped,needles}=practiceRound.players[0];
+      return [trapped,needles,practiceRound.bombs.length];
+    }),[0,0,0], 'A tap uses one needle without placing a bubble');
+    assert(await page.getByRole('button',{name:'放水泡',exact:true}).isVisible());
+    assert(bubbleIcon.equals(await action.screenshot()), 'The bubble symbol returns after rescue');
     await page.locator('#field-pause').click();
     await page.locator('#practice-restart').click();
     const counts = await page.evaluate(stamp => {
@@ -43,7 +80,7 @@ async function run() {
         for (let i = 0; i < hz; i++) window.advanceGameFrame(stamp += 1000 / hz);
         return paints;
       });
-    }, start + 2700);
+    }, start + 2800);
     for (const count of counts) assert.ok(Math.abs(count - 60) <= 1, 'High refresh paint count: ' + count);
   } finally {
     await browser.close();

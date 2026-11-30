@@ -45,7 +45,9 @@
   const pressed = new Map();
   const drops = new Set();
   const dpad = $('dpad');
+  const touchDrop = $('touch-drop');
   let padPointer = null, padButton = null;
+  let dropPointer = null;
   let phase = 'ready';
   let mode = 'team';
   let map = 'sakura';
@@ -364,6 +366,7 @@
     padPointer=null;
     padButton?.classList.remove('held');
     padButton=null;
+    releaseDrop();
     pressed.clear();drops.clear();
     if(net?.session)net.setInput({dx:0,dy:0,drop:false});
   }
@@ -1091,16 +1094,25 @@
     sendRoomInput();
     releaseNudge=setTimeout(()=>releaseControl('direction-nudge'),150);
   });
-  const touchDrop=$('touch-drop');
+  function releaseDrop(){
+    dropPointer=null;
+    touchDrop.classList.remove('held');
+  }
   function tapDrop(){
     if(phase!=='playing')return;
     drops.add(0);
     sendRoomInput();
   }
   touchDrop.addEventListener('pointerdown',event=>{
-    if(event.button!==0)return;
+    if(phase!=='playing' || event.button!==0 || dropPointer!==null)return;
     event.preventDefault();
+    dropPointer=event.pointerId;
+    touchDrop.setPointerCapture(dropPointer);
+    touchDrop.classList.add('held');
     tapDrop();
+  });
+  for(const type of ['lostpointercapture','pointerup','pointercancel'])touchDrop.addEventListener(type,event=>{
+    if(event.pointerId===dropPointer)releaseDrop();
   });
   touchDrop.addEventListener('click',event=>{
     if(event.detail===0)tapDrop();

@@ -1,5 +1,7 @@
 # 春日庭院 · 实机美术校对
 
+v1.8.1 将触屏放泡键、暂停和右上角工具改为与十字键同色的掌机按键。右手圆键平时显示双气泡，持针受困时显示针筒。图中两种状态取自手机尺寸的 WebKit 练习局。[放泡与自救画面对照](https://github.com/DayuGuo/bubble-arcade/releases/download/v1.8.1/phone-controls.webp)
+
 v1.6.3 的射程道具改为金框「炸弹」。在春日庭院把蓝水泡放到道具旁，能同时看清蓝色水泡、徽章里的黑色弹体和引线火星。桌面和 320 像素宽手机均验证了拾取提示及口袋计数。捡起炸弹时射程从 2 格增至 3 格。[查看实机画面](item-pickups.webp)
 
 v1.6.1 的练习局中，金框青绿底的屈臂手臂和粉底银针并排落在庭院中央。两枚徽章沿用概念图里道具的比例、左上高光和落地阴影。桌面场上能看清拳头与针眼，320 像素宽的手机道具栏里仍能按屈臂与斜针的轮廓区分。手机上拾针、被困后，粉色操作键可消耗一枚针解围。[查看 v1.6.1 练习局实机画面](https://github.com/DayuGuo/bubble-arcade/blob/v1.6.1/docs/item-pickups.webp)
@@ -37,6 +39,7 @@ v1.6.0 修正了两名玩家从不同方向靠近滑动箱时可能穿入箱体�
 | 独立装饰 | [world-decor.png](../assets/art/world-decor.png)，512 × 279 | 木桥、招财猫、两盏灯笼与左下樱枝分别绘制。建筑、水渠和其余大树冠在静态外围景片中 |
 | 障碍与道具 | [objects.png](../assets/art/objects.png)，单格 128 × 128；[主题障碍](../assets/art/objects-biomes.png) | 石块、两类木箱、花丛、碎木及五种道具。「+1」容量徽章在地图和道具栏共用同一张像素原画。八个其他主题另有各自的固定与可破坏障碍 |
 | 水泡与水流 | [water.png](../assets/art/water.png)，单格 128 × 128 | 水泡呼吸、临爆预警、受困泡壳，以及水柱交汇、直段、端部和消散 |
-| 屏上界面 | [HUD 图标](../assets/art/hud-icons.png)、[底板](../assets/art/hud-panels.png)、[标识](../assets/art/hud-logo.png)、[触屏按键](../assets/art/hud-touch.png) | 图标与底板按区域采样，实时数值单独排字 |
+| 屏上界面 | [游戏图标](../assets/art/hud-icons.png)、[系统按键](../assets/art/hud-system.png)、[底板](../assets/art/hud-panels.png)、[标识](../assets/art/hud-logo.png) | 系统按键使用灰阶像素符号，实时数值单独排字 |
+| 触屏操作 | [方向十字键](../assets/art/hud-dpad.png)、[放水泡和自救针](../assets/art/hud-action.png) | 两侧采用相同的炭灰掌机按键配色，动作键随角色状态切换图案和文字 |
 
 美术使用内置 ImageGen 生成，再裁切、配准、整理透明边缘并打包。颜色校对、最近邻采样和对局截图针对浏览器内的最终尺寸进行。[生成提示词](art-prompts.md)

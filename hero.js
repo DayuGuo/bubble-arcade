@@ -2,12 +2,15 @@
 (() => {
   'use strict';
   const cells = {
-    smile: 0, volume: 1, gear: 2, mute: 3, pause: 4, expand: 5, shrink: 5,
     home: 6, away: 7, clock: 8, wave: 9, heart: 10, cheer: 11, gg: 0,
     logo: 7, cup: 11,
   };
-  let atlas;
-  const ready = window.loadBubblePNG('assets/art/hud-icons.png').then(image => { atlas = image; });
+  const systemCells = { smile: 0, volume: 1, mute: 2, gear: 3, pause: 4, expand: 5, shrink: 6 };
+  let atlas, systemAtlas;
+  const ready = Promise.all([
+    window.loadBubblePNG('assets/art/hud-icons.png'),
+    window.loadBubblePNG('assets/art/hud-system.png')
+  ]).then(images => { [atlas, systemAtlas] = images; });
   function draw(ctx, name, x, y, width, height = width) {
     const index = cells[name];
     if (!atlas || index === undefined) return;
@@ -16,10 +19,16 @@
       Math.round(x), Math.round(y), width, height);
   }
   function icon(canvas, name) {
-    canvas.width = canvas.height = 96;
-    draw(canvas.getContext('2d'), name, 0, 0, 96);
+    const key = systemCells[name];
+    if (key === undefined) {
+      canvas.width = canvas.height = 96;
+      draw(canvas.getContext('2d'), name, 0, 0, 96);
+      return;
+    }
+    canvas.width = canvas.height = 32;
+    canvas.getContext('2d').drawImage(systemAtlas, key * 32, 0, 32, 32, 0, 0, 32, 32);
   }
-  for (const name of ['hud-panels','hud-touch','hud-dpad']) {
+  for (const name of ['hud-panels','hud-action','hud-dpad']) {
     const source=window.BubbleAssetURL('assets/art/'+name+'.png');
     document.documentElement.style.setProperty('--'+name,'url("'+source+'")');
   }
