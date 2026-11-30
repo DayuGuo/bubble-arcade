@@ -58,7 +58,22 @@
     KeyW: [0,0,-1], KeyS: [0,0,1], KeyA: [0,-1,0], KeyD: [0,1,0],
   };
   const duoKeys = {...teamKeys, ArrowUp: [1,0,-1], ArrowDown: [1,0,1], ArrowLeft: [1,-1,0], ArrowRight: [1,1,0]};
-  const sharedActions={KeyF:0,KeyM:1}, singleActions={Space:0};
+  let sharedActions = [{code:'KeyF', label:'F'}, {code:'KeyM', label:'M'}];
+  const namedDropKeys = {Space:'空格', Enter:'回车', NumpadEnter:'小键盘回车'};
+  const printableCodes = /^(Key[A-Z]|Digit\d|Numpad(?:\d|Add|Subtract|Multiply|Divide|Decimal|Comma|Equal)|Bracket(?:Left|Right)|Intl(?:Backslash|Ro|Yen)|Minus|Equal|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash)$/;
+  function dropKeyLabel(binding) {
+    if (!binding || typeof binding.code!=='string' || Object.hasOwn(duoKeys,binding.code)) return '';
+    if (Object.hasOwn(namedDropKeys,binding.code)) return namedDropKeys[binding.code];
+    if (!printableCodes.test(binding.code) || typeof binding.label!=='string' || !/^[^\s\p{C}]$/u.test(binding.label)) return '';
+    const label = /^[a-z]$/.test(binding.label) ? binding.label.toUpperCase() : binding.label;
+    return (binding.code.startsWith('Numpad') ? '小键盘 ' : '') + label;
+  }
+  function duoKeyHint() {
+    return 'P1 · WASD + '+dropKeyLabel(sharedActions[0])+'　P2 · 方向键 + '+dropKeyLabel(sharedActions[1]);
+  }
+  function duoInstructions() {
+    return 'P1 用 WASD 移动、'+dropKeyLabel(sharedActions[0])+' 放泡或自救。P2 用方向键移动、'+dropKeyLabel(sharedActions[1])+' 放泡或自救。';
+  }
   const pressed = new Map();
   const drops = new Set();
   const dpad = $('dpad');
@@ -340,10 +355,16 @@
     if(value===introText)return;
     introText=value;node.hidden=!value;
     if(!value)return;
-    $('round-digit').textContent=value;
-    const label=value==='GO!'?'开战！':sharedKeyboard()?'P1 · WASD + F　P2 · 方向键 + M':'你是 '+(mySeat()+1)+'P · '+names[mySeat()];
+    const digit=$('round-digit');
+    HudArt.countdown(digit,value);
+    node.classList.toggle('go',value==='GO!');
+    if(!reducedMotion) digit.animate(
+      [{transform:'scale(1.13)'},{transform:'scale(1)'}],
+      {duration:170,easing:'ease-out'}
+    );
+    const label=value==='GO!'?'开战！':sharedKeyboard()?duoKeyHint():'你是 '+(mySeat()+1)+'P · '+names[mySeat()];
     $('round-call').textContent=label;
-    announce(value==='GO!'?'开战':value+'，'+label);
+    announce(value==='GO!'?'开战':value==='3'?value+'，'+label:value);
     playSound(value==='GO!'?'go':'count');
   }
 
@@ -423,7 +444,7 @@
   }
   function changePhase(value) {
     clearInput(); phase=value;document.body.dataset.phase=phase;updateRoundIntro();syncMusic();
-    $('board').setAttribute('aria-label',sharedKeyboard()?'本地双人场地。P1 用 WASD 移动、F 放泡或自救。P2 用方向键移动、M 放泡或自救。':'游戏场地，方向键移动，空格放水泡或用自救针。');
+    $('board').setAttribute('aria-label',sharedKeyboard()?'本地双人场地。'+duoInstructions():'游戏场地，方向键移动，空格放水泡或用自救针。');
     const practice=game.timeLeft===null;
     $('field-pause').hidden=phase!=='playing';
     $('match-room').hidden=!net.session || phase==='ready';
@@ -492,7 +513,7 @@
   }
   function openHelp(){
     $('guide-keys').textContent=sharedKeyboard()
-      ? 'P1 用 WASD 移动、F 放泡或自救。P2 用方向键移动、M 放泡或自救。Esc 暂停或继续。'
+      ? duoInstructions()+'Esc 暂停或继续。'
       : '用方向键或 WASD 移动，空格放泡或用自救针，Esc 暂停。触屏用左侧十字键移动，右手同时放泡。';
     openPanel('guide-dialog');
   }
@@ -633,6 +654,7 @@
     $('invite-network').hidden=urls.length<2;
     $('invite-link').value=select.value;
     $('copy-invite').disabled=!select.value;
+    $('lan-invite-help').hidden=!select.value || session.seat!==0 || !net.localLobby;
     $('invite-tip').hidden=!!select.value;
   }
 
@@ -650,6 +672,7 @@
     $('lan-open').hidden=!!session;
     $('lan-open').disabled=busy;
     $('local-duo-open').hidden=!!session || !canShareKeyboard();
+    $('duo-bindings').hidden=!canShareKeyboard();
     $('local-duo-open').disabled=busy;
     $('lan-host-local').hidden=!net.localLobby;
     $('lan-host-local').disabled=busy;
@@ -945,18 +968,26 @@
   }));
   $('leave-room').addEventListener('click',()=>roomAction(()=>net.leave()));
   $('invite-address').addEventListener('change',()=>{ $('invite-link').value=$('invite-address').value; });
-  $('copy-invite').addEventListener('click',async()=>{
+  async function copyRoomLink(checkConnection) {
     const field=$('invite-link');
-    if(!net?.session)return;
+    const selected=$('invite-address').value;
+    if(!net?.session || !selected)return;
+    const url=new URL(selected);
+    if(checkConnection)url.pathname='/lan-check';
+    field.value=url.href;
+    const label=checkConnection?'测试链接':'邀请链接';
+    field.setAttribute('aria-label',label);
     try{
       if(navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(field.value);
       else {
         field.hidden=false;field.select();
         if(!document.execCommand('copy'))throw Error('manual');
       }
-      field.hidden=true;showMessage('已复制邀请链接，发给好友即可加入。');
-    }catch {field.hidden=false;field.select();showMessage('请复制上方的邀请链接，发给好友。');}
-  });
+      field.hidden=true;showMessage('已复制'+label+'，请发给好友。');
+    }catch {field.hidden=false;field.select();showMessage('请复制上方的'+label+'，发给好友。');}
+  }
+  $('copy-invite').addEventListener('click',()=>copyRoomLink(false));
+  $('copy-lan-check').addEventListener('click',()=>copyRoomLink(true));
   net.on('state',handleRoom);
   net.on('invites',renderInvites);
   net.on('transport',renderTransport);
@@ -988,7 +1019,57 @@
     if(level!==null && Number.isFinite(Number(level)))volume=Math.max(0,Math.min(100,Number(level)));
     const motion=localStorage.getItem('bubble-arcade-reduce-motion');
     if(motion!==null)reducedMotion=motion==='true';
+    const saved=JSON.parse(localStorage.getItem('bubble-arcade-duo-keys'));
+    if(Array.isArray(saved) && saved.length===2 && saved.every(dropKeyLabel) && saved[0].code!==saved[1].code)sharedActions=saved;
   }catch{}
+
+  const bindingButtons = [...$('duo-bindings').querySelectorAll('[data-bind-seat]')];
+  const bindingHint = $('duo-bind-hint');
+  function renderBindings() {
+    for (const label of document.querySelectorAll('[data-duo-key]')) {
+      label.textContent=dropKeyLabel(sharedActions[Number(label.dataset.duoKey)]);
+    }
+    bindingButtons.forEach((button, seat) => {
+      button.setAttribute('aria-label','更改 P'+(seat+1)+' 放泡键，当前为'+dropKeyLabel(sharedActions[seat]));
+    });
+  }
+  renderBindings();
+  function stopCapture() {
+    for(const button of bindingButtons)button.setAttribute('aria-pressed','false');
+    bindingHint.textContent='';
+  }
+  $('pref-dialog').addEventListener('close',stopCapture);
+  bindingButtons.forEach((button, seat) => {
+    button.addEventListener('click', () => {
+      button.focus();
+      if(button.getAttribute('aria-pressed')==='true') { stopCapture(); return; }
+      button.setAttribute('aria-pressed','true');
+      bindingHint.textContent='按下 P'+(seat+1)+' 的新放泡键，Esc 取消。';
+    });
+    button.addEventListener('blur',stopCapture);
+    button.addEventListener('keydown', event => {
+      // A held Enter would otherwise click the focused button again after it has been bound.
+      if(event.repeat && (event.key==='Enter' || event.code==='Space')) {event.preventDefault(); return;}
+      if(button.getAttribute('aria-pressed')!=='true' || event.code==='Tab')return;
+      if(event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+        if(event.key==='Enter' || event.code==='Space')event.preventDefault();
+        bindingHint.textContent='请选择单个按键。';
+        return;
+      }
+      event.preventDefault();
+      if(event.repeat || event.isComposing)return;
+      if(event.code==='Escape'){stopCapture();return;}
+      const binding={code:event.code,label:event.key};
+      if(Object.hasOwn(duoKeys,binding.code)) { bindingHint.textContent='这个键用于移动，请换一个。'; return; }
+      if(!dropKeyLabel(binding)) { bindingHint.textContent='可选字母、数字、标点、空格或回车。'; return; }
+      if(binding.code===sharedActions[1-seat].code) { bindingHint.textContent='另一位玩家已使用这个键，请换一个。'; return; }
+      sharedActions[seat]=binding;
+      remember('duo-keys',JSON.stringify(sharedActions));
+      renderBindings();
+      stopCapture();
+      bindingHint.textContent='P'+(seat+1)+' 放泡键已改为'+dropKeyLabel(binding)+'。';
+    });
+  });
   $('volume').value=volume;$('volume-value').value=volume+'%';
   $('volume').addEventListener('input',()=>{
     volume=Number($('volume').value);$('volume-value').value=volume+'%';remember('volume',volume);syncMusic();
@@ -1095,15 +1176,15 @@
     if(e.target.closest?.('input,textarea,select,[contenteditable="true"]'))return;
     const shared=sharedKeyboard();
     const movement=(shared?duoKeys:teamKeys)[e.code];
-    const bomb=(shared?sharedActions:singleActions)[e.code];
-    if(!movement && bomb===undefined)return;
-    if(bomb!==undefined && e.target.closest?.('button,a'))return;
+    const bomb=shared?sharedActions.findIndex(binding=>binding.code===e.code):(e.code==='Space'?0:-1);
+    if(!movement && bomb<0)return;
+    if(bomb>=0 && e.target.closest?.('button,a'))return;
     e.preventDefault();if(e.repeat)return;
     if(movement)pressed.set(e.code,movement);else drops.add(bomb);
     sendRoomInput();
   });
   window.addEventListener('keyup',e=>releaseControl(e.code));
-  window.addEventListener('blur',()=>{clearInput();if(phase==='playing' && !net?.session)pause();});
+  window.addEventListener('blur',()=>{stopCapture();clearInput();if(phase==='playing' && !net?.session)pause();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput();if(phase==='playing' && !net?.session)pause();}syncMusic();});
   // An invited guest can reach a running match before their first gesture.
   for (const event of ['pointerdown','keydown']) document.addEventListener(event,()=>{

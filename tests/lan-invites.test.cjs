@@ -24,6 +24,18 @@ test('invites prefer the Mac Wi-Fi adapter over Ethernet and exclude tunnels and
     wlp2s0:[ipv4('192.168.1.25')]},4173,'linux',[]),['http://192.168.1.25:4173','http://10.0.2.7:4173']);
 });
 
+test('recommend the active Wi-Fi IPv4 address over an alias and only advertise served addresses', () => {
+  const ipv4 = address => ({family:'IPv4', internal:false, address});
+  const interfaces = {en0:[ipv4('10.19.36.180'), ipv4('192.168.0.25')], en5:[ipv4('10.4.0.3')],
+    utun4:[ipv4('100.64.1.18')]};
+  const origins = options => networkLanOrigins(interfaces, 49473, 'darwin', ['en0'], options);
+  assert.deepEqual(origins({primaryAddress:'192.168.0.25',boundAddress:'0.0.0.0'}), [
+    'http://192.168.0.25:49473', 'http://10.19.36.180:49473', 'http://10.4.0.3:49473',
+  ]);
+  assert.deepEqual(origins({primaryAddress:'100.64.1.18',boundAddress:'10.4.0.3'}), ['http://10.4.0.3:49473']);
+  assert.deepEqual(origins({boundAddress:'127.0.0.1'}), []);
+});
+
 test('network addresses are only shared with the local lobby, including on refresh', async t => {
   const lan='http://192.168.0.25:4173', publicUrl='https://rooms.example';
   const child=fork(path.resolve(__dirname,'../server.cjs'),[],{stdio:['ignore','ignore','inherit','ipc'],

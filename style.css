@@ -637,23 +637,29 @@ body:not([data-phase="ready"]) .ready-actions,body:not([data-phase="ready"]) .ma
 
 .round-intro {
   pointer-events: none;
+  background: #20283e65;
+}
+
+.round-intro.go {
+  background: transparent;
 }
 
 #round-digit {
   display: block;
-  color: #ffec9a;
-  font: 950 clamp(44px,7cqw,110px)/1 var(--mono);
-  text-shadow: 0 4px #4d334a,3px 0 #4d334a,-3px 0 #4d334a;
+  margin: auto;
+  width: clamp(180px, 32cqw, 352px);
+  height: auto;
+  image-rendering: pixelated;
 }
 
 #round-call {
   display: inline-block;
-  margin-top: 5px;
-  padding: 3px 10px;
-  background: #282a40ed;
+  padding: 3px 12px;
+  background: #282a40f5;
   color: #fcf1de;
   border-radius: 4px;
-  font-size: 13px;
+  font-size: clamp(12px, 1.3cqw, 16px);
+  font-weight: 650;
 }
 
 .loading-art {
@@ -1374,6 +1380,13 @@ dialog::backdrop {
   accent-color: var(--green);
 }
 
+.duo-binding-pair { display:flex; gap:8px; }
+.duo-binding-pair button { flex:1; gap:10px; min-height:40px; }
+.duo-binding-pair kbd { font:700 14px var(--mono); }
+.duo-binding-pair [aria-pressed="true"] { background:var(--mint); border-color:var(--green); }
+#duo-bind-hint { margin:6px 0 0; }
+#duo-bind-hint:empty { display:none; }
+
 .pref-links {
   display: flex;
   justify-content: center;
@@ -1682,6 +1695,8 @@ dialog::backdrop {
 }
 
 .board-viewport {
+  position: relative;
+  isolation: isolate;
   overflow: hidden;
 }
 

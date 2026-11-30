@@ -14,7 +14,13 @@ function report() {
   }) + '\n');
 }
 const input = readline.createInterface({input:process.stdin, terminal:false});
-input.on('line', line => { if (line === 'origins') report(); });
+input.on('line', line => {
+  const [command, wifi, primary] = line.split('\t');
+  if (command !== 'origins') return;
+  if (wifi !== undefined) process.env.BUBBLE_WIFI_INTERFACES = wifi;
+  if (primary !== undefined) process.env.BUBBLE_PRIMARY_IPV4 = primary;
+  report();
+});
 input.on('close', () => process.exit(0));
 server.once('error', error => {
   if (error.code !== 'EADDRINUSE') throw error;

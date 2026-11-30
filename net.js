@@ -30,8 +30,9 @@
     if (/^[A-Z2-9]{6}$/i.test(input)) throw new Error('请粘贴房主的完整局域网邀请链接。房间码要在房主的大厅中使用。');
     const invalid='请输入房主的 Wi-Fi 地址或以 .local 结尾的 Mac 名称，可附带端口和房间码。';
     if (!input || /[\s\\]/.test(input) || input.startsWith('/')) throw new Error(invalid);
+    const fullUrl=/^https?:\/\//i.test(input);
     let url;
-    try {url=new URL(/^https?:\/\//i.test(input) ? input : 'http://'+input);}
+    try {url=new URL(fullUrl ? input : 'http://'+input);}
     catch {throw new Error(invalid);}
     if (loopback(url.hostname) || /^127\./.test(url.hostname)) throw new Error('这个地址只能在房主电脑上使用。请房主复制「邀请好友」里的局域网链接。');
     // Some campus Wi-Fi interfaces have a public IPv4 address. The Mac app
@@ -42,6 +43,8 @@
       throw new Error(invalid);
     }
     const target=new URL('/',url.origin);
+    // Preserve complete invitations and explicit ports (including port 80).
+    if (!fullUrl && !/:\d+$/.test(input.split(/[/?#]/,1)[0])) target.port='4173';
     if (url.searchParams.has('room')) {
       const [room,...duplicates]=url.searchParams.getAll('room');
       if (duplicates.length || !/^[A-Z2-9]{6}$/i.test(room)) throw new Error('邀请中的房间码应为 6 位，请重新复制邀请链接。');

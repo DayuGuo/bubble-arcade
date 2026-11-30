@@ -443,9 +443,12 @@ function lanOrigins() {
   // Container interfaces and loopback port forwards do not describe a
   // shareable address on the user's Wi-Fi. Support an explicit LAN origin.
   if (process.env.LAN_URL) return [new URL(process.env.LAN_URL).origin];
-  if (onVirtualHost || !['::','0.0.0.0'].includes(host)) return [];
+  if (onVirtualHost || !server.listening) return [];
+  const {port, address:boundAddress} = server.address();
   const wifiInterfaces=(process.env.BUBBLE_WIFI_INTERFACES || '').split(',');
-  return networkLanOrigins(os.networkInterfaces(), server.address().port, process.platform, wifiInterfaces);
+  return networkLanOrigins(os.networkInterfaces(), port, process.platform, wifiInterfaces, {
+    primaryAddress:process.env.BUBBLE_PRIMARY_IPV4, boundAddress,
+  });
 }
 function json(res, status, value) {
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
@@ -500,6 +503,18 @@ async function route(req, res) {
   const pathname = decodeURIComponent(url.pathname);
   if (!pathname.startsWith('/api/')) {
     check(req.method==='GET' || req.method==='HEAD', 405,'请求方式无效。');
+    if (pathname === '/lan-check') {
+      // One HTTP response is enough to distinguish an unreachable host from
+      // a game asset or room error. Opening this page does not take a seat.
+      const code = url.searchParams.get('room') || '';
+      const hasCode = /^[A-Z2-9]{6}$/.test(code);
+      const destination = hasCode ? '/?room=' + code : '/';
+      res.writeHead(200, {'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store'});
+      res.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>连接测试 · 泡泡大作战</title><style>body{max-width:27rem;margin:14vh auto;padding:0 1.25rem;background:#fffaf0;color:#303448;font:1rem/1.6 system-ui,sans-serif}h1{font-size:1.5rem}a{color:#355947}</style>
+<h1>已连到游戏服务器</h1><p>这台设备可以访问邀请地址。现在可以载入游戏。</p><a href="${destination}">${hasCode ? '进入房间 ' + code : '打开大厅'}</a></html>`);
+      return;
+    }
     const file = pathname==='/' ? 'index.html' : pathname.slice(1);
     check(await serveStatic(req, res, file, url.searchParams.get('v')), 404, '文件不存在。');
     return;

@@ -23,10 +23,10 @@ private func log(_ message: String) {
     private let picker = NSPopUpButton(frame: .zero, pullsDown: false)
     private let imageView = NSImageView()
     private let addressField = NSTextField(labelWithString: "")
-    private let links: [URL]
+    private let choices: [LANInvite]
 
     init(choices: [LANInvite], room: String?) {
-        links = choices.map { $0.url }
+        self.choices = choices
         super.init()
         alert.messageText = room.map { "邀请好友加入房间 " + $0 } ?? "分享本机大厅"
         alert.informativeText = room == nil
@@ -35,7 +35,8 @@ private func log(_ message: String) {
         if choices.contains(where: { $0.isBonjour }) {
             alert.informativeText += "如果数字地址打不开，可以改发「Mac 名称」链接。"
         }
-        alert.addButton(withTitle: "复制链接")
+        alert.addButton(withTitle: "复制邀请链接")
+        alert.addButton(withTitle: "复制测试链接").toolTip = "请好友打开测试页，检查是否能连到这台 Mac。"
         alert.addButton(withTitle: "完成")
 
         let stack = NSStackView()
@@ -61,9 +62,10 @@ private func log(_ message: String) {
         alert.accessoryView = stack
     }
 
-    private var address: String { links[max(0, picker.indexOfSelectedItem)].absoluteString }
+    private var selected: LANInvite { choices[max(0, picker.indexOfSelectedItem)] }
 
     @objc private func updateAddress() {
+        let address = selected.url.absoluteString
         addressField.stringValue = address
         guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return }
         filter.setValue(Data(address.utf8), forKey: "inputMessage")
@@ -82,10 +84,14 @@ private func log(_ message: String) {
 
     func present(in window: NSWindow) {
         alert.beginSheetModal(for: window) { [self] response in
-            if response == .alertFirstButtonReturn {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(address, forType: .string)
+            let link: URL
+            switch response {
+            case .alertFirstButtonReturn: link = selected.url
+            case .alertSecondButtonReturn: link = selected.checkURL
+            default: return
             }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(link.absoluteString, forType: .string)
         }
     }
 }
@@ -159,7 +165,8 @@ private final class GameApp: NSObject, NSApplicationDelegate, WKNavigationDelega
         child.arguments = [script.path]
         child.currentDirectoryURL = script.deletingLastPathComponent()
         child.environment = ["HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(), "PATH": "/usr/bin:/bin",
-                             "BUBBLE_WIFI_INTERFACES": wifiInterfaceNames().joined(separator: ",")]
+                             "BUBBLE_WIFI_INTERFACES": wifiInterfaceNames().joined(separator: ","),
+                             "BUBBLE_PRIMARY_IPV4": primaryIPv4Address() ?? ""]
         child.standardInput = input
         child.standardOutput = output
         child.standardError = FileHandle.standardError
@@ -316,7 +323,9 @@ private final class GameApp: NSObject, NSApplicationDelegate, WKNavigationDelega
         }
         inviteTimeout = timeout
         do {
-            try input.fileHandleForWriting.write(contentsOf: Data("origins\n".utf8))
+            let wifi = wifiInterfaceNames().joined(separator: ",")
+            let refresh = "origins\t\(wifi)\t\(primaryIPv4Address() ?? "")\n"
+            try input.fileHandleForWriting.write(contentsOf: Data(refresh.utf8))
             DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timeout)
         } catch {
             timeout.perform()

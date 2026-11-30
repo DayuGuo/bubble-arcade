@@ -22,7 +22,40 @@ async function hiddenOnNonDesktop(browser, origin) {
       await page.locator('#loading-art').waitFor({state:'hidden'});
       assert.equal(await page.locator('#local-duo-open').count(),1);
       assert(await page.locator('#local-duo-open').isHidden(),'Desktop keyboard entry hidden on '+options.userAgent);
+      await page.locator('#preferences').click();
+      assert(await page.locator('#duo-bindings').isHidden());
     } finally { await page.close(); }
+  }
+}
+
+async function rebind(page, offline) {
+  await page.locator('#preferences').click();
+  const settings=page.locator('#pref-dialog');
+  const first=settings.locator('[data-bind-seat="0"]'), second=settings.locator('[data-bind-seat="1"]');
+  const hint=settings.locator('#duo-bind-hint');
+  await first.click();
+  await first.press('KeyW');
+  assert.match(await hint.innerText(),/移动/);
+  await first.press('KeyM');
+  assert.match(await hint.innerText(),/另一位玩家/);
+  await first.press('Shift+KeyJ');
+  assert.match(await hint.innerText(),/单个按键/);
+  await first.press('Escape');
+  assert(await settings.isVisible());
+  assert.equal(await first.locator('kbd').innerText(),'F');
+  await first.click();
+  await first.press('Space');
+  await second.click();
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  assert.equal(await second.getAttribute('aria-pressed'),'false','Holding Enter must not reopen capture');
+  assert.equal(await first.locator('kbd').innerText(),'空格');
+  assert.equal(await second.locator('kbd').innerText(),'回车');
+  await settings.locator('[data-close]').click();
+  if (!offline) {
+    await page.reload();
+    await page.locator('#loading-art').waitFor({state:'hidden'});
   }
 }
 
@@ -40,6 +73,9 @@ async function play(browser, url, mode) {
     });
     await page.goto(url);
     await page.locator('#loading-art').waitFor({state:'hidden'});
+    const custom=offline || mode==='duo';
+    const [first,second]=custom?['Space','Enter']:['KeyF','KeyM'];
+    if (custom) await rebind(page,offline);
     // Give each human one needle so both bindings can be exercised after a real blast.
     await page.evaluate(()=>{
       const create = BubbleGame.createGame;
@@ -55,11 +91,13 @@ async function play(browser, url, mode) {
     await entry.click();
     const dialog=page.locator('#local-duo-dialog');
     assert(await dialog.isVisible());
+    assert.deepEqual(await dialog.locator('[data-duo-key]').allTextContents(),custom?['空格','回车']:['F','M']);
     const versus=dialog.locator('input[name="local-duo-rule"][value="versus"]');
     assert(await versus.isChecked(),'The default is competitive 1v1');
     if (mode==='duo') await dialog.locator('label:has(input[value="duo"])').click();
     await dialog.locator('#local-duo-start').click();
     assert(await dialog.isHidden());
+    if (custom) assert.match(await page.locator('#board').getAttribute('aria-label'),/空格.*回车/);
     await page.locator('#board').focus();
     const step = frames => page.evaluate(n=>{
       window.frameTime ??= performance.now();
@@ -82,17 +120,23 @@ async function play(browser, url, mode) {
     await page.keyboard.up('KeyD');
     await page.keyboard.up(direction);
     const owners=()=>page.evaluate(()=>keyboardGame.bombs.filter(b=>b.owner===0||b.owner===1).map(b=>b.owner));
-    if (mode==='duo') {
-      await page.keyboard.down('KeyF');
-      await page.keyboard.down('KeyM');
-      await step(1);
-      await page.keyboard.up('KeyF');
-      await page.keyboard.up('KeyM');
-    } else {
+    if (custom) {
       await page.keyboard.press('KeyF');
+      await page.keyboard.press('KeyM');
+      await step(1);
+      assert.deepEqual(await owners(),[],'Replaced action keys are inactive');
+    }
+    if (mode==='duo') {
+      await page.keyboard.down(first);
+      await page.keyboard.down(second);
+      await step(1);
+      await page.keyboard.up(first);
+      await page.keyboard.up(second);
+    } else {
+      await page.keyboard.press(first);
       await step(1);
       assert.deepEqual(await owners(),[0]);
-      await page.keyboard.press('KeyM');
+      await page.keyboard.press(second);
       await step(1);
     }
     assert.deepEqual(await owners(),[0,1]);
@@ -101,12 +145,12 @@ async function play(browser, url, mode) {
     await step(102);
     const humanStates=()=>page.evaluate(()=>keyboardGame.players.slice(0,2).map(p=>[p.trapped>0,p.needles]));
     assert.deepEqual(await humanStates(),[[true,1],[true,1]]);
-    await page.keyboard.press('KeyM');
+    await page.keyboard.press(second);
     await step(1);
-    assert.deepEqual(await humanStates(),[[true,1],[false,0]],'M rescues only P2');
-    await page.keyboard.press('KeyF');
+    assert.deepEqual(await humanStates(),[[true,1],[false,0]],'P2 uses their own rescue key');
+    await page.keyboard.press(first);
     await step(1);
-    assert.deepEqual(await humanStates(),[[false,0],[false,0]],'F rescues P1');
+    assert.deepEqual(await humanStates(),[[false,0],[false,0]],'P1 uses their own rescue key');
     assert.deepEqual(await owners(),[],'Rescue does not also place a bubble');
     assert.equal(await page.evaluate(()=>BubbleNet.session),null);
     assert.deepEqual(posts,[],'A shared keyboard round sends no room actions');

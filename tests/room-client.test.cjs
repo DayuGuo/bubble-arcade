@@ -47,6 +47,10 @@ function browserRoom(state, leave, rtc = {}) {
 test('LAN entry targets the supplied host and carries only a valid room code', () => {
   const {net}=browserRoom({},null);
   assert.equal(net.localLobby,false);
+  assert.equal(net.lanInvitation('192.168.0.25').href,'http://192.168.0.25:4173/');
+  assert.equal(net.lanInvitation('My-Mac.local/?room=VT4W64').href,'http://my-mac.local:4173/?room=VT4W64');
+  assert.equal(net.lanInvitation('My-Mac.local:80').href,'http://my-mac.local/');
+  assert.equal(net.lanInvitation('http://192.168.0.25/').href,'http://192.168.0.25/');
   assert.equal(net.lanInvitation('10.19.36.180:4173/?room=vt4w64').href,'http://10.19.36.180:4173/?room=VT4W64');
   assert.equal(net.lanInvitation(' https://My-Mac.local:4242/index.html?token=unused#fragment ').href,'https://my-mac.local:4242/');
   assert.equal(net.lanInvitation('http://[fd00::2]:4173').host,'[fd00::2]:4173');

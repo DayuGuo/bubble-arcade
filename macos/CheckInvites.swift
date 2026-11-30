@@ -11,8 +11,14 @@ import Foundation
             "http://home-mac.local:43567/?room=ABC234"
         ])
         precondition(names.map { $0.isBonjour } == [false, false, true])
+        precondition(names.map { $0.checkURL.absoluteString } == [
+            "http://192.168.1.14:43567/lan-check?room=ABC234",
+            "http://10.0.0.3:43567/lan-check?room=ABC234",
+            "http://home-mac.local:43567/lan-check?room=ABC234"
+        ])
         let lobby = LANInvite.choices(origins: [wifi], room: nil, localHostName: "Home-Mac")
         precondition(lobby.last?.url.query == nil && lobby.last?.url.port == wifi.port)
+        precondition(lobby.first?.checkURL.absoluteString == "http://192.168.1.14:43567/lan-check")
         precondition(LANInvite.choices(origins: [], room: nil, localHostName: "Home-Mac").isEmpty)
         for badName in ["", ".local", "-mac", "external.invalid", "unsafe/path", String(repeating: "x", count: 64)] {
             let choices = LANInvite.choices(origins: [wifi], room: nil, localHostName: badName)

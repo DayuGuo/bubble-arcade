@@ -52,6 +52,12 @@
         <div class="scene">
           <div class="board-viewport">
             <canvas id="board" width="1024" height="684" tabindex="0" aria-label="游戏场地，方向键移动，空格放水泡或用自救针。"></canvas>
+            <div id="round-intro" class="round-intro" hidden>
+              <div>
+                <canvas id="round-digit" width="128" height="72" aria-hidden="true"></canvas>
+                <span id="round-call"></span>
+              </div>
+            </div>
           </div>
           <header class="hud-head">
             <button id="lobby-link" type="button" class="brand" aria-label="泡泡大作战大厅">
@@ -95,9 +101,6 @@
           <button class="match-pause" id="field-pause" type="button" title="暂停对战" aria-label="暂停对战" hidden>
             <canvas data-icon="pause" aria-hidden="true"></canvas>
           </button>
-          <div id="round-intro" class="round-intro" hidden>
-            <div><strong id="round-digit" aria-hidden="true"></strong><span id="round-call"></span></div>
-          </div>
           <div id="board-overlay" class="overlay" hidden>
             <div class="overlay-card">
               <canvas id="overlay-icon" data-icon="pause" width="22" height="22" aria-hidden="true"></canvas>
@@ -145,6 +148,11 @@
             <select id="invite-address" aria-label="选择局域网邀请地址"></select>
           </label>
           <button class="secondary-btn" id="copy-invite" type="button">复制邀请链接</button>
+          <details id="lan-invite-help" class="seat-tip" hidden>
+            <summary>好友打不开邀请链接？</summary>
+            <p>把测试链接发给好友，在 Safari 或其他浏览器打开。显示「已连到游戏服务器」后，就可以从那里进入房间。</p>
+            <button class="secondary-btn" id="copy-lan-check" type="button">复制测试链接</button>
+          </details>
           <p class="offline-tip" id="invite-tip" hidden>将这台电脑连上 Wi-Fi 后，重新打开房间设置获取邀请地址。好友也可以在同一个大厅输入房间码。</p>
           <input id="invite-link" class="invite-field" aria-label="邀请链接" readonly hidden>
         </div>
@@ -255,7 +263,7 @@
             <label><input type="radio" name="local-duo-rule" value="duo"><span>组队 2v2</span></label>
           </div>
         </fieldset>
-        <p class="duo-keys"><b>P1</b> WASD 移动，F 放泡或自救<br><b>P2</b> 方向键移动，M 放泡或自救</p>
+        <p class="duo-keys"><b>P1</b> WASD 移动，<span data-duo-key="0">F</span> 放泡或自救<br><b>P2</b> 方向键移动，<span data-duo-key="1">M</span> 放泡或自救</p>
         <button id="local-duo-start" type="button" class="button-primary">开始游戏</button>
       </div>
     </dialog>
@@ -305,6 +313,14 @@
         <label for="volume">游戏音量 <output id="volume-value" for="volume"></output></label>
         <input type="range" id="volume" min="0" max="100" step="5">
         <label class="check-label"><input type="checkbox" id="reduce-motion">减少装饰动画</label>
+        <fieldset id="duo-bindings" hidden>
+          <legend>本地双人放泡键</legend>
+          <div class="duo-binding-pair">
+            <button class="secondary-btn" type="button" data-bind-seat="0" aria-pressed="false">P1 <kbd data-duo-key="0">F</kbd></button>
+            <button class="secondary-btn" type="button" data-bind-seat="1" aria-pressed="false">P2 <kbd data-duo-key="1">M</kbd></button>
+          </div>
+          <p id="duo-bind-hint" role="status"></p>
+        </fieldset>
         <button type="button" class="secondary-btn" id="fullscreen">
           <canvas data-icon="expand" width="16" height="16" aria-hidden="true"></canvas>
           <span>进入全屏</span>

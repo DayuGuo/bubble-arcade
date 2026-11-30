@@ -29,6 +29,21 @@ async function run() {
     await host.locator('#lan-host-local').click();
     await host.waitForFunction(()=>window.BubbleNet?.session?.code);
     const {inviteUrl,code}=await host.evaluate(()=>BubbleNet.session);
+    if (inviteUrl) {
+      await host.locator('#lan-invite-help summary').click();
+      await host.locator('#copy-lan-check').click();
+      const checkUrl = new URL(await host.locator('#invite-link').inputValue());
+      assert.equal(checkUrl.origin,new URL(inviteUrl).origin);
+      assert.equal(checkUrl.pathname,'/lan-check');
+      assert.equal(checkUrl.searchParams.get('room'),code);
+      await guest.goto(checkUrl.href);
+      assert(await guest.getByRole('heading',{name:'已连到游戏服务器'}).isVisible());
+      assert.equal(await guest.getByRole('link').evaluate(a=>a.href),inviteUrl);
+      assert.equal(await guest.locator('script,img,link').count(),0);
+      assert.equal(await host.evaluate(()=>BubbleNet.state.players.filter(p=>p.connected).length),1);
+      await host.locator('#copy-invite').click();
+      assert.equal(await host.locator('#invite-link').inputValue(),inviteUrl);
+    }
     // Serve the public landing page's static files without contacting a live
     // site. All game traffic must move to the invited host after submission.
     let publicRoomRequests=0;

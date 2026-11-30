@@ -6,11 +6,19 @@
     logo: 7, cup: 11,
   };
   const systemCells = { smile: 0, volume: 1, mute: 2, gear: 3, pause: 4, expand: 5, shrink: 6 };
-  let atlas, systemAtlas;
+  let atlas, systemAtlas, countdownAtlas;
   const ready = Promise.all([
     window.loadBubblePNG('assets/art/hud-icons.png'),
-    window.loadBubblePNG('assets/art/hud-system.png')
-  ]).then(images => { [atlas, systemAtlas] = images; });
+    window.loadBubblePNG('assets/art/hud-system.png'),
+    window.loadBubblePNG('assets/art/hud-countdown.png')
+  ]).then(images => { [atlas, systemAtlas, countdownAtlas] = images; });
+  function countdown(canvas, cue) {
+    const frame = cue === 'GO!' ? 3 : 3 - Number(cue);
+    const {width, height} = canvas;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(countdownAtlas, frame * width, 0, width, height, 0, 0, width, height);
+  }
   function draw(ctx, name, x, y, width, height = width) {
     const index = cells[name];
     if (!atlas || index === undefined) return;
@@ -33,5 +41,5 @@
     document.documentElement.style.setProperty('--'+name,'url("'+source+'")');
   }
   document.querySelector('[data-game-logo]').src = window.BubbleAssetURL('assets/art/hud-logo.png');
-  window.HudArt = { ready, draw, icon };
+  window.HudArt = { ready, draw, icon, countdown };
 })();

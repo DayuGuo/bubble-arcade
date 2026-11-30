@@ -47,6 +47,14 @@ game.example.com {
 
 从源码构建离线 HTML 和多人联机包，运行 `python3 package_game.py`。用 `node --test tests/*.test.cjs` 运行规则和联机测试，用 `node --test tests/concurrent-rooms.cjs` 复测两个满员房。[四人对战延迟与同步测试](four-player-test.md)
 
+### 房主能打开，好友看不到大厅
+
+在 Mac 房主 App 里点「邀请好友 → 复制测试链接」，将链接发给另一台设备。浏览器房主可在房间面板展开「好友打不开邀请链接？」。测试页只需一次 HTTP 请求，保留当前地址、端口和房间码。
+
+- **好友能看到「已连到游戏服务器」**　点「进入房间」。如果大厅提示房间已过期，让房主保持 App 开着，重新建房并发送新邀请。
+- **只有房主能看到测试页**　让两台设备连接家庭主 Wi-Fi。Virgin Media Hub 的 Guest WiFi 可限制设备互访。若使用 VPN，请检查其局域网访问设置，再用好友设备的 Safari 或其他浏览器打开完整链接。[Virgin Media 访客网络说明](https://www.virginmedia.com/help/broadband/how-to-set-up-a-guest-network)
+- **两台设备都在主 Wi-Fi**　若房主 Mac 已开启防火墙，在「System Settings → Network → Firewall → Options」检查入站设置。保持「Block all incoming connections」关闭，对 Bubble Arcade 或它随附的 `node` 监听程序选择「Allow incoming connections」。同一局域网的对局无需在路由器上做端口转发。[Apple 防火墙设置](https://support.apple.com/en-gb/guide/mac-help/mh11783/mac)
+
 ## 制作参考
 
 双人房间参考了 SineYuan 的 BnBonline，开局倒计时和推箱参考了 tpoisonooo 的 BnB。地图、角色和像素素材由本项目独立制作。[BnBonline](https://github.com/SineYuan/BnBonline) · [BnB](https://github.com/tpoisonooo/BnB) · [实机视觉迭代](visual-review.md)

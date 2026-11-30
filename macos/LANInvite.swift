@@ -10,10 +10,23 @@ func wifiInterfaceNames() -> [String] {
     }
 }
 
+// A physical interface can retain multiple IPv4 aliases. The first address
+// returned by getifaddrs need not be the address of the current network service.
+func primaryIPv4Address() -> String? {
+    let globalKey = SCDynamicStoreKeyCreateNetworkGlobalEntity(nil, kSCDynamicStoreDomainState, kSCEntNetIPv4)
+    guard let global = SCDynamicStoreCopyValue(nil, globalKey) as? [String: Any],
+          let service = global[kSCDynamicStorePropNetPrimaryService as String] as? String else { return nil }
+    let serviceKey = SCDynamicStoreKeyCreateNetworkServiceEntity(nil, kSCDynamicStoreDomainState, service as CFString, kSCEntNetIPv4)
+    let ipv4 = SCDynamicStoreCopyValue(nil, serviceKey) as? [String: Any]
+    return (ipv4?[kSCPropNetIPv4Addresses as String] as? [String])?.first
+}
+
 struct LANInvite {
     let url: URL
     let title: String
     let isBonjour: Bool
+
+    var checkURL: URL { url.appendingPathComponent("lan-check") }
 
     static func choices(origins: [URL], room: String?,
                         localHostName: String? = SCDynamicStoreCopyLocalHostName(nil) as String?) -> [LANInvite] {
