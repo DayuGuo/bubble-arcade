@@ -4,7 +4,14 @@
 
 **[在线试玩](https://bubble-arcade.anotherdayu.com/)** · **[下载 macOS 安装包](https://github.com/DayuGuo/bubble-arcade/releases/latest/download/Bubble-Arcade-macOS.dmg)** · [下载离线版](https://github.com/DayuGuo/bubble-arcade/releases/latest/download/bubble-arcade.html)
 
-![春日庭院的实机画面，场边道具栏记录每位角色的拾取次数](docs/item-pickups.webp)
+![桌面浏览器的本地双人组队战，春日庭院里水泡炸出十字水柱，棋盘下方记录两位玩家的道具数量](docs/desktop-match-v190.webp)
+
+<details>
+<summary>查看手机版 2v2 实机画面</summary>
+
+<img src="docs/mobile-team-v190.webp" width="320" alt="手机竖屏组队对局，棋盘下方显示四位玩家的道具计数，左手十字键移动，右手按键放水泡">
+
+</details>
 
 ## 怎么玩
 
