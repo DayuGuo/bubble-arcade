@@ -54,7 +54,9 @@ async function openRoom(browser, base) {
     await page.goto(base);
     return page;
   });
-  await pages[0].locator('#four-start').click();
+  await pages[0].locator('#settings-open').click();
+  await pages[0].getByText('四人乱斗', {exact:true}).click();
+  await pages[0].locator('#start').click();
   await pages[0].waitForFunction(() => BubbleNet.session?.code);
   const code = await pages[0].evaluate(() => BubbleNet.session.code);
   for (const guest of pages.slice(1)) await guest.goto(base + '/?room=' + code);

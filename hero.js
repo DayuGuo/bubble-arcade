@@ -19,10 +19,10 @@
     canvas.width = canvas.height = 96;
     draw(canvas.getContext('2d'), name, 0, 0, 96);
   }
-  document.documentElement.style.setProperty('--hud-panels',
-    'url("' + window.BubbleAssetURL('assets/art/hud-panels.png') + '")');
-  document.documentElement.style.setProperty('--hud-touch',
-    'url("' + window.BubbleAssetURL('assets/art/hud-touch.png') + '")');
+  for (const name of ['hud-panels','hud-touch','hud-dpad']) {
+    const source=window.BubbleAssetURL('assets/art/'+name+'.png');
+    document.documentElement.style.setProperty('--'+name,'url("'+source+'")');
+  }
   document.querySelector('[data-game-logo]').src = window.BubbleAssetURL('assets/art/hud-logo.png');
   window.HudArt = { ready, draw, icon };
 })();

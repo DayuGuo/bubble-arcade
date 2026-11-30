@@ -134,7 +134,8 @@ async function roomChecks(browsers,origin) {
   const [host,guest]=pages;
   try {
     await prepare(host,origin,false);
-    await host.locator('#quick-start').click();
+    await host.locator('#settings-open').click();
+    await host.locator('#start').click();
     await host.waitForFunction(()=>BubbleNet.session?.code);
     const code=await host.evaluate(()=>BubbleNet.session.code);
     await prepare(guest,origin+'/?room='+code,false);

@@ -16,10 +16,36 @@
   let rttTimer = null, frameTimer = null, transport = {kind:'server',rttMs:null,peerStatus:'off'};
   const loopback = host => ['localhost','127.0.0.1','[::1]','0.0.0.0'].includes(host);
   function privateHost(host) {
-    if (/(?:^|\.)local\.?$/i.test(host) || /^\[(?:f[cd]|fe[89ab])/i.test(host)) return true;
+    if (/\.local\.?$/i.test(host) || /^\[(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):/i.test(host)) return true;
     if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) return false;
     const [a,b] = host.split('.').map(Number);
     return a===10 || (a===192 && b===168) || (a===172 && b>=16 && b<=31) || (a===169 && b===254);
+  }
+  // Use the supplied host's own page for all room traffic. The public site
+  // never needs cross-origin requests to devices on the player's network.
+  function lanInvitation(value) {
+    const input=String(value || '').trim();
+    if (/^[A-Z2-9]{6}$/i.test(input)) throw new Error('请粘贴房主的完整局域网邀请链接。房间码要在房主的大厅中使用。');
+    const invalid='请输入房主的 Wi-Fi 地址或以 .local 结尾的 Mac 名称，可附带端口和房间码。';
+    if (!input || /[\s\\]/.test(input) || input.startsWith('/')) throw new Error(invalid);
+    let url;
+    try {url=new URL(/^https?:\/\//i.test(input) ? input : 'http://'+input);}
+    catch {throw new Error(invalid);}
+    if (loopback(url.hostname) || /^127\./.test(url.hostname)) throw new Error('这个地址只能在房主电脑上使用。请房主复制「邀请好友」里的局域网链接。');
+    // Some campus Wi-Fi interfaces have a public IPv4 address. The Mac app
+    // advertises that interface's numeric address and actual listening port.
+    const ipv4=/^(\d+)\.\d+\.\d+\.\d+$/.exec(url.hostname);
+    const numberedHost=ipv4 && url.port && Number(ipv4[1])>0 && Number(ipv4[1])<224;
+    if ((!privateHost(url.hostname) && !numberedHost) || url.username || url.password || !['/','/index.html'].includes(url.pathname)) {
+      throw new Error(invalid);
+    }
+    const target=new URL('/',url.origin);
+    if (url.searchParams.has('room')) {
+      const [room,...duplicates]=url.searchParams.getAll('room');
+      if (duplicates.length || !/^[A-Z2-9]{6}$/i.test(room)) throw new Error('邀请中的房间码应为 6 位，请重新复制邀请链接。');
+      target.searchParams.set('room',room.toUpperCase());
+    }
+    return target;
   }
   function emitTransport() {
     const usingPeer = !!(direct && linkOpen && !direct.stopping);
@@ -277,6 +303,10 @@
   function updateState(next) {
     if (!session || session.code !== next.code || (state && state.revision > next.revision)) return;
     if (!state || next.turn !== state.turn) resetInput();
+    if (next.phase !== state?.phase) {
+      clearInterval(inputTimer);
+      inputTimer=next.phase==='playing' ? setInterval(sendInput,40) : null;
+    }
     ensureLink(next);
     if (((next.direct && next.players.length===2) || next.botHost) && P && next.rules===replayVersion) {
       if (!direct || direct.round!==next.round || direct.turn!==next.turn) {
@@ -378,7 +408,6 @@
     setStatus('reconnecting');
     serverSampleAt=-Infinity; serverRtt=null; emitTransport();
     if(!rttTimer)rttTimer=setInterval(measure,1500);
-    if(!inputTimer)inputTimer=setInterval(()=>void sendInput(),40);
     updateState(payload.state);
     void stream(run);
     return safeSession();
@@ -539,6 +568,8 @@
 
   window.BubbleNet={
     get session(){return safeSession();},get state(){return state;},get status(){return status;},get transport(){return {...transport};},roomFromUrl,
+    get localLobby(){return ['https:','http:'].includes(location.protocol) && (loopback(location.hostname) || privateHost(location.hostname) || state?.lanHosted===true);},
+    lanInvitation,
     on(name,fn){if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(fn);return ()=>listeners.get(name).delete(fn);},
     async refreshInvites() {
       const target=session;

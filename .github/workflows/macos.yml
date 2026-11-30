@@ -24,6 +24,13 @@ jobs:
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/peer-test/node_modules/playwright-core" node tests/model-motion-browser.cjs webkit
       - name: Play through a local invitation
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/peer-test/node_modules/playwright-core" node tests/lan-play-browser.cjs webkit
+      - name: Verify map selection and mobile controls in WebKit
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/peer-test/node_modules/playwright-core
+        run: |
+          node tests/map-chooser-browser.cjs webkit
+          node tests/touch-controls-browser.cjs webkit
+          node tests/tablet-desktop-browser.cjs webkit
       - name: Test automatic peer recovery in two WebKit browsers
         run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/peer-test/node_modules/playwright-core" node tests/two-player-direct-browser.cjs webkit
 

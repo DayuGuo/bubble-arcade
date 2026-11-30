@@ -44,12 +44,15 @@
   const duoKeys = {...teamKeys, ArrowUp: [1,0,-1], ArrowDown: [1,0,1], ArrowLeft: [1,-1,0], ArrowRight: [1,1,0]};
   const pressed = new Map();
   const drops = new Set();
+  const dpad = $('dpad');
+  let padPointer = null, padButton = null;
   let phase = 'ready';
   let mode = 'team';
   let map = 'sakura';
   let game;
   const net = window.BubbleNet;
   const offline = location.protocol === 'file:';
+  const nativeHost = /\bBubbleArcadeHost\b/.test(navigator.userAgent);
   let onlineView = !offline;
   let netMode = 'versus';
   let busy = false;
@@ -119,9 +122,9 @@
 
   function mapThumbnail() {
     BubbleArt.drawMapThumb($('map-thumb'), map);
+    BubbleArt.drawMapThumb($('map-open-thumb'), map);
     $('map-name').textContent = maps[map][0];
     $('map-en').textContent = maps[map][1];
-    $('map').value=map;
     $('arena-title').textContent=maps[map][0];
     document.querySelectorAll('.map-tile').forEach(button =>
       button.setAttribute('aria-pressed', String(button.dataset.map===map)));
@@ -130,33 +133,15 @@
   function buildGallery() {
     $('map-count').textContent=Object.keys(maps).length+' 张地图';
     for(const [key, [name]] of Object.entries(maps)) {
-      $('map').add(new Option(name, key));
       const button=document.createElement('button');
       button.type='button'; button.className='map-tile'; button.dataset.map=key;
       const art=document.createElement('canvas'); art.width=192; art.height=108; art.setAttribute('aria-hidden','true');
       const title=document.createElement('span');title.textContent=name;
-      button.append(art,title); $('map-gallery').append(button);
+      const mark=document.createElement('span');mark.className='map-mark';mark.textContent='✓';mark.setAttribute('aria-hidden','true');
+      button.append(art,title,mark); $('map-gallery').append(button);
       BubbleArt.drawMapThumb(art,key);
       button.addEventListener('click',()=>selectMap(key));
     }
-  }
-
-  function keyRow(action, keys, alternate) {
-    const row = document.createElement('div'); row.className = 'key-row';
-    const text = document.createElement('span'); text.textContent = action;
-    const list = document.createElement('span'); list.className = 'key-list';
-    for(const key of keys){const k=document.createElement('kbd'); k.textContent=key;list.append(k);}
-    if(alternate){const or=document.createElement('small');or.textContent='或';list.append(or);
-      const k=document.createElement('kbd');k.className='alt-key';k.textContent=alternate;list.append(k);}
-    row.append(text,list); return row;
-  }
-
-  function renderKeys() {
-    const guide=$('key-guide');
-    if(sharedKeyboard()) guide.replaceChildren(keyRow('1P 移动 / 水球',['WASD','空格']),keyRow('2P 移动 / 水球',['↑↓←→','Enter']),keyRow('暂停 / 继续',['Esc']));
-    else guide.replaceChildren(keyRow('移动角色',['↑','←','↓','→'],'WASD'),keyRow('放泡 / 自救',['Space']),keyRow('暂停 / 继续',['Esc']));
-    $('guide-keys').textContent=sharedKeyboard() ? '1P 用 WASD 移动、空格放水球。2P 用方向键移动、回车放水球。Esc 暂停。' :
-      '方向键或 WASD 移动，空格放水球，Esc 暂停。触屏设备也可使用场地下方的方向键。';
   }
 
   function newGame() {
@@ -165,7 +150,7 @@
     inspectedSeat=null;
     emotes.clear();
     rosterState='';inventoryState='';
-    renderKeys(); mapThumbnail(); refreshHud(); paint(0);
+    mapThumbnail(); refreshHud(); paint(0);
   }
 
   function updateRoster() {
@@ -331,7 +316,8 @@
     const time=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
     if($('clock').textContent!==time) $('clock').textContent=time;
     $('clock').parentElement.classList.toggle('urgent',!practice && seconds<=15);
-    updateRoster();updateScores();updatePocket();
+    updateRoster();updateScores();
+    if ($('bag-dialog').open) updatePocket();
     const p=game.players[mySeat()] || game.players[0];
     const localName=names[p.id], teams=mode==='duo'||mode==='team';
     const spawn=mode==='versus' && p.id===1?'右上角':['左上角','左下角','右上角','右下角'][p.id];
@@ -375,6 +361,9 @@
   }
   function announce(text){$('announce').textContent=text;}
   function clearInput(){
+    padPointer=null;
+    padButton?.classList.remove('held');
+    padButton=null;
     pressed.clear();drops.clear();
     if(net?.session)net.setInput({dx:0,dy:0,drop:false});
   }
@@ -394,10 +383,11 @@
   function changePhase(value) {
     clearInput(); phase=value;document.body.dataset.phase=phase;updateRoundIntro();syncMusic();
     const practice=mode==='practice';
-    const badge=$('phase-badge');badge.dataset.phase=phase;
-    badge.lastElementChild.textContent={ready:'准备中',playing:practice?'练习中':'对战中',paused:'已暂停',ended:'已结束'}[phase];
     $('field-pause').hidden=phase!=='playing';
     $('match-room').hidden=!net.session || phase==='ready';
+    if(phase!=='ready') {
+      for(const id of ['map-dialog','lan-dialog']) if($(id).open) $(id).close();
+    }
     if(phase==='playing' && $('room-panel').open)$('room-panel').close();
     if(phase==='playing')window.scrollTo(0,0);
     $('setup').hidden=phase!=='ready';$('live-panel').hidden=phase==='ready';
@@ -456,7 +446,7 @@
       $('practice-start').focus({preventScroll:true});
       return;
     }
-    newGame();changePhase('ready');$('quick-start').focus({preventScroll:true});
+    newGame();changePhase('ready');$('settings-open').focus({preventScroll:true});
   }
   function openPanel(id) {
     const panel=$(id), previous=document.querySelector('dialog[open]');
@@ -467,7 +457,12 @@
     $('field-notice').hidden=true;
     panel.showModal();
   }
-  function openHelp(){openPanel('guide-dialog');}
+  function openHelp(){
+    $('guide-keys').textContent=sharedKeyboard()
+      ? '1P 用 WASD 移动、空格放泡。2P 用方向键移动、回车放泡。Esc 暂停或继续。'
+      : '用方向键或 WASD 移动，空格放泡或用自救针，Esc 暂停。触屏用左侧十字键移动，右手同时放泡。';
+    openPanel('guide-dialog');
+  }
 
   function frame(stamp) {
     // The local simulation subdivides elapsed time. Keep the clock and fuses
@@ -611,6 +606,15 @@
     const present=seats.filter(p=>p.bot || p.connected).length;
     const missing=!!session && present<capacity;
     const reconnecting=roomStatus==='reconnecting' && !!session;
+    $('lan-open').hidden=!!session;
+    $('lan-open').disabled=busy;
+    $('lan-host-local').hidden=!net.localLobby;
+    $('lan-host-local').disabled=busy;
+    $('lan-host-public').hidden=net.localLobby;
+    $('lan-host-tip').hidden=!net.localLobby;
+    $('lan-join-form').hidden=nativeHost || !!session;
+    $('lan-web-option').hidden=offline || net.localLobby || !!session;
+    $('lan-web-duo').disabled=busy;
     $('play-tabs').hidden=!!session;
     $('local-tab').setAttribute('aria-pressed',String(!onlineView));
     $('net-tab').setAttribute('aria-pressed',String(onlineView));
@@ -623,8 +627,9 @@
       radio.disabled=needsFour && radio.value!=='four';
       radio.parentElement.title=radio.disabled?'P3、P4 的真人玩家离房后可以切换双人玩法':'';
     }
-    $('map').disabled=guest || busy || reconnecting;
-    document.querySelectorAll('.map-tile').forEach(b=>b.disabled=$('map').disabled);
+    $('map-permission').hidden=!guest;
+    $('map-open').lastElementChild.textContent=guest?'查看地图':'切换地图';
+    document.querySelectorAll('.map-tile').forEach(b=>b.disabled=guest || busy || reconnecting);
     $('offline-tip').hidden=!(onlineView && offline);
     $('join-form').hidden=!onlineView || offline || !!session;
     $('join-form').querySelector('button').disabled=busy;
@@ -654,11 +659,8 @@
     $('start').disabled=busy || guest || missing || reconnecting || (onlineView&&offline);
     $('practice-start').hidden=!!session;
     $('practice-start').disabled=busy;
-    $('four-start').hidden=!onlineView || offline || !!session;
-    $('four-start').disabled=busy;
-    $('quick-start').hidden=!onlineView && mode==='practice';
-    $('quick-start').disabled=$('start').disabled;
-    $('quick-start').textContent=onlineView && !offline && !session?'创建双人房':action;
+    $('settings-open').textContent=session?'我的房间':offline?'本地对局':'好友联机';
+    $('settings-open').disabled=busy;
     $('pause').disabled=$('overlay-primary').disabled=busy || (!!session && (missing || reconnecting || (guest && phase==='ended')));
     if(guest && phase==='ended') $('pause').textContent=$('overlay-primary').textContent='等待房主再来一局';
     if(phase==='paused' && session && state?.reason==='disconnect') {
@@ -687,7 +689,9 @@
   }
 
   function selectMap(key) {
-    if(phase!=='ready' || !maps[key] || (net?.session && mySeat()!==0))return;
+    if(phase!=='ready' || busy || !maps[key] || (net.session && (mySeat()!==0 || roomStatus==='reconnecting')))return;
+    $('map-dialog').close();
+    if(key===map)return;
     if(net?.session)roomAction(()=>net.configure({map:key,mode:netMode}));
     else {map=key;newGame();}
   }
@@ -714,7 +718,6 @@
     if(!state || !net.session)return;
     const oldMode=mode,oldMap=map;
     onlineView=true;netMode=mode=state.mode;map=state.map;
-    $('map').value=map;
     const radio=document.querySelector('[name="room-mode"][value="'+mode+'"]');
     if(radio)radio.checked=true;
     const incoming=state.phase==='lobby'?'ready':state.phase;
@@ -738,7 +741,7 @@
     }
     roomRound=state.round;
     if(phaseChange || (freshRound && state.game)) {
-      changePhase(incoming);renderKeys();mapThumbnail();
+      changePhase(incoming);mapThumbnail();
       if(phase==='playing'){
         unlockAudio();
         if(freshRound || firstRoom)playSound('start');
@@ -798,7 +801,49 @@
     // The Mac may have switched Wi-Fi since this room was created.
     void net.refreshInvites?.().catch(()=>{});
   }
-  $('settings-open').addEventListener('click',openRoom);
+  function openLan(invite) {
+    $('lan-error').hidden=true;
+    $('lan-address').removeAttribute('aria-invalid');
+    if (invite) $('lan-address').value=invite;
+    if (nativeHost) $('lan-host-tip').textContent='在这台 Mac 建房后，点窗口上的「邀请好友」。若要加入另一台房主电脑，请用 Safari 打开对方的邀请链接。';
+    openPanel('lan-dialog');
+  }
+  $('lan-open').addEventListener('click',()=>openLan());
+  $('lan-host-local').addEventListener('click',()=>{
+    if (!net.session && !onlineView) selectView(true);
+    openRoom();
+  });
+  $('lan-web-duo').addEventListener('click',()=>{
+    if (busy || net.session || offline || net.localLobby) return;
+    netMode='versus';
+    selectView(true);
+    openRoom();
+    startGame();
+  });
+  $('lan-join-form').addEventListener('submit',e=>{
+    e.preventDefault();
+    let invitation;
+    try {invitation=net.lanInvitation($('lan-address').value);}
+    catch (error) {
+      $('lan-error').textContent=error.message;
+      $('lan-error').hidden=false;
+      $('lan-address').setAttribute('aria-invalid','true');
+      $('lan-address').focus();
+      return;
+    }
+    const room=invitation.searchParams.get('room');
+    if (invitation.origin===location.origin) {
+      if (!onlineView) selectView(true);
+      openRoom();
+      if (room) roomAction(()=>net.join(room));
+    } else {
+      location.assign(invitation.href);
+    }
+  });
+  $('settings-open').addEventListener('click',()=>{
+    if (!offline && !net.session && !onlineView) selectView(true);
+    openRoom();
+  });
   $('match-room').addEventListener('click',openRoom);
   $('field-pause').addEventListener('click',pause);
   $('friends-link').addEventListener('click',openRoom);
@@ -806,6 +851,11 @@
     button.addEventListener('click',()=>$(button.dataset.close).close());
   }
   for(const dialog of document.querySelectorAll('dialog')){
+    dialog.addEventListener('click',event=>{
+      if(event.target!==dialog)return;
+      const {left,right,top,bottom}=dialog.getBoundingClientRect();
+      if(event.clientX<left || event.clientX>right || event.clientY<top || event.clientY>bottom)dialog.close();
+    });
     dialog.addEventListener('close',()=>{
       if(document.querySelector('dialog[open]'))return;
       if(resumeAfterPanels){
@@ -831,7 +881,13 @@
       try {
         const url=new URL(input);
         input=url.searchParams.get('room')||'';
-        if(url.origin!==location.origin){showMessage('这份邀请来自另一台服务器，请直接在浏览器打开邀请链接。');return;}
+        if(url.origin!==location.origin){
+          if (!nativeHost) {
+            try {openLan(net.lanInvitation(url.href).href);return;} catch {}
+          }
+          showMessage('这份邀请来自另一台服务器，请直接在浏览器打开邀请链接。');
+          return;
+        }
       } catch {input='';}
     }
     const code=input.toUpperCase();
@@ -841,13 +897,10 @@
   $('switch-invite').addEventListener('click',()=>roomAction(async()=>{
     const code=conflictingInvite;
     await net.leave();
-    clearRoom();
     $('join-code').value=code;
     await net.join(code);
   }));
-  $('leave-room').addEventListener('click',()=>roomAction(async()=>{
-    await net.leave();clearRoom();
-  }));
+  $('leave-room').addEventListener('click',()=>roomAction(()=>net.leave()));
   $('invite-address').addEventListener('change',()=>{ $('invite-link').value=$('invite-address').value; });
   $('copy-invite').addEventListener('click',async()=>{
     const field=$('invite-link');
@@ -925,7 +978,6 @@
     $('emote-menu').append(button);
   }
   $('preferences').addEventListener('click',()=>openPanel('pref-dialog'));
-  $('close-prefs').addEventListener('click',()=>$('pref-dialog').close());
   function inspectPickups(e) {
     const player=e.target.closest('button[data-seat]');
     if(!player)return;
@@ -952,7 +1004,14 @@
     if(phase==='playing' && event.detail>0)$('board').focus({preventScroll:true});
   });
   for(const event of ['fullscreenchange','webkitfullscreenchange']) document.addEventListener(event,fullscreenState);
-  $('map').addEventListener('change',e=>selectMap(e.target.value));
+  for(const id of ['map-open','room-map-open']) $(id).addEventListener('click',event=>{
+    if(phase!=='ready')return;
+    const dialog=$('map-dialog');
+    // Keep room settings underneath so closing the chooser restores the caller.
+    event.currentTarget.focus({preventScroll:true});
+    dialog.showModal();
+    dialog.querySelector('.map-tile[aria-pressed="true"]:enabled')?.focus();
+  });
   document.querySelectorAll('[name="mode"]').forEach(r=>r.addEventListener('change',e=>{if(phase==='ready'){mode=e.target.value;newGame();renderRoomControls();}}));
   $('start').addEventListener('click',startGame);
   $('practice-start').addEventListener('click',()=>{
@@ -961,17 +1020,6 @@
     selectView(false,true);
   });
   $('practice-restart').addEventListener('click',()=>{if(mode==='practice' && phase==='paused')startGame();});
-  $('quick-start').addEventListener('click',()=>{
-    if(onlineView && !net.session){
-      if(netMode==='four'){netMode='versus';selectView(true);}
-      openRoom();
-    }
-    startGame();
-  });
-  $('four-start').addEventListener('click',()=>{
-    if(busy || offline || net.session || phase!=='ready')return;
-    netMode='four';selectView(true);openRoom();startGame();
-  });
   $('pause').addEventListener('click',()=>phase==='ended'?startGame():phase==='playing'?pause():resume());
   $('overlay-primary').addEventListener('click',()=>phase==='ended'?startGame():resume());
   $('back-lobby').addEventListener('click',returnLobby);
@@ -983,8 +1031,6 @@
   $('lobby-link').addEventListener('click',visitLobby);
 
   document.querySelectorAll('[data-help]').forEach(b=>b.addEventListener('click',openHelp));
-  for(const id of ['got-it','close-help']) $(id).addEventListener('click',()=>$('guide-dialog').close());
-  $('guide-dialog').addEventListener('click',e=>{if(e.target===$('guide-dialog')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
 
   window.addEventListener('keydown',e=>{
     if(document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey)return;
@@ -1007,15 +1053,57 @@
     if(phase==='playing' && audio?.state!=='running')unlockAudio();
   }, {capture:true, passive:true});
   const offsets={up:[0,0,-1],down:[0,0,1],left:[0,-1,0],right:[0,1,0]};
-  document.querySelectorAll('[data-move],#touch-drop').forEach(b=>{
-    b.addEventListener('pointerdown',e=>{
-      if(phase!=='playing')return;
-      e.preventDefault();b.setPointerCapture(e.pointerId);
-      if(b.dataset.move)pressed.set('touch'+e.pointerId,offsets[b.dataset.move]);
-      else drops.add(0);
-      sendRoomInput();
-    });
-    for(const e of ['lostpointercapture','pointerup','pointercancel'])b.addEventListener(e,p=>releaseControl('touch'+p.pointerId));
+  function steerPad(button) {
+    if(padButton===button)return;
+    padButton?.classList.remove('held');
+    padButton=button;
+    pressed.delete('touch-direction');
+    if(button){
+      button.classList.add('held');
+      pressed.set('touch-direction',offsets[button.dataset.move]);
+    }
+    sendRoomInput();
+  }
+  dpad.addEventListener('pointerdown',event=>{
+    if(phase!=='playing' || padPointer!==null || event.button!==0)return;
+    event.preventDefault();
+    padPointer=event.pointerId;
+    dpad.setPointerCapture(padPointer);
+    steerPad(event.target.closest('[data-move]'));
+  });
+  dpad.addEventListener('pointermove',event=>{
+    if(event.pointerId!==padPointer)return;
+    // Capture keeps this thumb bound to movement, including on the neutral center and outside the pad.
+    steerPad(document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-move]') || null);
+  });
+  for(const type of ['lostpointercapture','pointerup','pointercancel'])dpad.addEventListener(type,event=>{
+    if(event.pointerId!==padPointer)return;
+    padPointer=null;
+    steerPad(null);
+  });
+  // Native keyboard and assistive activations issue a click without a held pointer.
+  let releaseNudge;
+  dpad.addEventListener('click',event=>{
+    const movement=offsets[event.target.dataset.move];
+    if(event.detail!==0 || !movement || phase!=='playing')return;
+    clearTimeout(releaseNudge);
+    pressed.set('direction-nudge',movement);
+    sendRoomInput();
+    releaseNudge=setTimeout(()=>releaseControl('direction-nudge'),150);
+  });
+  const touchDrop=$('touch-drop');
+  function tapDrop(){
+    if(phase!=='playing')return;
+    drops.add(0);
+    sendRoomInput();
+  }
+  touchDrop.addEventListener('pointerdown',event=>{
+    if(event.button!==0)return;
+    event.preventDefault();
+    tapDrop();
+  });
+  touchDrop.addEventListener('click',event=>{
+    if(event.detail===0)tapDrop();
   });
   buildGallery();
   selectView(onlineView);

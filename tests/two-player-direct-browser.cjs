@@ -51,7 +51,8 @@ async function exercise(engine, origin, startOnServer) {
       } else await route.continue();
     });
     await host.goto(origin);
-    await host.locator('#quick-start').click();
+    await host.locator('#settings-open').click();
+    await host.locator('#start').click();
     await host.waitForFunction(()=>window.BubbleNet?.session?.code);
     const code = await host.evaluate(()=>BubbleNet.session.code);
     await guest.goto(origin+'/?room='+code);

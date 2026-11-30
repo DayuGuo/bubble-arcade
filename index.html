@@ -43,12 +43,15 @@
               </button>
             </div>
           </header>
+          <button id="map-open" aria-describedby="arena-title" class="map-open" type="button" aria-haspopup="dialog" aria-controls="map-dialog">
+            <canvas id="map-open-thumb" width="64" height="44" aria-hidden="true"></canvas>
+            <span>切换地图</span>
+          </button>
           <div class="roster-area"><div class="roster" id="roster" aria-label="出场角色，选择角色查看拾取记录"></div></div>
           <div class="ready-actions">
-            <button id="settings-open" class="rim-button" type="button">对局设置</button>
             <button id="practice-start" class="rim-button" type="button">单人练习</button>
-            <button id="quick-start" class="rim-button primary" type="button">创建双人房</button>
-            <button id="four-start" class="rim-button primary" type="button" hidden>创建四人房</button>
+            <button id="settings-open" class="rim-button primary" type="button" aria-haspopup="dialog" aria-controls="room-panel">好友联机</button>
+            <button id="lan-open" class="rim-button" type="button" aria-haspopup="dialog" aria-controls="lan-dialog">局域网对战</button>
           </div>
           <button class="match-room rim-button" id="match-room" type="button" hidden>房间</button>
           <button class="match-pause" id="field-pause" type="button" title="暂停对战" aria-label="暂停对战" hidden>
@@ -75,28 +78,20 @@
         </div>
         <section id="field-inventory" class="field-inventory" aria-label="各玩家本局已拾取的道具"></section>
         <div id="pickup-notice" class="sr-only" role="status"></div>
-        <div class="touch-controls" aria-label="触屏操作">
-          <div class="dpad">
-            <button type="button" data-move="up" aria-label="向上"></button>
-            <button type="button" data-move="left" aria-label="向左"></button>
-            <button type="button" data-move="down" aria-label="向下"></button>
-            <button type="button" data-move="right" aria-label="向右"></button>
-          </div>
-          <button type="button" id="touch-drop" class="drop-button">
-            <i class="drop-art" aria-hidden="true"></i>
-            <span>放水泡</span>
-          </button>
-        </div>
-        <div class="scene-caption">
-          <h2 id="arena-title">春日庭院</h2>
-          <span id="phase-badge" class="badge"><i></i><span>准备中</span></span>
-          <button type="button" data-help>玩法指南</button>
-        </div>
+        <h2 class="sr-only" id="arena-title">春日庭院</h2>
       </section>
-      <section class="panel atlas" id="atlas" aria-labelledby="atlas-title">
-        <header class="panel-head"><h2 id="atlas-title">地图手册</h2><span class="map-count" id="map-count"></span></header>
-        <div class="map-gallery" id="map-gallery"></div>
-      </section>
+      <div class="touch-controls" role="group" aria-label="触屏操作">
+        <div id="dpad" class="dpad" role="group" aria-label="移动方向">
+          <button type="button" data-move="up" aria-label="向上"></button>
+          <button type="button" data-move="left" aria-label="向左"></button>
+          <button type="button" data-move="down" aria-label="向下"></button>
+          <button type="button" data-move="right" aria-label="向右"></button>
+        </div>
+        <button type="button" id="touch-drop" class="drop-button">
+          <i class="drop-art" aria-hidden="true"></i>
+          <span>放水泡</span>
+        </button>
+      </div>
     </main>
     <dialog id="room-panel" aria-labelledby="setting-title">
       <section class="panel settings" aria-labelledby="setting-title">
@@ -143,13 +138,12 @@
             </div>
           </fieldset>
           <div class="map-group">
-            <label class="field-label" for="map">对战地图</label>
-            <div class="map-select">
+            <span class="field-label">对战地图</span>
+            <button class="map-select" id="room-map-open" type="button" aria-haspopup="dialog" aria-controls="map-dialog">
               <canvas id="map-thumb" width="52" height="36" aria-hidden="true"></canvas>
-              <div class="map-names"><b id="map-name">春日庭院</b><small id="map-en" lang="en">Spring Courtyard</small></div>
+              <span class="map-names"><b id="map-name">春日庭院</b><small id="map-en" lang="en">Spring Courtyard</small></span>
               <span class="chevron" aria-hidden="true"></span>
-              <select id="map"></select>
-            </div>
+            </button>
           </div>
           <button id="start" class="button-primary start-button" type="button">
             <span id="start-label">创建双人房</span>
@@ -172,6 +166,46 @@
         <button type="button" id="switch-invite" class="secondary-btn" hidden>离开此房并加入邀请</button>
       </section>
     </dialog>
+    <dialog id="map-dialog" aria-labelledby="map-title">
+      <header class="dialog-head">
+        <h2 id="map-title">对战地图</h2>
+        <span class="map-count" id="map-count"></span>
+        <button class="close-dialog" data-close="map-dialog" type="button" aria-label="关闭地图选择">×</button>
+      </header>
+      <p id="map-permission" hidden>由房主选择本局地图</p>
+      <div class="map-gallery" id="map-gallery" role="group" aria-label="全部地图"></div>
+    </dialog>
+    <dialog id="lan-dialog" aria-labelledby="lan-title">
+      <header class="dialog-head">
+        <h2 id="lan-title">局域网对战</h2>
+        <button class="close-dialog" data-close="lan-dialog" type="button" aria-label="关闭局域网对战">×</button>
+      </header>
+      <div class="lan-body">
+        <form id="lan-join-form">
+          <label class="field-label" for="lan-address">加入好友的本地房间</label>
+          <p id="lan-address-hint">连上和房主相同、允许设备互访的 Wi-Fi，然后粘贴房主的邀请链接。</p>
+          <div class="join-row">
+            <input id="lan-address" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="http://192.168.1.20:4173/?room=…" aria-describedby="lan-address-hint" required>
+            <button type="submit" class="button-primary">加入</button>
+          </div>
+          <p id="lan-error" role="status" hidden></p>
+        </form>
+        <section class="lan-host">
+          <h3>在局域网开房</h3>
+          <div id="lan-host-public">
+            <p>在房主电脑运行游戏服务器，再把本地邀请链接发给朋友。对战由房主电脑同步。</p>
+            <a href="https://github.com/DayuGuo/bubble-arcade/releases/latest/download/Bubble-Arcade-macOS.dmg">下载 Mac 房主 App</a>
+          </div>
+          <p id="lan-host-tip" hidden>当前已连接本地服务器。创建房间后，可复制邀请链接分享给好友。</p>
+          <button id="lan-host-local" type="button" class="secondary-btn" hidden>打开本地房间设置</button>
+        </section>
+        <section id="lan-web-option" hidden>
+          <h3>两人都用浏览器？</h3>
+          <p>创建公网双人房后，两位真人会尝试设备直连。无法直连时由公网服务器同步。</p>
+          <button id="lan-web-duo" class="secondary-btn" type="button">创建网页双人房</button>
+        </section>
+      </div>
+    </dialog>
     <dialog id="bag-dialog" aria-labelledby="bag-title">
       <section class="panel satchel" aria-labelledby="bag-title">
         <header class="panel-head">
@@ -189,11 +223,11 @@
     <dialog id="guide-dialog" aria-labelledby="guide-title">
       <div class="dialog-head">
         <h2 id="guide-title">玩法指南</h2>
-        <button class="close-dialog" id="close-help" aria-label="关闭" type="button">×</button>
+          <button class="close-dialog" data-close="guide-dialog" aria-label="关闭玩法指南" type="button">×</button>
       </div>
       <div class="dialog-body">
-        <h3>单人练习</h3>
-        <p>大厅点「单人练习」即可独自上场，自由练习走位、放泡和拾取。练习不限时，暂停后可以重新开始。</p>
+        <h3>移动与放泡</h3>
+        <p id="guide-keys"></p>
         <h3>放水泡，留好退路</h3>
         <p>水柱沿四个方向扩散，可以打破木箱，也会引爆其他水泡。石块能挡住水柱。顶住 X 纹木箱向前走约 0.4 秒，就能把它推向空位。</p>
         <h3>救援与胜负</h3>
@@ -201,22 +235,14 @@
         <h3>五种道具</h3>
         <div class="guide-items" id="guide-items"></div>
         <p>开局满 60 秒时，音乐切换，第一批空投落地。此后每 10 秒会在空地投下 3 至 4 件物品。捡起金框道具可以强化角色，落下的蓝色水泡会沿十字方向爆开。</p>
-        <h3>好友联机</h3>
-        <p>创建双人房或四人房，把同一份邀请链接发给好友。房主可以点空位的「添加机器人」，也可在开局前移除机器人。席位坐满后即可开始。合作模式里，P1 和 P2 组队挑战两名电脑对手。</p>
-        <p>双人房的两位玩家入座后即可开局。大厅显示「设备直连已就绪」表示两台设备已连通。棋盘旁显示本局的实际线路和延迟。直连失败时，游戏会通过服务器继续对战，并自动重试。</p>
-        <p>四人房里只有你和三个电脑时，游戏在你的设备上运行，服务器同步保存进度。其余多人混合房由服务器同步。同一 Wi-Fi 下也可以通过局域网邀请链接加入。</p>
-        <p id="guide-keys"></p>
-        <section class="panel controls" aria-labelledby="controls-title">
-          <header class="panel-head"><h2 id="controls-title">操作指南</h2></header>
-          <div class="controls-body" id="key-guide"></div>
-        </section>
-        <button class="button-primary" id="got-it" type="button">知道了</button>
+        <h3>和好友一起玩</h3>
+        <p>点「好友联机」选择双人或四人玩法，分享邀请链接。房主可以用机器人补齐空位。要用房主电脑开服，点「局域网对战」。</p>
       </div>
     </dialog>
     <dialog id="pref-dialog" aria-labelledby="pref-title">
       <div class="dialog-head">
         <h2 id="pref-title">游戏设置</h2>
-        <button class="close-dialog" id="close-prefs" type="button" aria-label="关闭">×</button>
+        <button class="close-dialog" data-close="pref-dialog" type="button" aria-label="关闭游戏设置">×</button>
       </div>
       <div class="dialog-body preferences-body">
         <div class="pref-actions">

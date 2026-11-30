@@ -117,6 +117,7 @@ private final class GameApp: NSObject, NSApplicationDelegate, WKNavigationDelega
         NSApp.mainMenu = menus
 
         let config = WKWebViewConfiguration()
+        config.applicationNameForUserAgent = "BubbleArcadeHost"
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 780),

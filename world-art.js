@@ -36,7 +36,7 @@
     const fieldHeight = (rows - 2) * PROJECTED_HEIGHT;
     return {
       map, columns, rows, width:176 + fieldWidth + 144, height:128 + fieldHeight + 70,
-      left:176 - TILE, top:128 - PROJECTED_HEIGHT, tile:TILE, tileWidth:TILE, tileHeight:PROJECTED_HEIGHT,
+      left:176 - TILE, top:128 - PROJECTED_HEIGHT, tileWidth:TILE, tileHeight:PROJECTED_HEIGHT,
     };
   }
 
@@ -131,15 +131,5 @@
     ctx.drawImage(painted, x+(w-sw)/2, y+(h-sh)/2, sw, sh, 0, 0, canvas.width, canvas.height);
   }
 
-  function drawBanner(canvas) {
-    if (!canvas) return;
-    if (!loaded) { ready.then(() => drawBanner(canvas)).catch(() => {}); return; }
-    const painted = sceneCanvas(layout('sakura'));
-    const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
-    const h = Math.min(250, Math.round(painted.width * canvas.height / canvas.width));
-    ctx.drawImage(painted, 0, 0, painted.width, h, 0, 0, canvas.width, canvas.height);
-  }
-
-  window.WorldArt = {ready,layout,drawBackground,drawMapThumb,drawBanner};
+  window.WorldArt = {ready,layout,drawBackground,drawMapThumb};
 })();

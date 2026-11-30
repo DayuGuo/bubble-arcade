@@ -44,6 +44,37 @@ function browserRoom(state, leave, rtc = {}) {
   return {net:window.BubbleNet, event, commands, saved, timers};
 }
 
+test('LAN entry targets the supplied host and carries only a valid room code', () => {
+  const {net}=browserRoom({},null);
+  assert.equal(net.localLobby,false);
+  assert.equal(net.lanInvitation('10.19.36.180:4173/?room=vt4w64').href,'http://10.19.36.180:4173/?room=VT4W64');
+  assert.equal(net.lanInvitation(' https://My-Mac.local:4242/index.html?token=unused#fragment ').href,'https://my-mac.local:4242/');
+  assert.equal(net.lanInvitation('http://[fd00::2]:4173').host,'[fd00::2]:4173');
+  assert.equal(net.lanInvitation('http://203.0.113.41:54212/?room=VT4W64').href,'http://203.0.113.41:54212/?room=VT4W64');
+  for (const value of ['VT4W64','file:///etc', 'javascript:alert(1)', 'https://example.org/', '//10.0.0.2',
+    'http://localhost:4173/', '127.0.0.2:4173', '224.0.0.1:4173', 'http://guest@host.local', 'http://host.local/admin',
+    'http://host.local/?room=', 'http://host.local/?room=123', 'http://host.local/?room=ABC234&room=ABC234']) {
+    assert.throws(()=>net.lanInvitation(value));
+  }
+  for (const origin of ['http://127.0.0.1:4173','http://192.168.0.1:5000','http://garden.local']) {
+    assert.equal(browserRoom({},null,{origin}).net.localLobby,true);
+  }
+  assert.equal(browserRoom({},null,{origin:'file:///game.html'}).net.localLobby,false);
+});
+
+test('room input polling runs during gameplay and stops while idle or paused', async () => {
+  const state={code:'ABC234',phase:'lobby',players:[],turn:1,revision:1};
+  const {net,event,timers}=browserRoom(state,null);
+  await net.reconnect();
+  assert.equal(timers.has(40),false);
+  await event('welcome',{epoch:1});
+  for (const [i,phase] of ['playing','paused','playing','ended','lobby'].entries()) {
+    await event('state',{...state,phase,turn:i+2,revision:i+2});
+    assert.equal(timers.has(40),phase==='playing',phase);
+  }
+  await net.leave();
+});
+
 test('only the localhost lobby uses advertised invite choices and can refresh after a Wi-Fi change', async () => {
   const state={code:'ABC234',phase:'lobby',players:[],turn:0};
   const wifi='http://192.168.1.30:4173', wired='http://10.0.2.6:4173', next='http://192.168.1.44:4173';
