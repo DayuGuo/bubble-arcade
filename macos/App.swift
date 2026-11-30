@@ -3,6 +3,10 @@ import CoreImage
 import WebKit
 
 private let gameName = "泡泡大作战"
+private let settingsLinks: Set<String> = [
+    "https://github.com/DayuGuo/bubble-arcade",
+    "https://anotherdayu.com/"
+]
 
 private struct HostMessage: Decodable {
     let type: String
@@ -253,6 +257,13 @@ private final class GameApp: NSObject, NSApplicationDelegate, WKNavigationDelega
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if action.navigationType == .linkActivated, action.targetFrame == nil,
+           action.sourceFrame.isMainFrame, isGameURL(webView.url),
+           let url = action.request.url, settingsLinks.contains(url.absoluteString) {
+            decisionHandler(.cancel)
+            NSWorkspace.shared.open(url)
+            return
+        }
         decisionHandler(isGameURL(action.request.url) && action.targetFrame?.isMainFrame == true ? .allow : .cancel)
     }
 

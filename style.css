@@ -1306,6 +1306,49 @@ dialog::backdrop {
   accent-color: var(--green);
 }
 
+.pref-links {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.pref-links a {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.pref-links a:focus-visible {
+  outline-color: var(--green);
+}
+
+.pref-links a::after {
+  content: attr(aria-label);
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 7px;
+  border-radius: 4px;
+  color: var(--paper);
+  background: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.pref-links a:focus-visible::after { display: block; }
+@media (hover: hover) {
+  .pref-links a:hover::after { display: block; }
+}
+
 #fullscreen {
   gap: 8px;
 }
