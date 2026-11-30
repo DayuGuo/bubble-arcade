@@ -20,6 +20,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/peer-test" --ignore-scripts --no-audit --no-fund playwright-core@1.64.1
           "$RUNNER_TEMP/peer-test/node_modules/.bin/playwright-core" install webkit
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/peer-test/node_modules/playwright-core" node tests/lan-play-browser.cjs webkit
           PLAYWRIGHT_MODULE="$RUNNER_TEMP/peer-test/node_modules/playwright-core" node tests/two-player-direct-browser.cjs webkit
 
   build:

@@ -34,6 +34,10 @@ hdiutil detach "$mount"
 mounted=false
 codesign --verify --strict --deep --verbose=2 "$app"
 
+xcrun swiftc -swift-version 5 "$script_dir/LANInvite.swift" "$script_dir/CheckInvites.swift" \
+  -framework SystemConfiguration -o "$tmp/check-invites"
+"$tmp/check-invites"
+
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 runtime="$app/Contents/Helpers/node"
 [[ -x "$runtime" && -x "$app/Contents/MacOS/$executable" ]]

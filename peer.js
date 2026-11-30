@@ -44,9 +44,15 @@
   // only choose reachable host interfaces (including a local VPN interface).
   function connect({seat, signal, opened, received, closed}) {
     const pc = new RTCPeerConnection({iceServers:[]});
-    let channel, stopped = false, gatheringTimer, settleGather, disconnectTimer;
-    // Also bound a guest waiting for an offer or a channel stuck in "connecting".
-    const connectTimer = setTimeout(close, 25000);
+    let channel, stopped = false, remoteReceived = false, gatheringTimer, settleGather, disconnectTimer, connectTimer;
+    // A remote description can take up to 8 s to gather on the other Mac.
+    // Allow time for signaling through the room, then retry a missing message.
+    const signalWait = 12500, channelWait = 25000;
+    function expectWithin(ms) {
+      clearTimeout(connectTimer);
+      connectTimer = setTimeout(close, ms);
+    }
+    expectWithin(seat ? signalWait : channelWait);
     function close() {
       if (stopped) return;
       stopped = true;
@@ -102,9 +108,15 @@
         return;
       }
       await signal(local);
+      // A slow HTTP acknowledgement may arrive after the remote answer.
+      if (!seat && !stopped && !remoteReceived) expectWithin(signalWait);
     }
     async function receive(description) {
-      if (stopped || !description || description.type !== (seat ? 'offer' : 'answer')) return;
+      if (stopped || remoteReceived || description?.type !== (seat ? 'offer' : 'answer')) return;
+      remoteReceived = true;
+      // Both browsers now know the exchange is progressing. Give ICE and the
+      // data channel their full budget, independent of the preceding wait.
+      expectWithin(channelWait);
       await pc.setRemoteDescription(description);
       if (seat) await describe(await pc.createAnswer());
     }

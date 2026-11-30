@@ -21,17 +21,16 @@ private func log(_ message: String) {
     private let addressField = NSTextField(labelWithString: "")
     private let links: [URL]
 
-    init(origins: [URL], preferred: URL?, room: String?) {
-        links = origins.map { origin in
-            var components = URLComponents(url: origin.appendingPathComponent(""), resolvingAgainstBaseURL: false)!
-            if let room = room { components.queryItems = [URLQueryItem(name: "room", value: room)] }
-            return components.url!
-        }
+    init(choices: [LANInvite], room: String?) {
+        links = choices.map { $0.url }
         super.init()
         alert.messageText = room.map { "邀请好友加入房间 " + $0 } ?? "分享本机大厅"
         alert.informativeText = room == nil
-            ? "好友连接同一 Wi-Fi 后可扫码打开大厅。创建房间后再分享，好友就能直接加入房间。"
-            : "让好友连接同一 Wi-Fi，用相机扫码，或在浏览器打开下方链接。对战期间请保持 Mac 唤醒。"
+            ? "好友连接同一 Wi-Fi 后，用浏览器打开链接或扫码进入大厅。"
+            : "好友连接同一 Wi-Fi 后，用浏览器打开链接或扫码加入这个房间。对战时请保持这台 Mac 唤醒。"
+        if choices.contains(where: { $0.isBonjour }) {
+            alert.informativeText += "如果数字地址打不开，可以改发「Mac 名称」链接。"
+        }
         alert.addButton(withTitle: "复制链接")
         alert.addButton(withTitle: "完成")
 
@@ -39,11 +38,8 @@ private func log(_ message: String) {
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 8
-        if origins.count > 1 {
-            picker.addItems(withTitles: origins.map { $0.host ?? $0.absoluteString })
-            if let i = origins.firstIndex(where: { $0.host == preferred?.host && $0.port == preferred?.port }) {
-                picker.selectItem(at: i)
-            }
+        if choices.count > 1 {
+            picker.addItems(withTitles: choices.map { $0.title })
             picker.target = self
             picker.action = #selector(updateAddress)
             picker.setAccessibilityLabel("局域网地址")
@@ -100,7 +96,7 @@ private final class GameApp: NSObject, NSApplicationDelegate, WKNavigationDelega
     private var output: Pipe?
     private var local: URL?
     private var origins: [URL] = []
-    private var gotOrigins: (() -> Void)?
+    private var inviteTimeout: DispatchWorkItem?
     private var quitting = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -157,7 +153,8 @@ private final class GameApp: NSObject, NSApplicationDelegate, WKNavigationDelega
         let script = bundle.appendingPathComponent("Contents/Resources/game/host.cjs")
         child.arguments = [script.path]
         child.currentDirectoryURL = script.deletingLastPathComponent()
-        child.environment = ["HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(), "PATH": "/usr/bin:/bin"]
+        child.environment = ["HOME": NSHomeDirectory(), "TMPDIR": NSTemporaryDirectory(), "PATH": "/usr/bin:/bin",
+                             "BUBBLE_WIFI_INTERFACES": wifiInterfaceNames().joined(separator: ",")]
         child.standardInput = input
         child.standardOutput = output
         child.standardError = FileHandle.standardError
@@ -202,7 +199,11 @@ private final class GameApp: NSObject, NSApplicationDelegate, WKNavigationDelega
             $0.scheme == "http" && $0.port == message.port && $0.host != nil && $0.user == nil &&
             $0.password == nil && $0.host != "127.0.0.1" && $0.host != "localhost"
         }
-        if let done = gotOrigins { gotOrigins = nil; done() }
+        if let timeout = inviteTimeout {
+            timeout.cancel()
+            inviteTimeout = nil
+            showInvite()
+        }
         guard local == nil else { return }
         let url = URL(string: "http://127.0.0.1:\(message.port)/")!
         local = url
@@ -213,7 +214,8 @@ private final class GameApp: NSObject, NSApplicationDelegate, WKNavigationDelega
     private func stop() {
         let child = process
         process = nil
-        gotOrigins = nil
+        inviteTimeout?.cancel()
+        inviteTimeout = nil
         local = nil
         origins = []
         try? input?.fileHandleForWriting.close()
@@ -287,14 +289,25 @@ private final class GameApp: NSObject, NSApplicationDelegate, WKNavigationDelega
     }
 
     @objc private func invite() {
-        guard isGameURL(web.url), window.attachedSheet == nil, shareButton.isEnabled, gotOrigins == nil else { return }
-        // Ask the helper again in case the Mac changed networks after launch.
-        gotOrigins = { [weak self] in self?.showInvite() }
-        do { try input?.fileHandleForWriting.write(contentsOf: Data("origins\n".utf8)) } catch {}
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self = self, let done = self.gotOrigins else { return }
-            self.gotOrigins = nil
-            done()
+        guard isGameURL(web.url), window.attachedSheet == nil, shareButton.isEnabled,
+              inviteTimeout == nil, let input = input else { return }
+        // A cached IP may belong to a different Wi-Fi network after wake.
+        // Only display links after the helper has refreshed the interfaces.
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            self.inviteTimeout = nil
+            let alert = NSAlert()
+            alert.messageText = "暂时无法获取当前局域网地址"
+            alert.informativeText = "请稍后再点一次「邀请好友」。"
+            alert.addButton(withTitle: "好")
+            alert.beginSheetModal(for: self.window)
+        }
+        inviteTimeout = timeout
+        do {
+            try input.fileHandleForWriting.write(contentsOf: Data("origins\n".utf8))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timeout)
+        } catch {
+            timeout.perform()
         }
     }
 
@@ -308,14 +321,16 @@ private final class GameApp: NSObject, NSApplicationDelegate, WKNavigationDelega
             alert.beginSheetModal(for: window)
             return
         }
-        web.evaluateJavaScript("window.BubbleNet?.session ?? null") { [weak self] value, _ in
+        web.evaluateJavaScript("window.BubbleNet?.session?.code ?? null") { [weak self] value, _ in
             guard let self = self, self.isGameURL(self.web.url), self.window.attachedSheet == nil, !self.origins.isEmpty else { return }
-            let session = value as? [String: Any]
-            let room = (session?["code"] as? String).flatMap {
+            let room = (value as? String).flatMap {
                 $0.range(of: "^[A-Z2-9]{6}$", options: .regularExpression) == nil ? nil : $0
             }
-            let preferred = (session?["inviteUrl"] as? String).flatMap(URL.init(string:))
-            InviteSheet(origins: self.origins, preferred: preferred, room: room).present(in: self.window)
+            // The helper re-enumerated addresses for this invite. A link stored
+            // when the room was created may belong to an earlier network.
+            let choices = LANInvite.choices(origins: self.origins, room: room)
+            guard !choices.isEmpty else { return }
+            InviteSheet(choices: choices, room: room).present(in: self.window)
         }
     }
 

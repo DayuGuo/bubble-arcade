@@ -3,6 +3,7 @@
 const http = require('node:http');
 const crypto = require('node:crypto');
 const os = require('node:os');
+const {networkLanOrigins} = require('./lan-origins.cjs');
 const {pipeline} = require('node:stream');
 const {createGzip, constants} = require('node:zlib');
 const {roomClientResolver} = require('./client-ip.cjs');
@@ -24,6 +25,8 @@ const onVirtualHost=virtualHost();
 
 const port = Number(process.env.PORT ?? 4173);
 const host = process.env.HOST || '0.0.0.0';
+// The app and local launcher run the room on the player's own computer.
+const lanHosted = process.env.BUBBLE_LAN_HOST === '1';
 const publicOrigin = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).origin : null;
 const roomClientIP = roomClientResolver(process.env.TRUSTED_PROXY_IPS);
 const maps = new Set(mapIds);
@@ -60,7 +63,7 @@ function newRoom(mode, map) {
     code: id, mode, map, phase: 'lobby', reason: null, round: 0, turn: 0, revision: 0,
     seats: Array(modeCapacity.get(mode)).fill(null), botSeats: new Set(),
     link:0, linkRetryAt:0, linkRetryDelay:firstLinkRetry,
-    direct:false, botHost:false, frame:0, handoff:null, game:null, sounds: [], soundId: 0,
+    lanHosted, direct:false, botHost:false, frame:0, handoff:null, game:null, sounds: [], soundId: 0,
     createdAt: Date.now(), activeAt: Date.now(), tickAt: performance.now(), idleBroadcastAt: Date.now(),
   };
   room.seats[0] = newSeat();
@@ -239,7 +242,7 @@ function peerCommand(room,seat,command,data) {
     if (browserSimulated(room) && room.round===data.round && room.turn===data.turn) requestHandoff(room);
     return;
   }
-  if (room.seats.length!==2) return;
+  if (room.lanHosted || room.seats.length!==2) return;
   const other=room.seats[1-seat];
   if (data.link===room.link && actor.stream && other?.stream) {
     if (command==='ready') {
@@ -412,15 +415,8 @@ function lanOrigins() {
   // shareable address on the user's Wi-Fi. Support an explicit LAN origin.
   if (process.env.LAN_URL) return [new URL(process.env.LAN_URL).origin];
   if (onVirtualHost || !['::','0.0.0.0'].includes(host)) return [];
-  const addresses = Object.entries(os.networkInterfaces())
-    .filter(([name])=>/^(wl|wifi|en|eth)/i.test(name))
-    .flatMap(([,entries])=>(entries || []).filter(i=>i.family==='IPv4' && !i.internal))
-    .filter(i=>process.platform==='darwin' || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address));
-  return [...new Set(addresses.map(i=>'http://' + i.address + ':' + server.address().port))];
-}
-function lanOrigin() {
-  const origins=lanOrigins();
-  return origins.length===1 ? origins[0] : null;
+  const wifiInterfaces=(process.env.BUBBLE_WIFI_INTERFACES || '').split(',');
+  return networkLanOrigins(os.networkInterfaces(), server.address().port, process.platform, wifiInterfaces);
 }
 function json(res, status, value) {
   res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
@@ -441,13 +437,16 @@ async function body(req, limit=4096) {
   } catch { /* Respond with the same message for malformed or non-object JSON. */ }
   throw new HttpError(400, '数据格式无效。');
 }
-function seatReply(req, room, seat) {
+function inviteOrigins(req) {
   const local = ['localhost','127.0.0.1','[::1]','0.0.0.0'].includes(
     new URL('http://' + req.headers.host).hostname);
   const localPeer = ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
-  const proxied=!!(req.headers.forwarded || req.headers['x-forwarded-for'] || req.headers['x-forwarded-host']);
-  return {code:room.code, seat, token:room.seats[seat].token,
-    lanOrigin:local && localPeer && !proxied && req.headers['x-lan-invite']==='1' ? lanOrigin() : null, publicOrigin, state:publicState(room)};
+  const proxied=req.headers.forwarded || req.headers.via || Object.keys(req.headers).some(name=>name.startsWith('x-forwarded-'));
+  const origins = local && localPeer && !proxied && req.headers['x-lan-invite']==='1' ? lanOrigins() : [];
+  return {lanOrigin:origins[0] || null, lanOrigins:origins, publicOrigin};
+}
+function seatReply(req, room, seat) {
+  return {code:room.code, seat, token:room.seats[seat].token, ...inviteOrigins(req), state:publicState(room)};
 }
 function authorize(req,room) {
   const header = req.headers.authorization || '';
@@ -489,7 +488,7 @@ async function route(req, res) {
     const room = newRoom(options.mode, options.map);
     json(res,201,seatReply(req,room,0)); return;
   }
-  const match = /^\/api\/rooms\/([A-Z2-9]{6})\/(join|seat|stream|input|configure|start|pause|resume|lobby|leave|signal|ready|checkpoint|fallback|emote|ping)$/.exec(pathname);
+  const match = /^\/api\/rooms\/([A-Z2-9]{6})\/(join|seat|invite|stream|input|configure|start|pause|resume|lobby|leave|signal|ready|checkpoint|fallback|emote|ping)$/.exec(pathname);
   check(match,404,'请求地址无效。');
   const [,id,command] = match, room = rooms.get(id);
   if(command==='join')roomQuota(req);
@@ -505,6 +504,7 @@ async function route(req, res) {
     broadcast(room); json(res,201,seatReply(req,room,seat)); return;
   }
   const seat = authorize(req,room), actor = room.seats[seat];
+  if (command==='invite' && req.method==='GET') {json(res,200,inviteOrigins(req));return;}
   if (command==='stream' && req.method==='GET') {connectStream(req,res,room,actor);return;}
   if (command==='seat' && req.method==='GET') {json(res,200,seatReply(req,room,seat));return;}
   check(req.method==='POST',405,'请求方式无效。');
@@ -522,14 +522,14 @@ const server = http.createServer({requestTimeout:12_000,headersTimeout:10_000}, 
 });
 server.maxConnections = 1024;
 server.keepAliveTimeout = 5000;
-const ticker = setInterval(tick,50);
+const ticker = setInterval(tick,lanHosted ? Math.round(1000/peer.hz) : 50);
 const cleaner = setInterval(()=>{const now=Date.now();for(const [ip,v] of quotas)if(now>=v.until)quotas.delete(ip);},60_000);
 server.on('close',()=>{clearInterval(ticker); clearInterval(cleaner);});
 if (require.main===module) {
   server.listen(port,host,()=>{
     process.send?.({type:'listening',port:server.address().port});
     console.log('Bubble Arcade: http://localhost:' + server.address().port);
-    if(lanOrigin())console.log('LAN: ' + lanOrigin());
+    for (const origin of lanOrigins()) console.log('LAN: ' + origin);
   });
 }
 module.exports = {server,lanOrigins};

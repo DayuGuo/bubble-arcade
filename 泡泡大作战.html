@@ -1035,6 +1035,24 @@ fieldset {
   margin-top: 7px;
 }
 
+.invite-network {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.invite-network select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px 7px;
+  color: inherit;
+  background: #fffef9;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+
 .offline-tip,#room-message {
   background: #fff0cd;
   color: #6a512e;
@@ -1790,8 +1808,11 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
           <div class="room-seats" id="room-seats" role="group" aria-label="房间席位"></div>
           <p class="seat-tip" id="bot-invite-tip" hidden>好友会先加入空位。满员时，开局前加入的好友会接替一名机器人。</p>
           <p id="transport" class="transport"></p>
+          <label id="invite-network" class="invite-network" hidden>邀请地址
+            <select id="invite-address" aria-label="选择局域网邀请地址"></select>
+          </label>
           <button class="secondary-btn" id="copy-invite" type="button">复制邀请链接</button>
-          <p class="offline-tip" id="invite-tip" hidden>请从好友能打开的地址建房，或在服务器配置 PUBLIC_URL 或 LAN_URL。好友也可在同一大厅输入房间码。</p>
+          <p class="offline-tip" id="invite-tip" hidden>将这台电脑连上 Wi-Fi 后，重新打开房间设置获取邀请地址。好友也可以在同一个大厅输入房间码。</p>
           <input id="invite-link" class="invite-field" aria-label="邀请链接" readonly hidden>
         </div>
         <div class="setting-body" id="setup">
@@ -3096,9 +3117,15 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   // only choose reachable host interfaces (including a local VPN interface).
   function connect({seat, signal, opened, received, closed}) {
     const pc = new RTCPeerConnection({iceServers:[]});
-    let channel, stopped = false, gatheringTimer, settleGather, disconnectTimer;
-    // Also bound a guest waiting for an offer or a channel stuck in "connecting".
-    const connectTimer = setTimeout(close, 25000);
+    let channel, stopped = false, remoteReceived = false, gatheringTimer, settleGather, disconnectTimer, connectTimer;
+    // A remote description can take up to 8 s to gather on the other Mac.
+    // Allow time for signaling through the room, then retry a missing message.
+    const signalWait = 12500, channelWait = 25000;
+    function expectWithin(ms) {
+      clearTimeout(connectTimer);
+      connectTimer = setTimeout(close, ms);
+    }
+    expectWithin(seat ? signalWait : channelWait);
     function close() {
       if (stopped) return;
       stopped = true;
@@ -3154,9 +3181,15 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         return;
       }
       await signal(local);
+      // A slow HTTP acknowledgement may arrive after the remote answer.
+      if (!seat && !stopped && !remoteReceived) expectWithin(signalWait);
     }
     async function receive(description) {
-      if (stopped || !description || description.type !== (seat ? 'offer' : 'answer')) return;
+      if (stopped || remoteReceived || description?.type !== (seat ? 'offer' : 'answer')) return;
+      remoteReceived = true;
+      // Both browsers now know the exchange is progressing. Give ICE and the
+      // data channel their full budget, independent of the preceding wait.
+      expectWithin(channelWait);
       await pc.setRemoteDescription(description);
       if (seat) await describe(await pc.createAnswer());
     }
@@ -3266,7 +3299,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   // Bump this capability if the deterministic simulation or step encoding changes.
   const replayVersion = P?.rulesVersion;
   let link = null, linkNumber = -1, linkOpen = false, linkReport = null;
-  let direct = null, serverRtt = null, peerRtt = null, lastPong = 0;
+  let direct = null, serverRtt = null, peerRtt = null, lastPong = 0, unansweredPings = 0;
   let serverSampleAt = -Infinity, pingSession = null;
   let rttTimer = null, frameTimer = null, transport = {kind:'server',rttMs:null,peerStatus:'off'};
   const loopback = host => ['localhost','127.0.0.1','[::1]','0.0.0.0'].includes(host);
@@ -3316,8 +3349,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     void reportLink();
     const now=performance.now();
     if (linkOpen) {
-      if (now-lastPong>4200) link.close();
-      else link.send({type:'ping',at:now});
+      // A sleeping Mac or a throttled tab can skip heartbeat timers. Probe
+      // the channel before declaring it dead when the browser wakes up.
+      if (unansweredPings>=3 && now-lastPong>4200) link.close();
+      else if (link.send({type:'ping',at:now})) unansweredPings++;
     }
     const sampleInterval = state?.phase === 'playing' ? 3000 : 6000;
     if ((direct && !direct.stopping) || pingSession === session || now - serverSampleAt < sampleInterval) return;
@@ -3329,7 +3364,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     finally { if (pingSession===target) pingSession=null; }
   }
   function ensureLink(next) {
-    if (next.players.length!==2 || !P || next.rules!==replayVersion || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
+    if (next.lanHosted || next.players.length!==2 || !P || next.rules!==replayVersion || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
       if (linkReport) closeLink();
       return;
     }
@@ -3353,7 +3388,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         signal:description=>valid() && command('signal',{link:generation,description}),
         opened:()=>{
           if (!valid()) return;
-          linkOpen=true; lastPong=performance.now();
+          linkOpen=true; lastPong=performance.now(); unansweredPings=1;
           link.send({type:'ping',at:lastPong});
           void reportLink();
           emitTransport();
@@ -3369,7 +3404,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     if (msg.type==='pong') {
       const now=performance.now(), delta=now-msg.at;
       if (Number.isFinite(delta) && delta>=0 && delta<10000) {
-        lastPong=now; peerRtt=Math.round(delta); emitTransport();
+        lastPong=now; unansweredPings=0; peerRtt=Math.round(delta); emitTransport();
       }
       return;
     }
@@ -3609,17 +3644,23 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       throw error;
     } finally {clearTimeout(timer);}
   }
-  function invite(payload) {
-    const local=loopback(location.hostname);
-    const base = local ? (payload.lanOrigin || payload.publicOrigin) :
-      (privateHost(location.hostname) ? location.origin : payload.publicOrigin || location.origin);
-    if (!base) return '';
-    const url = new URL('/',base); url.searchParams.set('room',payload.code); return url.href;
+  function inviteUrls(payload, code) {
+    let origins;
+    if (loopback(location.hostname)) {
+      origins=payload.lanOrigins?.length ? payload.lanOrigins : [payload.lanOrigin || payload.publicOrigin];
+    } else {
+      origins=[privateHost(location.hostname) ? location.origin : payload.publicOrigin || location.origin];
+    }
+    return Object.freeze(origins.filter(Boolean).map(origin=>{
+      const url=new URL('/',origin);
+      url.searchParams.set('room',code);
+      return url.href;
+    }));
   }
   function bind(payload) {
     if (controller) controller.abort();
     run++;
-    session={code:payload.code,seat:payload.seat,token:payload.token,inviteUrl:invite(payload)};
+    session={code:payload.code,seat:payload.seat,token:payload.token,inviteUrls:inviteUrls(payload,payload.code)};
     state=null; epoch=0; seq=0; resetInput();
     try {sessionStorage.setItem(storageKey,JSON.stringify({code:session.code,token:session.token}));} catch {}
     setStatus('reconnecting');
@@ -3631,7 +3672,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     return safeSession();
   }
   function safeSession() {
-    return session ? {code:session.code,seat:session.seat,inviteUrl:session.inviteUrl} : null;
+    return session ? {code:session.code,seat:session.seat,inviteUrl:session.inviteUrls[0] || '',inviteUrls:session.inviteUrls} : null;
   }
   function parseEvent(frame, id, wire) {
     if (id !== run || !session) return;
@@ -3787,6 +3828,17 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   window.BubbleNet={
     get session(){return safeSession();},get state(){return state;},get status(){return status;},get transport(){return {...transport};},roomFromUrl,
     on(name,fn){if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(fn);return ()=>listeners.get(name).delete(fn);},
+    async refreshInvites() {
+      const target=session;
+      if (!target || target.refreshingInvites || !loopback(location.hostname)) return;
+      target.refreshingInvites=true;
+      try {
+        const origins=await request(endpoint(target,'invite'),{token:target.token,timeout:2500});
+        if (target!==session) return;
+        target.inviteUrls=inviteUrls(origins,target.code);
+        notify('invites',safeSession());
+      } finally {target.refreshingInvites=false;}
+    },
     async create(options={}) {
       if (session) throw new Error('请先离开当前房间。');
       return bind(await request('/api/rooms',{data:options}));
@@ -4291,6 +4343,19 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     pressed.clear();drops.clear();
     if(net?.session)net.setInput({dx:0,dy:0,drop:false});
   }
+  function playerInput(seat) {
+    const input={dx:0,dy:0,drop:drops.delete(seat)};
+    for(const [id,dx,dy] of pressed.values()){
+      if(id===seat){input.dx=dx;input.dy=dy;}
+    }
+    return input;
+  }
+  function sendRoomInput() {
+    if(net?.session && phase==='playing' && !document.hidden && document.hasFocus())net.setInput(playerInput(0));
+  }
+  function releaseControl(key) {
+    if(pressed.delete(key))sendRoomInput();
+  }
   function changePhase(value) {
     clearInput(); phase=value;document.body.dataset.phase=phase;updateRoundIntro();syncMusic();
     const practice=mode==='practice';
@@ -4375,13 +4440,11 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     const dt=lastTime ? Math.min(1,(stamp-lastTime)/1000) : 1/60;
     lastTime=stamp;
     if(phase==='playing') {
-      const inputs=[{dx:0,dy:0,drop:drops.has(0)},{dx:0,dy:0,drop:drops.has(1)}];
-      for(const [id,dx,dy] of pressed.values()){inputs[id].dx=dx;inputs[id].dy=dy;}
-      drops.clear();
       if(net?.session) {
-        if(!document.hidden && document.hasFocus())net.setInput(inputs[0]);
+        // Reapply a held direction after GO, reconnect or an authority change.
+        sendRoomInput();
       } else {
-        game.update(dt,inputs);refreshHud();
+        game.update(dt,[playerInput(0),playerInput(1)]);refreshHud();
         if(game.result){changePhase('ended');$('overlay-primary').focus({preventScroll:true});}
       }
     }
@@ -4423,11 +4486,17 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   function renderTransport() {
     const route=net.transport || {kind:'server'};
     const names={direct:'设备直连', 'bot-host':'本机对战 · 三名电脑', 'local-server':'本机服务器入口', 'lan-server':'局域网服务器', server:'房间服务器'};
+    if(net.state?.lanHosted) {
+      names['local-server']='本机房间服务器';
+      names.server='房主电脑';
+    }
     const routeName=names[route.kind] || '房间服务器';
     const rtt=Number.isFinite(route.rttMs)?' · '+Math.round(route.rttMs)+' ms':'';
     const waiting=net.state?.phase==='lobby' || net.state?.phase==='paused';
     let text=routeName+rtt;
     let detail=route.kind==='bot-host'?'本机响应操作，房间服务器同步保存对局':'当前对战数据线路与实测往返时间';
+    if(net.state?.lanHosted && route.kind==='local-server')detail='这台电脑正在运行房间服务器。这里显示本机到服务的往返时间。';
+    if(net.state?.lanHosted && route.kind==='lan-server')detail='对局由房主电脑同步。这里显示这台设备到房主的往返时间。';
     if(roomStatus==='reconnecting') {
       text='正在重连…';
       detail='正在恢复房间连接';
@@ -4484,6 +4553,21 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     }
   }
 
+  function renderInvites(session) {
+    const urls=session.inviteUrls || (session.inviteUrl ? [session.inviteUrl] : []);
+    const select=$('invite-address');
+    const optionsChanged=select.options.length!==urls.length || urls.some((url,i)=>select.options[i].value!==url);
+    if (optionsChanged) {
+      const alternate=select.selectedIndex>0 ? select.value : '';
+      select.replaceChildren(...urls.map((url,i)=>new Option((i ? '备用 · ' : '推荐 · ')+new URL(url).host,url)));
+      if (urls.includes(alternate)) select.value=alternate;
+    }
+    $('invite-network').hidden=urls.length<2;
+    $('invite-link').value=select.value;
+    $('copy-invite').disabled=!select.value;
+    $('invite-tip').hidden=!!select.value;
+  }
+
   function renderRoomControls() {
     const session=net?.session, state=net?.state;
     const guest=!!session && session.seat!==0;
@@ -4519,9 +4603,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     if(session) {
       $('room-code').textContent=session.code;
       $('room-name').textContent=(capacity===4?'四人房':'双人房')+' · '+present+'/'+capacity;
-      $('invite-link').value=session.inviteUrl || '';
-      $('copy-invite').disabled=!session.inviteUrl;
-      $('invite-tip').hidden=!!session.inviteUrl;
+      renderInvites(session);
       renderRoomSeats(seats,session,!guest && state?.phase==='lobby',busy || reconnecting);
       $('bot-invite-tip').hidden=state?.phase!=='lobby' || !seats.some(p=>p.bot);
     }
@@ -4676,7 +4758,11 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
 
   $('local-tab').addEventListener('click',()=>selectView(false));
   $('net-tab').addEventListener('click',()=>selectView(true));
-  function openRoom(){openPanel('room-panel');}
+  function openRoom(){
+    openPanel('room-panel');
+    // The Mac may have switched Wi-Fi since this room was created.
+    void net.refreshInvites?.().catch(()=>{});
+  }
   $('settings-open').addEventListener('click',openRoom);
   $('match-room').addEventListener('click',openRoom);
   $('field-pause').addEventListener('click',pause);
@@ -4727,6 +4813,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   $('leave-room').addEventListener('click',()=>roomAction(async()=>{
     await net.leave();clearRoom();
   }));
+  $('invite-address').addEventListener('change',()=>{ $('invite-link').value=$('invite-address').value; });
   $('copy-invite').addEventListener('click',async()=>{
     const field=$('invite-link');
     if(!net?.session)return;
@@ -4740,6 +4827,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     }catch {field.hidden=false;field.select();showMessage('请复制上方的邀请链接，发给好友。');}
   });
   net.on('state',handleRoom);
+  net.on('invites',renderInvites);
   net.on('transport',renderTransport);
   function showEmote({seat,id}) {
     if(!Object.hasOwn(emoticons,id) || !game?.players[seat])return;
@@ -4874,8 +4962,9 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     if((e.code==='Space'||e.code==='Enter') && e.target.closest?.('button,a,select,input'))return;
     e.preventDefault();if(e.repeat)return;
     if(movement)pressed.set(e.code,movement);else drops.add(bomb);
+    sendRoomInput();
   });
-  window.addEventListener('keyup',e=>pressed.delete(e.code));
+  window.addEventListener('keyup',e=>releaseControl(e.code));
   window.addEventListener('blur',()=>{clearInput();if(phase==='playing' && !net?.session)pause();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput();if(phase==='playing' && !net?.session)pause();}syncMusic();});
   // An invited guest can reach a running match before their first gesture.
@@ -4889,8 +4978,9 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
       e.preventDefault();b.setPointerCapture(e.pointerId);
       if(b.dataset.move)pressed.set('touch'+e.pointerId,offsets[b.dataset.move]);
       else drops.add(0);
+      sendRoomInput();
     });
-    for(const e of ['lostpointercapture','pointerup','pointercancel'])b.addEventListener(e,p=>pressed.delete('touch'+p.pointerId));
+    for(const e of ['lostpointercapture','pointerup','pointercancel'])b.addEventListener(e,p=>releaseControl('touch'+p.pointerId));
   });
   buildGallery();
   selectView(onlineView);

@@ -51,23 +51,38 @@ async function checkRoom() {
   try {
     const host = await post(hostOrigin + '/api/rooms', {mode:'versus'}, null, 201);
     assert.equal(host.seat, 0);
+    assert.equal(host.state.lanHosted, true);
+    assert.ok(host.lanOrigins.length, 'The installed host must advertise a LAN interface for this integration test');
+    assert.equal(host.lanOrigin, host.lanOrigins[0]);
     const suffix = '/api/rooms/' + host.code + '/';
     const hostEndpoint = hostOrigin + suffix;
-    // Exercise the advertised network address whenever the runner has one.
-    const guestEndpoint = (host.lanOrigin || hostOrigin) + suffix;
+    // Join through the actual second interface when available. A machine with
+    // one interface still tests a real LAN address and the listener binding.
+    const guestOrigin = host.lanOrigins[1] || host.lanOrigin;
+    assert.notEqual(guestOrigin, hostOrigin);
+    const guestEndpoint = guestOrigin + suffix;
     const guest = await post(guestEndpoint + 'join', {}, null, 201);
     assert.equal(guest.code, host.code);
     assert.equal(guest.seat, 1);
     await Promise.all([connect(hostEndpoint, host), connect(guestEndpoint, guest)]);
-    await post(hostEndpoint + 'start', {}, host);
     async function guestState() {
       const response = await fetch(guestEndpoint + 'seat', {headers:headers(guest)});
       assert.equal(response.status, 200);
       return (await response.json()).state;
     }
+    const lobby = await guestState();
+    assert.equal(lobby.lanHosted, true);
+    // Two older clients may both report a ready WebRTC channel. A hosted LAN
+    // room must still keep the Mac's server in charge of this round.
+    const ready = {link:lobby.link, rules:lobby.rules, ready:true};
+    await post(hostEndpoint + 'ready', ready, host);
+    await post(guestEndpoint + 'ready', ready, guest);
+    assert.equal((await guestState()).peerReady, false);
+    await post(hostEndpoint + 'start', {}, host);
     for (let i = 0; i < 70; i++) {
       const state = await guestState();
       assert.equal(state.phase, 'playing');
+      assert.equal(state.direct, false);
       if (!state.game.countdown) {
         assert(state.players.every(p => p.occupied && p.connected));
         await post(hostEndpoint + 'input', {turn:state.turn, epoch:1, seq:1, drop:true, dx:0, dy:0}, host);

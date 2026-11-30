@@ -4,6 +4,7 @@
 // a separate app instance must never attach it to an unrelated HTTP server.
 const readline = require('node:readline');
 process.env.HOST = '0.0.0.0';
+process.env.BUBBLE_LAN_HOST = '1';
 for (const key of ['LAN_URL', 'PUBLIC_URL', 'TRUSTED_PROXY_IPS']) delete process.env[key];
 const {server, lanOrigins} = require('./server.cjs');
 

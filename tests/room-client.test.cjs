@@ -19,7 +19,8 @@ function browserRoom(state, leave, rtc = {}) {
   const window = {BubblePeer:peer, BubbleGame:game, addEventListener() {}, ...rtc.window};
   const fetch = async (url, options) => {
     const action = url.split('/').pop();
-    if (action === 'seat') return Response.json({...seat, state});
+    if (action === 'seat') return Response.json({...seat, state, ...rtc.invites});
+    if (action === 'invite' && rtc.refreshInvites) return Response.json(rtc.refreshInvites());
     if (action === 'stream') {
       const body = new ReadableStream({start(controller) { events = controller; }});
       options.signal.addEventListener('abort', () => events.close(), {once:true});
@@ -30,8 +31,8 @@ function browserRoom(state, leave, rtc = {}) {
     if (action === 'leave' && leave) return leave();
     return Response.json({ok:true});
   };
-  vm.runInNewContext(script, {window, location:new URL('https://rooms.example/'), document:{addEventListener() {}},
-    URL, URLSearchParams, AbortController, performance, TextDecoder, fetch,
+  vm.runInNewContext(script, {window, location:new URL(rtc.origin || 'https://rooms.example/'), document:{addEventListener() {}},
+    URL, URLSearchParams, AbortController, performance:rtc.performance || performance, TextDecoder, fetch,
     sessionStorage:{getItem:k=>saved.get(k), setItem:(k,v)=>saved.set(k,v), removeItem:k=>saved.delete(k)},
     setTimeout() {}, clearTimeout() {},
     setInterval(fn, ms) { timers.set(ms,fn); return ms; }, clearInterval(ms) { timers.delete(ms); },
@@ -42,6 +43,25 @@ function browserRoom(state, leave, rtc = {}) {
   }
   return {net:window.BubbleNet, event, commands, saved, timers};
 }
+
+test('only the localhost lobby uses advertised invite choices and can refresh after a Wi-Fi change', async () => {
+  const state={code:'ABC234',phase:'lobby',players:[],turn:0};
+  const wifi='http://192.168.1.30:4173', wired='http://10.0.2.6:4173', next='http://192.168.1.44:4173';
+  const invites={lanOrigins:[wifi,wired],lanOrigin:wifi,publicOrigin:'https://game.example'};
+  const url=origin=>origin+'/?room='+state.code;
+  for (const [origin,expected] of [['http://localhost:4173',[wifi,wired]],['http://garden.local:4173',['http://garden.local:4173']],
+    ['https://rooms.example',['https://game.example']]]) {
+    let refreshes=0;
+    const {net}=browserRoom(state,null,{origin, invites,refreshInvites(){refreshes++;return {lanOrigins:[next]};}});
+    await net.reconnect();
+    assert.equal(net.session.inviteUrl,url(expected[0]));
+    assert.deepEqual([...net.session.inviteUrls],expected.map(url));
+    await net.refreshInvites();
+    assert.equal(refreshes,origin.includes('localhost') ? 1 : 0);
+    assert.equal(net.session.inviteUrl,url(refreshes ? next : expected[0]));
+    await net.leave();
+  }
+});
 
 test('a ready lobby keeps its server route and a failed handshake restarts with both seats', async () => {
   const state = {code:'ABC234', phase:'lobby', players:[{connected:true},{connected:true}],
@@ -82,6 +102,35 @@ test('a ready lobby keeps its server route and a failed handshake restarts with 
   assert.equal(net.transport.peerStatus,'connecting');
   attempts[0].closed();
   assert.equal(net.transport.peerStatus,'connecting','old callbacks are ignored');
+  await net.leave();
+});
+
+test('a browser waking from a long timer gap probes before replacing its LAN channel', async () => {
+  const state = {code:'ABC234', phase:'lobby', players:[{connected:true},{connected:true}],
+    turn:0, revision:2, link:3, rules:peer.rulesVersion};
+  let now=10, channel, closes=0;
+  const probes=[];
+  const {net,event,timers} = browserRoom(state, null, {
+    performance:{now:()=>now}, window:{RTCPeerConnection:function(){}, BubblePeer:{...peer,connect(callbacks) {
+      channel=callbacks;
+      return {send(msg){probes.push(msg);return true;},close(){closes++;callbacks.closed();}};
+    }}},
+  });
+  await net.reconnect();
+  await event('welcome',{epoch:1});
+  await event('state',state);
+  channel.opened();
+  channel.received({type:'pong',at:probes.at(-1).at});
+  now+=20000;
+  await timers.get(1500)();
+  assert.equal(closes,0);
+  assert.equal(probes.at(-1).at,now);
+  channel.received({type:'pong',at:now});
+  for (let i=0;i<4;i++) {
+    now+=1500;
+    await timers.get(1500)();
+  }
+  assert.equal(closes,1,'repeated unanswered probes still trigger recovery');
   await net.leave();
 });
 

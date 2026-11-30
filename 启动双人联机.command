@@ -7,6 +7,7 @@ if ! command -v node >/dev/null || ! node -e 'process.exit(Number(process.versio
 fi
 
 printf '%s\n' '正在启动泡泡大作战。保留此窗口即可联机，按 Control+C 结束服务。'
+export BUBBLE_LAN_HOST=1
 if [[ "$(uname -s)" != Darwin ]]; then
   exec node server.cjs
 fi

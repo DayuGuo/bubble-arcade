@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname, '../peer.js'), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function browser(seat = 0) {
+function browser(seat = 0, onSignal) {
   let pc, now = 0, closes = 0;
   const timers = new Set(), signals = [];
   const channel = {label:'bubble-v1', close() {}};
@@ -16,6 +16,8 @@ function browser(seat = 0) {
     constructor() { pc = this; this.iceGatheringState = 'gathering'; }
     createDataChannel() { return channel; }
     async createOffer() { return {type:'offer', sdp:'v=0\r\n'}; }
+    async createAnswer() { return {type:'answer', sdp:'v=0\r\n'}; }
+    async setRemoteDescription(description) { this.remoteDescription = description; }
     async setLocalDescription(description) {
       this.localDescription = {...description, toJSON() { return {type:this.type, sdp:this.sdp}; }};
     }
@@ -26,7 +28,7 @@ function browser(seat = 0) {
     clearTimeout(timer) { timers.delete(timer); },
   };
   vm.runInNewContext(source, context);
-  const link = context.module.exports.connect({seat, signal:s=>signals.push(s), opened() {},
+  const link = context.module.exports.connect({seat, signal(s) { signals.push(s); return onSignal?.(); }, opened() {},
     received() {}, closed() { closes++; }});
   async function advance(ms) {
     now += ms;
@@ -75,17 +77,48 @@ test('a stalled gather can use a known LAN address and reports failure if it has
   usable.link.close();
 });
 
-test('an abandoned guest offer or unopened data channel eventually yields to a new attempt', async () => {
+test('a lost offer or answer starts a fresh attempt before the ICE connection deadline', async () => {
   const guest = browser(1), host = browser();
   await flush();
+  await host.advance(7500);
   host.complete();
   await flush();
   // A completed gather can still use a remote candidate advertised by the guest.
   assert.equal(host.signals.length, 1);
-  await guest.advance(25000);
-  await host.advance(25000);
+  await guest.advance(12500);
+  await host.advance(12499);
+  assert.equal(host.closes(), 0, 'host gathering time is excluded from the reply deadline');
+  await host.advance(1);
   assert.equal(guest.closes(), 1);
   assert.equal(host.closes(), 1);
+});
+
+test('slow signaling leaves both peers their full ICE budget after the first remote description', async () => {
+  let acknowledge;
+  const offerAck = new Promise(resolve => { acknowledge = resolve; });
+  const host = browser(0, () => offerAck), guest = browser(1);
+  await flush();
+  host.candidate('host.local');
+  host.complete();
+  await flush();
+  await guest.advance(12000);
+  const answered = guest.link.receive(host.signals[0]);
+  await flush();
+  guest.candidate('guest.local');
+  guest.complete();
+  await answered;
+  await guest.link.receive(host.signals[0]);
+  assert.equal(guest.signals.length, 1, 'the same generation answers the offer only once');
+  await host.advance(12000);
+  await host.link.receive(guest.signals[0]);
+  acknowledge();
+  await flush();
+  for (const b of [host, guest]) {
+    await b.advance(24500);
+    assert.equal(b.closes(), 0, 'late acknowledgements cannot reinstate the signal timer');
+    await b.advance(500);
+    assert.equal(b.closes(), 1, 'a half-open channel still expires');
+  }
 });
 
 test('an open channel survives a brief ICE disconnect and closes on a persistent one', async () => {

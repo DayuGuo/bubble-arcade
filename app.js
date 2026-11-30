@@ -380,6 +380,19 @@
     pressed.clear();drops.clear();
     if(net?.session)net.setInput({dx:0,dy:0,drop:false});
   }
+  function playerInput(seat) {
+    const input={dx:0,dy:0,drop:drops.delete(seat)};
+    for(const [id,dx,dy] of pressed.values()){
+      if(id===seat){input.dx=dx;input.dy=dy;}
+    }
+    return input;
+  }
+  function sendRoomInput() {
+    if(net?.session && phase==='playing' && !document.hidden && document.hasFocus())net.setInput(playerInput(0));
+  }
+  function releaseControl(key) {
+    if(pressed.delete(key))sendRoomInput();
+  }
   function changePhase(value) {
     clearInput(); phase=value;document.body.dataset.phase=phase;updateRoundIntro();syncMusic();
     const practice=mode==='practice';
@@ -464,13 +477,11 @@
     const dt=lastTime ? Math.min(1,(stamp-lastTime)/1000) : 1/60;
     lastTime=stamp;
     if(phase==='playing') {
-      const inputs=[{dx:0,dy:0,drop:drops.has(0)},{dx:0,dy:0,drop:drops.has(1)}];
-      for(const [id,dx,dy] of pressed.values()){inputs[id].dx=dx;inputs[id].dy=dy;}
-      drops.clear();
       if(net?.session) {
-        if(!document.hidden && document.hasFocus())net.setInput(inputs[0]);
+        // Reapply a held direction after GO, reconnect or an authority change.
+        sendRoomInput();
       } else {
-        game.update(dt,inputs);refreshHud();
+        game.update(dt,[playerInput(0),playerInput(1)]);refreshHud();
         if(game.result){changePhase('ended');$('overlay-primary').focus({preventScroll:true});}
       }
     }
@@ -512,11 +523,17 @@
   function renderTransport() {
     const route=net.transport || {kind:'server'};
     const names={direct:'设备直连', 'bot-host':'本机对战 · 三名电脑', 'local-server':'本机服务器入口', 'lan-server':'局域网服务器', server:'房间服务器'};
+    if(net.state?.lanHosted) {
+      names['local-server']='本机房间服务器';
+      names.server='房主电脑';
+    }
     const routeName=names[route.kind] || '房间服务器';
     const rtt=Number.isFinite(route.rttMs)?' · '+Math.round(route.rttMs)+' ms':'';
     const waiting=net.state?.phase==='lobby' || net.state?.phase==='paused';
     let text=routeName+rtt;
     let detail=route.kind==='bot-host'?'本机响应操作，房间服务器同步保存对局':'当前对战数据线路与实测往返时间';
+    if(net.state?.lanHosted && route.kind==='local-server')detail='这台电脑正在运行房间服务器。这里显示本机到服务的往返时间。';
+    if(net.state?.lanHosted && route.kind==='lan-server')detail='对局由房主电脑同步。这里显示这台设备到房主的往返时间。';
     if(roomStatus==='reconnecting') {
       text='正在重连…';
       detail='正在恢复房间连接';
@@ -573,6 +590,21 @@
     }
   }
 
+  function renderInvites(session) {
+    const urls=session.inviteUrls || (session.inviteUrl ? [session.inviteUrl] : []);
+    const select=$('invite-address');
+    const optionsChanged=select.options.length!==urls.length || urls.some((url,i)=>select.options[i].value!==url);
+    if (optionsChanged) {
+      const alternate=select.selectedIndex>0 ? select.value : '';
+      select.replaceChildren(...urls.map((url,i)=>new Option((i ? '备用 · ' : '推荐 · ')+new URL(url).host,url)));
+      if (urls.includes(alternate)) select.value=alternate;
+    }
+    $('invite-network').hidden=urls.length<2;
+    $('invite-link').value=select.value;
+    $('copy-invite').disabled=!select.value;
+    $('invite-tip').hidden=!!select.value;
+  }
+
   function renderRoomControls() {
     const session=net?.session, state=net?.state;
     const guest=!!session && session.seat!==0;
@@ -608,9 +640,7 @@
     if(session) {
       $('room-code').textContent=session.code;
       $('room-name').textContent=(capacity===4?'四人房':'双人房')+' · '+present+'/'+capacity;
-      $('invite-link').value=session.inviteUrl || '';
-      $('copy-invite').disabled=!session.inviteUrl;
-      $('invite-tip').hidden=!!session.inviteUrl;
+      renderInvites(session);
       renderRoomSeats(seats,session,!guest && state?.phase==='lobby',busy || reconnecting);
       $('bot-invite-tip').hidden=state?.phase!=='lobby' || !seats.some(p=>p.bot);
     }
@@ -765,7 +795,11 @@
 
   $('local-tab').addEventListener('click',()=>selectView(false));
   $('net-tab').addEventListener('click',()=>selectView(true));
-  function openRoom(){openPanel('room-panel');}
+  function openRoom(){
+    openPanel('room-panel');
+    // The Mac may have switched Wi-Fi since this room was created.
+    void net.refreshInvites?.().catch(()=>{});
+  }
   $('settings-open').addEventListener('click',openRoom);
   $('match-room').addEventListener('click',openRoom);
   $('field-pause').addEventListener('click',pause);
@@ -816,6 +850,7 @@
   $('leave-room').addEventListener('click',()=>roomAction(async()=>{
     await net.leave();clearRoom();
   }));
+  $('invite-address').addEventListener('change',()=>{ $('invite-link').value=$('invite-address').value; });
   $('copy-invite').addEventListener('click',async()=>{
     const field=$('invite-link');
     if(!net?.session)return;
@@ -829,6 +864,7 @@
     }catch {field.hidden=false;field.select();showMessage('请复制上方的邀请链接，发给好友。');}
   });
   net.on('state',handleRoom);
+  net.on('invites',renderInvites);
   net.on('transport',renderTransport);
   function showEmote({seat,id}) {
     if(!Object.hasOwn(emoticons,id) || !game?.players[seat])return;
@@ -963,8 +999,9 @@
     if((e.code==='Space'||e.code==='Enter') && e.target.closest?.('button,a,select,input'))return;
     e.preventDefault();if(e.repeat)return;
     if(movement)pressed.set(e.code,movement);else drops.add(bomb);
+    sendRoomInput();
   });
-  window.addEventListener('keyup',e=>pressed.delete(e.code));
+  window.addEventListener('keyup',e=>releaseControl(e.code));
   window.addEventListener('blur',()=>{clearInput();if(phase==='playing' && !net?.session)pause();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput();if(phase==='playing' && !net?.session)pause();}syncMusic();});
   // An invited guest can reach a running match before their first gesture.
@@ -978,8 +1015,9 @@
       e.preventDefault();b.setPointerCapture(e.pointerId);
       if(b.dataset.move)pressed.set('touch'+e.pointerId,offsets[b.dataset.move]);
       else drops.add(0);
+      sendRoomInput();
     });
-    for(const e of ['lostpointercapture','pointerup','pointercancel'])b.addEventListener(e,p=>pressed.delete('touch'+p.pointerId));
+    for(const e of ['lostpointercapture','pointerup','pointercancel'])b.addEventListener(e,p=>releaseControl('touch'+p.pointerId));
   });
   buildGallery();
   selectView(onlineView);

@@ -28,7 +28,7 @@ codesign --verify --strict "$contents/Helpers/node"
 "$contents/Helpers/node" --version
 
 cp "$root/macos/Info.plist" "$contents/Info.plist"
-cp "$root"/*.js "$root"/*.css "$root"/{index.html,server.cjs,room-stream.cjs,static.cjs,client-ip.cjs,泡泡大作战.html,LICENSE} "$game/"
+cp "$root"/*.js "$root"/*.css "$root"/{index.html,server.cjs,room-stream.cjs,static.cjs,client-ip.cjs,lan-origins.cjs,泡泡大作战.html,LICENSE} "$game/"
 cp "$root/mac-host.cjs" "$game/host.cjs"
 cp -R "$root/assets" "$game/"
 xcrun swift "$root/macos/Icon.swift" "$game/assets/art/water.png" "$work/BubbleArcade.iconset"
@@ -36,9 +36,12 @@ iconutil -c icns "$work/BubbleArcade.iconset" -o "$resources/BubbleArcade.icns"
 
 minimum=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$contents/Info.plist")
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
+# With several Swift files, top-level application statements belong in main.swift.
+cp "$root/macos/App.swift" "$work/main.swift"
 for arch in arm64 x86_64; do
     xcrun swiftc -O -swift-version 5 -target "${arch}-apple-macosx${minimum}" -sdk "$sdk" \
-        "$root/macos/App.swift" -framework AppKit -framework WebKit -framework CoreImage -o "$work/launcher-$arch"
+        "$work/main.swift" "$root/macos/LANInvite.swift" -framework AppKit -framework WebKit \
+        -framework CoreImage -framework SystemConfiguration -o "$work/launcher-$arch"
 done
 lipo -create "$work/launcher-arm64" "$work/launcher-x86_64" -output "$contents/MacOS/BubbleArcade"
 lipo "$contents/MacOS/BubbleArcade" -verify_arch arm64 x86_64

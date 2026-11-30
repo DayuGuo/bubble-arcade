@@ -11,7 +11,7 @@
   // Bump this capability if the deterministic simulation or step encoding changes.
   const replayVersion = P?.rulesVersion;
   let link = null, linkNumber = -1, linkOpen = false, linkReport = null;
-  let direct = null, serverRtt = null, peerRtt = null, lastPong = 0;
+  let direct = null, serverRtt = null, peerRtt = null, lastPong = 0, unansweredPings = 0;
   let serverSampleAt = -Infinity, pingSession = null;
   let rttTimer = null, frameTimer = null, transport = {kind:'server',rttMs:null,peerStatus:'off'};
   const loopback = host => ['localhost','127.0.0.1','[::1]','0.0.0.0'].includes(host);
@@ -61,8 +61,10 @@
     void reportLink();
     const now=performance.now();
     if (linkOpen) {
-      if (now-lastPong>4200) link.close();
-      else link.send({type:'ping',at:now});
+      // A sleeping Mac or a throttled tab can skip heartbeat timers. Probe
+      // the channel before declaring it dead when the browser wakes up.
+      if (unansweredPings>=3 && now-lastPong>4200) link.close();
+      else if (link.send({type:'ping',at:now})) unansweredPings++;
     }
     const sampleInterval = state?.phase === 'playing' ? 3000 : 6000;
     if ((direct && !direct.stopping) || pingSession === session || now - serverSampleAt < sampleInterval) return;
@@ -74,7 +76,7 @@
     finally { if (pingSession===target) pingSession=null; }
   }
   function ensureLink(next) {
-    if (next.players.length!==2 || !P || next.rules!==replayVersion || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
+    if (next.lanHosted || next.players.length!==2 || !P || next.rules!==replayVersion || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
       if (linkReport) closeLink();
       return;
     }
@@ -98,7 +100,7 @@
         signal:description=>valid() && command('signal',{link:generation,description}),
         opened:()=>{
           if (!valid()) return;
-          linkOpen=true; lastPong=performance.now();
+          linkOpen=true; lastPong=performance.now(); unansweredPings=1;
           link.send({type:'ping',at:lastPong});
           void reportLink();
           emitTransport();
@@ -114,7 +116,7 @@
     if (msg.type==='pong') {
       const now=performance.now(), delta=now-msg.at;
       if (Number.isFinite(delta) && delta>=0 && delta<10000) {
-        lastPong=now; peerRtt=Math.round(delta); emitTransport();
+        lastPong=now; unansweredPings=0; peerRtt=Math.round(delta); emitTransport();
       }
       return;
     }
@@ -354,17 +356,23 @@
       throw error;
     } finally {clearTimeout(timer);}
   }
-  function invite(payload) {
-    const local=loopback(location.hostname);
-    const base = local ? (payload.lanOrigin || payload.publicOrigin) :
-      (privateHost(location.hostname) ? location.origin : payload.publicOrigin || location.origin);
-    if (!base) return '';
-    const url = new URL('/',base); url.searchParams.set('room',payload.code); return url.href;
+  function inviteUrls(payload, code) {
+    let origins;
+    if (loopback(location.hostname)) {
+      origins=payload.lanOrigins?.length ? payload.lanOrigins : [payload.lanOrigin || payload.publicOrigin];
+    } else {
+      origins=[privateHost(location.hostname) ? location.origin : payload.publicOrigin || location.origin];
+    }
+    return Object.freeze(origins.filter(Boolean).map(origin=>{
+      const url=new URL('/',origin);
+      url.searchParams.set('room',code);
+      return url.href;
+    }));
   }
   function bind(payload) {
     if (controller) controller.abort();
     run++;
-    session={code:payload.code,seat:payload.seat,token:payload.token,inviteUrl:invite(payload)};
+    session={code:payload.code,seat:payload.seat,token:payload.token,inviteUrls:inviteUrls(payload,payload.code)};
     state=null; epoch=0; seq=0; resetInput();
     try {sessionStorage.setItem(storageKey,JSON.stringify({code:session.code,token:session.token}));} catch {}
     setStatus('reconnecting');
@@ -376,7 +384,7 @@
     return safeSession();
   }
   function safeSession() {
-    return session ? {code:session.code,seat:session.seat,inviteUrl:session.inviteUrl} : null;
+    return session ? {code:session.code,seat:session.seat,inviteUrl:session.inviteUrls[0] || '',inviteUrls:session.inviteUrls} : null;
   }
   function parseEvent(frame, id, wire) {
     if (id !== run || !session) return;
@@ -532,6 +540,17 @@
   window.BubbleNet={
     get session(){return safeSession();},get state(){return state;},get status(){return status;},get transport(){return {...transport};},roomFromUrl,
     on(name,fn){if(!listeners.has(name))listeners.set(name,new Set());listeners.get(name).add(fn);return ()=>listeners.get(name).delete(fn);},
+    async refreshInvites() {
+      const target=session;
+      if (!target || target.refreshingInvites || !loopback(location.hostname)) return;
+      target.refreshingInvites=true;
+      try {
+        const origins=await request(endpoint(target,'invite'),{token:target.token,timeout:2500});
+        if (target!==session) return;
+        target.inviteUrls=inviteUrls(origins,target.code);
+        notify('invites',safeSession());
+      } finally {target.refreshingInvites=false;}
+    },
     async create(options={}) {
       if (session) throw new Error('请先离开当前房间。');
       return bind(await request('/api/rooms',{data:options}));
