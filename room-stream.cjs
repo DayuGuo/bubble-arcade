@@ -3,16 +3,25 @@
 const peer = require('./peer.js');
 const sync = require('./sync.js');
 
+function peerEligible(room) {
+  // The fixed-step journal encodes human inputs for P1 and P2. Team slots
+  // P3/P4 may be empty or AI, but even a disconnected human owns their slot.
+  const pair = room.seats.length===2 || (room.mode==='teams' && !room.seats.slice(2).some(Boolean));
+  return pair && !room.lanHosted && !room.lanMode && !!room.seats[0]?.stream && !!room.seats[1]?.stream;
+}
 function peerReady(room) {
-  return !room.lanHosted && room.seats.length===2 && room.seats.every(s=>s?.ready && s.stream);
+  return peerEligible(room) && !!room.seats[0].ready && !!room.seats[1].ready;
 }
 
 function publicState(room) {
   return {
-    code: room.code, phase: room.phase, reason: room.reason, map: room.map, mode: room.mode,
+    code: room.code, phase: room.phase, reason: room.reason, map: room.map, mode: room.mode, lanMode:!!room.lanMode,
     round:room.round, turn:room.turn, revision:room.revision, link:room.link, linkRetrying:!!room.linkRetryAt, rules:peer.rulesVersion,
-    lanHosted:!!room.lanHosted, direct:room.direct, botHost:!!room.botHost, handingOff:!!room.handoff, peerReady:peerReady(room), frame:room.frame, soundId:room.soundId,
-    players: room.seats.map((s, seat) => room.botSeats?.has(seat)
+    lanHosted:!!room.lanHosted, direct:room.direct, botHost:!!room.botHost, handingOff:!!room.handoff,
+    peerEligible:peerEligible(room), peerReady:peerReady(room), frame:room.frame, soundId:room.soundId,
+    // Empty team seats are open for invitations until a round is committed.
+    // The simulation fills them for this round only, including while paused.
+    players: room.seats.map((s, seat) => room.botSeats?.has(seat) || (!s && room.mode === 'teams' && room.game)
       ? {seat, occupied:true, connected:false, bot:true}
       : {seat, occupied:!!s, connected:!!s?.stream}),
     game: room.game && peer.snapshot(room.game), sounds: room.sounds,
@@ -102,4 +111,4 @@ function resumeStream(room, seat, res) {
   }
 }
 
-module.exports = {publicState, peerReady, writeEvent, sendSignal, broadcast, heartbeat, resumeStream};
+module.exports = {publicState, peerEligible, peerReady, writeEvent, sendSignal, broadcast, heartbeat, resumeStream};

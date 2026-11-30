@@ -15,7 +15,7 @@ async function exercise(engine, origin, loseLastUpload) {
     page.on('request', req => { if (req.url().endsWith('/input')) inputRequests.push(req.url()); });
     await page.goto(origin);
     await page.locator('#settings-open').click();
-    await page.getByText('四人乱斗', {exact:true}).click();
+    await page.locator('label:has([name="room-mode"][value="four"])').click();
     await page.locator('#start').click();
     for (let seat = 1; seat <= 3; seat++) {
       await page.locator('button[data-bot-seat="'+seat+'"][data-bot="true"]').click();

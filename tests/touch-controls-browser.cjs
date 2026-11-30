@@ -56,6 +56,7 @@ async function checkPhone(browser, viewport, origin) {
         return game;
       };
     });
+    await page.getByRole('button',{name:'局域网模式',exact:true}).tap();
     await page.locator('#practice-start').tap();
     assert(await page.locator('#dpad').evaluate(async pad=>{
       const image=new Image();

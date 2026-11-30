@@ -30,6 +30,7 @@ async function run() {
         return game;
       };
     });
+    await page.locator('#lan-open').click();
     await page.locator('#practice-start').click();
     for (const selector of ['#field-inventory [data-item=power] .pickup-name', '#inventory [data-item=power] span']) {
       assert.equal(await page.locator(selector).textContent(), '炸弹');
@@ -82,6 +83,26 @@ async function run() {
       });
     }, start + 2800);
     for (const count of counts) assert.ok(Math.abs(count - 60) <= 1, 'High refresh paint count: ' + count);
+    for (const count of [1,2,3]) {
+      await page.locator('#field-pause').click();
+      await page.locator('#back-lobby').click();
+      await page.getByRole('button',{name:'局域网模式',exact:true}).click();
+      await page.locator('#lan-bots').selectOption(String(count));
+      await page.locator('#practice-start').click();
+      assert.deepEqual(await page.evaluate(()=>practiceRound.players.map(p=>p.bot)),
+        [false,...Array(count).fill(true)]);
+      assert.equal(await page.locator('.pickup-row').count(),count+1);
+      assert.equal(await page.evaluate(()=>BubbleNet.session),null);
+    }
+    await page.locator('#field-pause').click();
+    await page.locator('#back-lobby').click();
+    await page.locator('#lan-open').click();
+    await page.locator('label:has([name="lan-rule"][value="teams"])').click();
+    assert(await page.locator('#lan-bots').isHidden());
+    await page.locator('#practice-start').click();
+    assert.deepEqual(await page.evaluate(()=>practiceRound.players.map(p=>[p.team,p.bot])),
+      [[0,false],[0,true],[1,true],[1,true]]);
+    assert.equal(await page.evaluate(()=>BubbleNet.session),null);
   } finally {
     await browser.close();
   }

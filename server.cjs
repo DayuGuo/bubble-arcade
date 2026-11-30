@@ -8,9 +8,9 @@ const {pipeline} = require('node:stream');
 const {createGzip, constants} = require('node:zlib');
 const {roomClientResolver} = require('./client-ip.cjs');
 const {loadStatic, acceptsGzip} = require('./static.cjs');
-const { createGame, mapIds } = require('./game.js');
+const { createGame, mapIds, roomCapacities } = require('./game.js');
 const peer = require('./peer.js');
-const { publicState, peerReady, writeEvent, sendSignal, broadcast, heartbeat, resumeStream } = require('./room-stream.cjs');
+const { publicState, peerEligible, peerReady, writeEvent, sendSignal, broadcast, heartbeat, resumeStream } = require('./room-stream.cjs');
 const systemFiles = require('node:fs');
 function virtualHost() {
   if (systemFiles.existsSync('/.dockerenv') || systemFiles.existsSync('/run/.containerenv')) return true;
@@ -31,7 +31,6 @@ const publicOrigin = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).or
 const roomClientIP = roomClientResolver(process.env.TRUSTED_PROXY_IPS);
 const maps = new Set(mapIds);
 const emotes = new Set(['wave','heart','cheer','gg']);
-const modeCapacity = new Map([['versus', 2], ['duo', 2], ['four', 4]]);
 const serveStatic = loadStatic(__dirname, ['index.html', 'app.js', 'game.js', 'draw.js', 'hero.js', 'style.css',
   'net.js', 'atlas.js', 'world-art.js', 'actors-art.js', 'object-art.js', 'peer.js', 'sync.js', 'music.js']);
 const rooms = new Map();
@@ -39,6 +38,7 @@ const quotas = new Map();
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const graceMs = 90_000;
 const firstLinkRetry = 1500;
+const minInputFrameMs = 1000 / 60;
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -56,12 +56,12 @@ function newSeat() {
     budgetAt: Date.now(), budget: 55,
   };
 }
-function newRoom(mode, map) {
+function newRoom(mode, map, botSeats, lanMode) {
   let id;
   do { id = code(); } while (rooms.has(id));
   const room = {
-    code: id, mode, map, phase: 'lobby', reason: null, round: 0, turn: 0, revision: 0,
-    seats: Array(modeCapacity.get(mode)).fill(null), botSeats: new Set(),
+    code: id, mode, map, lanMode, phase: 'lobby', reason: null, round: 0, turn: 0, revision: 0,
+    seats: Array(roomCapacities[mode]).fill(null), botSeats: new Set(botSeats),
     link:0, linkRetryAt:0, linkRetryDelay:firstLinkRetry,
     lanHosted, direct:false, botHost:false, frame:0, handoff:null, game:null, sounds: [], soundId: 0,
     createdAt: Date.now(), activeAt: Date.now(), tickAt: performance.now(), idleBroadcastAt: Date.now(),
@@ -117,10 +117,12 @@ function renewSeatQuota(s, now) {
   s.budget--;
 }
 function allSeatsReady(room) {
-  return room.seats.every((s, i) => s?.stream || room.botSeats.has(i));
+  const allowVacancies = room.mode === 'lan' || room.mode === 'teams';
+  return room.seats.every((s, i) => s ? !!s.stream : allowVacancies || room.botSeats.has(i));
 }
 function validateOptions(options) {
-  check(modeCapacity.has(options.mode) && maps.has(options.map), 400, '地图或模式无效。');
+  check(typeof options.mode === 'string' && Object.hasOwn(roomCapacities, options.mode) && maps.has(options.map),
+    400, '地图或模式无效。');
 }
 function connectStream(req, res, room, s) {
   renewSeatQuota(s,Date.now());
@@ -174,6 +176,8 @@ function input(room, seat, data) {
     [-1,0,1].includes(data.dy) && typeof data.drop === 'boolean', 400, '按键数据无效。');
   if (data.dropTotal!==undefined) check(Number.isSafeInteger(data.dropTotal) && data.dropTotal>=0,400,'按键数据无效。');
   if (data.seq <= s.seq) return;
+  const changed = s.dx !== data.dx || s.dy !== data.dy ||
+    (data.dropTotal !== undefined ? data.dropTotal > s.dropTotal : data.drop);
   s.seq = data.seq;
   s.dx = data.dx; s.dy = data.dy;
   if (data.dropTotal!==undefined) {
@@ -181,6 +185,21 @@ function input(room, seat, data) {
     s.dropTotal=Math.max(s.dropTotal,data.dropTotal);
   } else if (data.drop) s.drops = Math.min(3, s.drops + 1);
   s.lastInput = Date.now();
+  if (changed) scheduleInputFrame(room);
+}
+
+// Give fresh controls the next simulation frame. Inputs from all seats share
+// the timer, and held-direction refreshes stay on the ordinary room cadence.
+function scheduleInputFrame(room) {
+  if (room.inputFrame) return;
+  const wait = Math.max(3, Math.ceil(minInputFrameMs - (performance.now() - room.tickAt)));
+  const turn = room.turn;
+  room.inputFrame = setTimeout(() => {
+    room.inputFrame = null;
+    if (rooms.get(room.code) === room && room.turn === turn && room.phase === 'playing' && !browserSimulated(room)) {
+      advanceRoom(room, Date.now(), performance.now());
+    }
+  }, wait);
 }
 // Freeze direct producers before releasing the server simulation. Both seats
 // retain a short journal so that a departing host can be recovered by its peer.
@@ -242,7 +261,7 @@ function peerCommand(room,seat,command,data) {
     if (browserSimulated(room) && room.round===data.round && room.turn===data.turn) requestHandoff(room);
     return;
   }
-  if (room.lanHosted || room.seats.length!==2) return;
+  if (seat>1 || !peerEligible(room)) return;
   const other=room.seats[1-seat];
   if (data.link===room.link && actor.stream && other?.stream) {
     if (command==='ready') {
@@ -279,9 +298,10 @@ function chooseTransport(room, botReplay) {
   room.frame=0;
   room.handoff=null;
   room.direct=peerReady(room);
-  // The journal has one input per human. All three other seats must be AI,
-  // with the same deterministic rules running on the host and the server.
-  room.botHost=botReplay===peer.rulesVersion && room.mode==='four' && room.botSeats.size===3;
+  // Solo-host replay only encodes the host's input. Vacancies and bots
+  // cannot contribute any other human input to this round.
+  room.botHost=botReplay===peer.rulesVersion && ['lan','three','four','teams'].includes(room.mode) &&
+    !room.seats.slice(1).some(Boolean);
   room.directHostEpoch=room.seats[0].epoch;
   room.directAt=performance.now();
   room.lastCheckpoint=Date.now();
@@ -300,7 +320,9 @@ function action(room, seat, command, data) {
     check(room.phase === 'lobby', 409, '请先返回房间大厅。');
     const next = {mode:data.mode ?? room.mode, map:data.map ?? room.map};
     validateOptions(next);
-    const capacity = modeCapacity.get(next.mode);
+    check(room.lanMode ? ['lan','teams'].includes(next.mode) : next.mode !== 'lan',
+      400, '请选择当前大厅支持的玩法。');
+    const capacity = roomCapacities[next.mode];
     const editsBot = Object.hasOwn(data,'botSeat') || Object.hasOwn(data,'bot');
     if (editsBot) {
       check(Number.isInteger(data.botSeat) && data.botSeat>0 && data.botSeat<capacity &&
@@ -308,11 +330,11 @@ function action(room, seat, command, data) {
       check(!room.seats[data.botSeat], 409, '这个席位已由真人玩家占用。');
     }
     if (capacity !== room.seats.length) {
-      check(!room.seats.slice(capacity).some(Boolean), 409, '请等待第 3、4 位玩家离开后再切换双人模式。');
+      check(!room.seats.slice(capacity).some(Boolean), 409, '目标房型容不下已入座的玩家。');
       room.seats = Array.from({length:capacity}, (_,i) => room.seats[i] ?? null);
       for (const i of room.botSeats) if (i>=capacity) room.botSeats.delete(i);
-      resetLink(room);
     }
+    if (room.mode!==next.mode) resetLink(room);
     if (editsBot) {
       if (data.bot) room.botSeats.add(data.botSeat);
       else room.botSeats.delete(data.botSeat);
@@ -322,12 +344,13 @@ function action(room, seat, command, data) {
   }
   case 'start':
     check(['lobby','ended'].includes(room.phase), 409, '对局正在进行。');
-    check(allSeatsReady(room), 409, '请邀请玩家或添加机器人填满席位，并等待真人上线。');
+    check(allSeatsReady(room), 409, '请确认已入座的真人均已上线，且对战人数符合当前房型。');
     room.round++; room.nextDirectAt=0;
     room.sounds = [];
     chooseTransport(room,data.botReplay);
     room.game = createGame({seed:crypto.randomInt(1,0xffffffff),
-      mode:room.mode, map:room.map, botSeats:[...room.botSeats], sound(name, detail) {
+      mode:room.mode, map:room.map, seats:room.seats.flatMap((s, i) => s ? [i] : []),
+      botSeats:[...room.botSeats], sound(name, detail) {
         room.sounds.push({id:++room.soundId,name,detail:detail ?? null});
         if (room.sounds.length > 16) room.sounds.shift();
       },
@@ -351,6 +374,32 @@ function action(room, seat, command, data) {
     changePhase(room, 'playing');
     break;
   default: throw new HttpError(404,'没有这个操作。');
+  }
+  broadcast(room);
+}
+
+function advanceRoom(room, now, mono) {
+  clearTimeout(room.inputFrame);
+  room.inputFrame = null;
+  const inputs = room.seats.map(s => {
+    if (!s) return {};
+    if (now-s.lastInput > 750) clearInput(s);
+    const move = {dx:s.dx, dy:s.dy, drop:s.drops>0};
+    if (move.drop) s.drops--;
+    return move;
+  });
+  const countingDown = room.game.countdown > 0;
+  room.game.update(Math.min(.15, (mono-room.tickAt)/1000), inputs);
+  // An input sent before GO may arrive afterward. Roll the input generation
+  // so only commands from clients that have seen an active frame can apply.
+  if (countingDown && !room.game.countdown) room.turn++;
+  room.tickAt = mono;
+  if (room.game.result) changePhase(room,'ended');
+  // ICE can finish after Start. Consume queued inputs on the server first,
+  // then give the browser an exact simulation boundary and a new input turn.
+  else if (peerReady(room) && now>=(room.nextDirectAt || 0)) {
+    chooseTransport(room);
+    changePhase(room,'playing');
   }
   broadcast(room);
 }
@@ -386,27 +435,7 @@ function tick() {
       heartbeat(room, now);
       continue;
     }
-    const inputs = room.seats.map(s => {
-      if (!s) return {};
-      if (now-s.lastInput > 750) clearInput(s);
-      const move = {dx:s.dx, dy:s.dy, drop:s.drops>0};
-      if (move.drop) s.drops--;
-      return move;
-    });
-    const countingDown = room.game.countdown > 0;
-    room.game.update(Math.min(.15, (mono-room.tickAt)/1000), inputs);
-    // An input sent before GO may arrive afterward. Roll the input generation
-    // so only commands from clients that have seen an active frame can apply.
-    if (countingDown && !room.game.countdown) room.turn++;
-    room.tickAt = mono;
-    if (room.game.result) changePhase(room,'ended');
-    // ICE can finish after Start. Consume queued inputs on the server first,
-    // then give the browser an exact simulation boundary and a new input turn.
-    else if (peerReady(room) && now>=(room.nextDirectAt || 0)) {
-      chooseTransport(room);
-      changePhase(room,'playing');
-    }
-    broadcast(room);
+    if (mono - room.tickAt >= minInputFrameMs) advanceRoom(room, now, mono);
   }
 }
 
@@ -485,7 +514,12 @@ async function route(req, res) {
     const options = {mode:data.mode ?? 'versus', map:data.map ?? 'sakura'};
     validateOptions(options);
     check(rooms.size < 128,503,'房间已满，请稍后再试。');
-    const room = newRoom(options.mode, options.map);
+    const botSeats = data.botSeats ?? [];
+    check(Array.isArray(botSeats) && botSeats.length < roomCapacities[options.mode] &&
+      botSeats.every(i => Number.isInteger(i) && i > 0 && i < roomCapacities[options.mode]) &&
+      new Set(botSeats).size === botSeats.length, 400, '请选择有效的机器人席位。');
+    const lanMode = options.mode === 'lan' || (options.mode === 'teams' && data.lanMode === true);
+    const room = newRoom(options.mode, options.map, botSeats, lanMode);
     json(res,201,seatReply(req,room,0)); return;
   }
   const match = /^\/api\/rooms\/([A-Z2-9]{6})\/(join|seat|invite|stream|input|configure|start|pause|resume|lobby|leave|signal|ready|checkpoint|fallback|emote|ping)$/.exec(pathname);
@@ -501,6 +535,7 @@ async function route(req, res) {
     check(seat > 0 && room.phase==='lobby',409,'房间已满或对局已开始。');
     room.botSeats.delete(seat);
     room.seats[seat] = newSeat(); room.activeAt = Date.now();
+    resetLink(room);
     broadcast(room); json(res,201,seatReply(req,room,seat)); return;
   }
   const seat = authorize(req,room), actor = room.seats[seat];

@@ -24,8 +24,11 @@
     orchard: ['蜜桃果园', 'Peach Orchard'],
     lava: ['熔岩工坊', 'Ember Works'],
   };
-  const modes = {practice: '单人练习', team: '组队战', solo: '大乱斗', duo: '双人合作', versus: '双人对战', four: '四人乱斗'};
-  const names = ['赤狐', '蓝獭', '金雀', '青蛙'];
+  const modes = {practice: '单人练习', team: '组队战', solo: '大乱斗', duo: '双人合作', versus: '双人对战', three: '三人乱斗', four: '四人乱斗', lan: '局域网混战', teams: '组队 2v2'};
+  const roomNames = {versus:'双人房', duo:'双人合作房', three:'三人房', four:'四人房', lan:'局域网房间', teams:'2v2 房间'};
+  const freeModes=['versus','three','four'];
+  const teamNames=['红队','蓝队'];
+  const names = ['卷卷', '一一', '泡泡', '嘿嘿'];
   const itemGuide = {
     capacity: ['水泡 +1', '多放一个水泡，最多可同时放置 5 个。'],
     power: ['炸弹', '拾取后，水柱向四个方向各延伸 1 格，最远 8 格。'],
@@ -42,6 +45,7 @@
     KeyW: [0,0,-1], KeyS: [0,0,1], KeyA: [0,-1,0], KeyD: [0,1,0],
   };
   const duoKeys = {...teamKeys, ArrowUp: [1,0,-1], ArrowDown: [1,0,1], ArrowLeft: [1,-1,0], ArrowRight: [1,1,0]};
+  const sharedActions={KeyF:0,KeyM:1}, singleActions={Space:0};
   const pressed = new Map();
   const drops = new Set();
   const dpad = $('dpad');
@@ -55,8 +59,12 @@
   const net = window.BubbleNet;
   const offline = location.protocol === 'file:';
   const nativeHost = /\bBubbleArcadeHost\b/.test(navigator.userAgent);
-  let onlineView = !offline;
+  const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)');
+  const mobileBrowser = /Android|iPad|iPhone|iPod|Mobile/i.test(navigator.userAgent) ||
+    (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+  const canShareKeyboard = () => desktopPointer.matches && !mobileBrowser && !nativeHost;
   let netMode = 'versus';
+  let lastFreeMode = 'versus';
   let busy = false;
   let roomStatus = '';
   let lobbySignature = '';
@@ -65,7 +73,10 @@
   let interpolation = null;
   let visualGame = null;
   const mySeat = () => net?.session?.seat ?? 0;
-  const sharedKeyboard = () => !onlineView && (mode === 'duo' || mode === 'versus');
+  const sharedKeyboard = () => !net.session && phase !== 'ready' && (mode === 'duo' || mode === 'versus');
+  const playerAtSeat = id => game.players.find(player => player.id === id);
+  const selectedBots = () => Array.from({length:Number($('lan-bots').value)}, (_,i) => i+1);
+  const lanTeams = () => document.querySelector('[name="lan-rule"]:checked').value==='teams';
   let audio, music;
   let soundEnabled = true;
   let resumeAfterPanels = false;
@@ -147,8 +158,10 @@
   }
 
   function newGame() {
-    const botSeats=net.session ? net.state?.players.filter(p=>p.bot).map(p=>p.seat) : undefined;
-    game = BubbleGame.createGame({mode, map, botSeats, sound:playSound});
+    const roomSeats=net.state?.players;
+    const botSeats=net.session ? roomSeats?.filter(p=>p.bot).map(p=>p.seat) : mode==='lan' ? selectedBots() : undefined;
+    const seats=roomSeats?.filter(p=>p.occupied && !p.bot).map(p=>p.seat);
+    game = BubbleGame.createGame({mode, map, seats, botSeats, sound:playSound});
     inspectedSeat=null;
     emotes.clear();
     rosterState='';inventoryState='';
@@ -157,32 +170,42 @@
 
   function updateRoster() {
     const selected=inspectedSeat??mySeat();
-    const state=game.players.map(p=>[p.alive,!!p.trapped,p.items,p.bot,p.shield>0,
+    const state=game.players.map(p=>[p.id,p.alive,!!p.trapped,p.items,p.bot,p.shield>0,
       ...BubbleGame.itemTypes.map(type=>p.pickups?.[type] || 0)].join(':')).join('|')+'|'+selected+'|'+mySeat();
     if(state===rosterState)return;
     rosterState=state;
     const roster=$('roster');
     while(roster.children.length>game.players.length)roster.lastElementChild.remove();
-    for(const p of game.players) {
-      const status=!p.alive?'出局':p.trapped?'受困':p.shield>0?'护盾':p.bot?'机器人':p.id===mySeat()?'你':'玩家';
-      let el=roster.children[p.id];
-      if(!el) {
+    for(const [position,p] of game.players.entries()) {
+      const status=!p.alive?'出局':p.trapped?'受困':p.shield>0?'护盾':p.bot?'机器人':mode==='teams'?teamNames[p.team]:p.id===mySeat()?'你':'玩家';
+      const teamLabel=mode==='teams' ? (p.id===mySeat()?'你':p.team===playerAtSeat(mySeat())?.team?'队友':'对手') : '';
+      let el=roster.children[position];
+      if(el?.dataset.seat!==String(p.id)) {
+        const previous=el;
         el=document.createElement('button');el.type='button';el.dataset.seat=p.id;
         const av=document.createElement('canvas');av.width=96;av.height=96;av.className='avatar';av.setAttribute('aria-hidden','true');
         const text=document.createElement('span'), name=document.createElement('b'), count=document.createElement('span');
-        name.textContent='P'+(p.id+1);count.className='picked';
+        count.className='picked';
         el.setAttribute('aria-controls','bag-dialog');text.append(name,document.createElement('small'));
-        el.append(av,text,count);roster.append(el);BubbleArt.drawPortrait(av,p.id,{face:true});
+        el.append(av,text,count);
+        if(previous)previous.replaceWith(el);else roster.append(el);
+        BubbleArt.drawPortrait(av,p.id,{face:true});
       }
-      const display=[status,p.items,p.id===selected,p.bot].join('|');
+      const display=[status,p.items,p.id===selected,p.bot,teamLabel].join('|');
       if(el.dataset.display===display)continue;
       el.dataset.display=display;
       el.dataset.bot=String(p.bot);
       el.className='player'+(!p.alive?' dead':p.trapped?' trapped':'');
       el.setAttribute('aria-pressed',String(p.id===selected));
-      el.querySelector('small').textContent=status;
-      el.lastElementChild.textContent='拾取 '+p.items;
-      el.title=names[p.id]+(p.bot && status!=='机器人'?' · 机器人':'')+' · '+status+' · 查看道具口袋';
+      el.querySelector('b').textContent='P'+(p.id+1);
+      el.querySelector('small').textContent=teamLabel || status;
+      el.lastElementChild.textContent=teamLabel && (!p.alive || p.trapped || p.shield>0) ? status : '拾取 '+p.items;
+      const identity=['P'+(p.id+1)+' '+names[p.id]];
+      if(teamLabel)identity.push(teamNames[p.team],teamLabel);
+      if(p.bot && status!=='机器人')identity.push('机器人');
+      if(!identity.includes(status))identity.push(status);
+      el.title=identity.concat('拾取 '+p.items+' 件','查看道具口袋').join(' · ');
+      el.setAttribute('aria-label',el.title);
     }
     updateFieldInventory();
   }
@@ -215,11 +238,12 @@
   function updateFieldInventory() {
     const hud=$('field-inventory');
     const roomCapacity=net.session ? net.state?.players.length || 0 : 0;
-    const participants=game.players.filter(p=>!p.bot || p.id<roomCapacity);
+    const participants=game.players.filter(p=>mode==='lan' || mode==='teams' || !p.bot || p.id<roomCapacity);
     const ownIndex=participants.findIndex(p=>p.id===mySeat());
     if(ownIndex>0)participants.unshift(participants.splice(ownIndex,1)[0]);
     const seats=participants.map(p=>[p.id,p.bot,!!net.session && p.id===mySeat()].join(':')).join(',');
     if(hud.dataset.seats!==seats) {
+      document.body.classList.toggle('multi-inventory',participants.length>=3);
       hud.replaceChildren(...participants.map(createPickupRow));
       hud.dataset.seats=seats;
     }
@@ -246,7 +270,7 @@
   }
 
   function updatePocket() {
-    const p=game.players[inspectedSeat??mySeat()] || game.players[0];
+    const p=playerAtSeat(inspectedSeat??mySeat()) || game.players[0];
     const shield=Math.ceil(p.shield || 0);
     const key=[p.id,p.bot,p.items,p.needles,shield,p.power,p.capacity,p.speed,...Object.keys(itemGuide).map(type=>p.pickups?.[type]||0)].join('|');
     if(key===inventoryState)return;
@@ -266,25 +290,26 @@
   }
 
   function updateScores() {
-    const scoreboard=$('scoreboard'), practice=mode==='practice';
+    const scoreboard=$('scoreboard'), practice=game.timeLeft===null;
     if(scoreboard.classList.contains('practice')!==practice) {
       scoreboard.classList.toggle('practice',practice);
       scoreboard.setAttribute('aria-label',practice?'单人练习已用时间':'本局击败数和剩余时间');
     }
     if(practice)return;
-    const teamPlay=mode==='duo'||mode==='team';
-    const own=game.players[mode==='four'?mySeat():0];
+    const teamPlay=mode==='duo'||mode==='team'||mode==='teams';
+    const bySeat=mode==='three'||mode==='four'||mode==='lan';
+    const own=bySeat ? playerAtSeat(mySeat()) || game.players[0] : game.players[0];
     const leader=game.players.filter(p=>p!==own).reduce((best,p)=>p.kos>best.kos?p:best);
     const sides=teamPlay ? [0,1].map(team=>game.players.filter(p=>p.team===team).reduce((sum,p)=>sum+p.kos,0)) :
       [own.kos,leader.kos];
-    const labels=teamPlay?['一队','二队']:mode==='four'?['你 · P'+(own.id+1),'最高对手 · P'+(leader.id+1)]:
+    const labels=teamPlay?teamNames:bySeat?['你 · P'+(own.id+1),'最高对手 · P'+(leader.id+1)]:
       mode==='solo'?['P1','最高对手']:['P1','P2'];
     for(const [i,id] of ['score-home','score-away'].entries()) {
       const node=$(id);
       if(node.dataset.label===labels[i] && node.dataset.score===String(sides[i]))continue;
       const emblem=document.createElement('canvas'), score=document.createElement('b');
       emblem.setAttribute('aria-hidden','true');
-      if(mode==='four'){
+      if(bySeat){
         emblem.width=emblem.height=64;BubbleArt.drawPortrait(emblem,i?leader.id:own.id,{face:true});
       }else icon(emblem,i?'away':'home');
       score.textContent=sides[i];node.replaceChildren(emblem,score);
@@ -296,14 +321,14 @@
   let introText='';
   function updateRoundIntro() {
     const node=$('round-intro');
-    const showIntro=phase==='playing' && mode!=='practice';
+    const showIntro=phase==='playing' && game.timeLeft!==null;
     const value=showIntro && game.countdown>0 ? String(Math.ceil(game.countdown)) :
       showIntro && game.stats.elapsed<.42 ? 'GO!' : '';
     if(value===introText)return;
     introText=value;node.hidden=!value;
     if(!value)return;
     $('round-digit').textContent=value;
-    const label=value==='GO!'?'开战！':sharedKeyboard()?'看好 1P 和 2P 的位置':'你是 '+(mySeat()+1)+'P · '+names[mySeat()];
+    const label=value==='GO!'?'开战！':sharedKeyboard()?'P1 · WASD + F　P2 · 方向键 + M':'你是 '+(mySeat()+1)+'P · '+names[mySeat()];
     $('round-call').textContent=label;
     announce(value==='GO!'?'开战':value+'，'+label);
     playSound(value==='GO!'?'go':'count');
@@ -313,15 +338,15 @@
     syncMusic();
     if(document.body.dataset.mode!==mode)document.body.dataset.mode=mode;
     updateRoundIntro();
-    const practice=mode==='practice';
+    const practice=game.timeLeft===null;
     const seconds=practice?Math.floor(game.stats.elapsed):Math.max(0,Math.ceil(game.timeLeft));
     const time=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
     if($('clock').textContent!==time) $('clock').textContent=time;
     $('clock').parentElement.classList.toggle('urgent',!practice && seconds<=15);
     updateRoster();updateScores();
     if ($('bag-dialog').open) updatePocket();
-    const p=game.players[mySeat()] || game.players[0];
-    const localName=names[p.id], teams=mode==='duo'||mode==='team';
+    const p=playerAtSeat(mySeat()) || game.players[0];
+    const localName=names[p.id], teams=mode==='duo'||mode==='team'||mode==='teams';
     const spawn=mode==='versus' && p.id===1?'右上角':['左上角','左下角','右上角','右下角'][p.id];
     const playerStatus=!p.alive?(teams && !game.result?'你已出局，队友仍可争取胜利。':'你已出局。'):p.trapped?
       (p.needles?'你被困住了，按放泡键使用自救针。':teams?'你被困住了，等待队友救援。':'你被水泡困住了！'):(p.id+1)+'P '+localName+' · 出生在'+spawn;
@@ -385,16 +410,17 @@
   }
   function changePhase(value) {
     clearInput(); phase=value;document.body.dataset.phase=phase;updateRoundIntro();syncMusic();
-    const practice=mode==='practice';
+    $('board').setAttribute('aria-label',sharedKeyboard()?'本地双人场地。P1 用 WASD 移动、F 放泡或自救。P2 用方向键移动、M 放泡或自救。':'游戏场地，方向键移动，空格放水泡或用自救针。');
+    const practice=game.timeLeft===null;
     $('field-pause').hidden=phase!=='playing';
     $('match-room').hidden=!net.session || phase==='ready';
     if(phase!=='ready') {
-      for(const id of ['map-dialog','lan-dialog']) if($(id).open) $(id).close();
+      for(const id of ['map-dialog','lan-dialog','local-duo-dialog']) if($(id).open) $(id).close();
     }
     if(phase==='playing' && $('room-panel').open)$('room-panel').close();
     if(phase==='playing')window.scrollTo(0,0);
     $('setup').hidden=phase!=='ready';$('live-panel').hidden=phase==='ready';
-    $('setting-title').lastElementChild.textContent=phase==='ready'?'对局设置':'对局信息';
+    $('setting-title').lastElementChild.textContent=phase==='ready'?'联机对战':'对局信息';
     $('live-desc').textContent=maps[map][0]+' · '+modes[mode];
     $('board-overlay').hidden=phase==='ready'||phase==='playing';
     const resumeLabel=practice?'继续练习':'继续对战';
@@ -403,10 +429,10 @@
     $('field-pause').title=pauseLabel;
     $('field-pause').setAttribute('aria-label',pauseLabel);
     $('pause').textContent=phase==='paused'?resumeLabel:phase==='ended'?restartLabel:pauseLabel;
-    $('practice-restart').hidden=!practice || phase!=='paused';
+    $('practice-restart').hidden=!practice || !!net.session || phase!=='paused';
     if(phase==='paused'||phase==='ended') {
       const outcome=BubbleGame.outcomeFor(game,mySeat());
-      const own=game.players[mySeat()] || game.players[0];
+      const own=playerAtSeat(mySeat()) || game.players[0];
       const resultTitle=practice?'练习结束':({win:'你赢了！',lose:'惜败，再来一局？',draw:'平局！'}[outcome]);
       $('overlay-title').textContent=phase==='paused'?(practice?'练习暂停':'对局暂停'):resultTitle;
       const summary='用时 '+Math.ceil(game.stats.elapsed)+' 秒 · 拾取 '+own.items+' 件';
@@ -420,14 +446,9 @@
 
   function startGame() {
     unlockAudio();
-    if(onlineView) {
-      if(offline){$('offline-tip').hidden=false;return;}
-      if(net.session)roomAction(()=>net.start());
-      else roomAction(()=>net.create({mode:netMode,map}));
-      return;
-    }
+    if(net.session){roomAction(()=>net.start());return;}
     newGame();changePhase('playing');lastTime=0;
-    playSound('start');announce((mode==='practice'?'练习':'对战')+'开始，你是左上角的'+names[0]+'。');
+    playSound('start');announce((game.timeLeft===null?'练习':'对战')+'开始，你是左上角的'+names[0]+'。');
     $('board').focus({preventScroll:true});
     if(window.innerWidth<=740)$('arena').scrollIntoView({block:'start'});
   }
@@ -444,12 +465,8 @@
   }
   function returnLobby() {
     if(net?.session){if(mySeat()===0)roomAction(()=>net.lobby());else showMessage('请等房主返回房间，或点「离开」退出。');return;}
-    if(mode==='practice'){
-      selectView(!offline);
-      $('practice-start').focus({preventScroll:true});
-      return;
-    }
-    newGame();changePhase('ready');$('settings-open').focus({preventScroll:true});
+    const entry=sharedKeyboard()?'local-duo-open':'lan-open';
+    resetLobby();$(entry).focus({preventScroll:true});
   }
   function openPanel(id) {
     const panel=$(id), previous=document.querySelector('dialog[open]');
@@ -462,7 +479,7 @@
   }
   function openHelp(){
     $('guide-keys').textContent=sharedKeyboard()
-      ? '1P 用 WASD 移动、空格放泡。2P 用方向键移动、回车放泡。Esc 暂停或继续。'
+      ? 'P1 用 WASD 移动、F 放泡或自救。P2 用方向键移动、M 放泡或自救。Esc 暂停或继续。'
       : '用方向键或 WASD 移动，空格放泡或用自救针，Esc 暂停。触屏用左侧十字键移动，右手同时放泡。';
     openPanel('guide-dialog');
   }
@@ -513,12 +530,16 @@
     element.hidden=!message;
     const notice=$('field-notice');
     notice.textContent=message || '';
-    notice.hidden=!message || $('room-panel').open;
+    notice.hidden=!message || $('room-panel').open || $('lan-dialog').open;
+    if($('lan-dialog').open) {
+      $('lan-error').textContent=message || '';
+      $('lan-error').hidden=!message;
+    }
   }
 
   function renderTransport() {
     const route=net.transport || {kind:'server'};
-    const names={direct:'设备直连', 'bot-host':'本机对战 · 三名电脑', 'local-server':'本机服务器入口', 'lan-server':'局域网服务器', server:'房间服务器'};
+    const names={direct:'设备直连', 'bot-host':'本机对战', 'local-server':'本机服务器入口', 'lan-server':'局域网服务器', server:'房间服务器'};
     if(net.state?.lanHosted) {
       names['local-server']='本机房间服务器';
       names.server='房主电脑';
@@ -567,7 +588,8 @@
       }
       const kind=player.bot?'bot':player.connected?'human':player.occupied?'offline':'empty';
       row.dataset.kind=kind;
-      row.querySelector('b').textContent=id+' '+(player.occupied?names[player.seat]:'空位');
+      const team=netMode==='teams' ? teamNames[Math.floor(player.seat/2)]+' · ' : '';
+      row.querySelector('b').textContent=team+id+' '+(player.occupied?names[player.seat]:'空位');
       const footer=row.querySelector('.seat-status'), label=footer.firstElementChild;
       const editing=canManage && player.seat>0 && (player.bot || !player.occupied);
       const role=player.seat===0?'房主':'玩家';
@@ -605,81 +627,77 @@
     const session=net?.session, state=net?.state;
     const guest=!!session && session.seat!==0;
     const seats=state?.players || [];
-    const capacity=netMode==='four'?4:2;
+    const capacity=BubbleGame.roomCapacities[netMode];
+    const flex=netMode==='lan' || !!state?.lanMode;
+    const teams=netMode==='teams';
     const present=seats.filter(p=>p.bot || p.connected).length;
-    const missing=!!session && present<capacity;
+    const needed=flex || teams ? seats.filter(p=>p.occupied).length : capacity;
+    const missing=!!session && (!present || present<needed);
     const reconnecting=roomStatus==='reconnecting' && !!session;
     $('lan-open').hidden=!!session;
     $('lan-open').disabled=busy;
+    $('local-duo-open').hidden=!!session || !canShareKeyboard();
+    $('local-duo-open').disabled=busy;
     $('lan-host-local').hidden=!net.localLobby;
     $('lan-host-local').disabled=busy;
     $('lan-host-public').hidden=net.localLobby;
     $('lan-host-tip').hidden=!net.localLobby;
     $('lan-join-form').hidden=nativeHost || !!session;
-    $('lan-web-option').hidden=offline || net.localLobby || !!session;
-    $('lan-web-duo').disabled=busy;
-    $('play-tabs').hidden=!!session;
-    $('local-tab').setAttribute('aria-pressed',String(!onlineView));
-    $('net-tab').setAttribute('aria-pressed',String(onlineView));
-    $('local-modes').hidden=onlineView;
-    $('room-modes').hidden=!onlineView;
-    $('room-modes').disabled=guest || busy || reconnecting;
-    const needsFour=seats.some(p=>p.seat>=2 && p.occupied && !p.bot);
+    $('room-rules').hidden=offline;
+    $('room-rules').disabled=$('room-modes').disabled=guest || busy || reconnecting;
+    $('room-modes').hidden=teams || flex || offline;
+    for(const radio of document.querySelectorAll('[name="room-rule"]')) radio.checked=radio.value===(teams?'teams':'ffa');
+    $('team-rule-hint').hidden=!teams || offline;
     for(const radio of document.querySelectorAll('[name="room-mode"]')){
       radio.checked=radio.value===netMode;
-      radio.disabled=needsFour && radio.value!=='four';
-      radio.parentElement.title=radio.disabled?'P3、P4 的真人玩家离房后可以切换双人玩法':'';
+      radio.disabled=seats.some(p=>p.occupied && !p.bot && p.seat>=BubbleGame.roomCapacities[radio.value]);
+      radio.parentElement.title=radio.disabled?'此玩法的席位数不足以容纳已入座的玩家':'';
     }
     $('map-permission').hidden=!guest;
     $('map-open').lastElementChild.textContent=guest?'查看地图':'切换地图';
     document.querySelectorAll('.map-tile').forEach(b=>b.disabled=guest || busy || reconnecting);
-    $('offline-tip').hidden=!(onlineView && offline);
-    $('join-form').hidden=!onlineView || offline || !!session;
+    $('offline-tip').hidden=!offline;
+    $('join-form').hidden=offline || !!session;
     $('join-form').querySelector('button').disabled=busy;
     $('room-banner').hidden=!session;
     $('match-room').hidden=!session || phase==='ready';
     renderTransport();
-    $('local-tab').disabled=busy;
-    $('net-tab').disabled=busy;
     $('back-lobby').hidden=guest;
     $('back-lobby').textContent=session?'返回房间换地图':'返回大厅';
     if(session) {
       $('room-code').textContent=session.code;
-      $('room-name').textContent=(capacity===4?'四人房':'双人房')+' · '+present+'/'+capacity;
+      $('room-name').textContent=roomNames[netMode]+' · '+present+'/'+capacity;
       renderInvites(session);
       renderRoomSeats(seats,session,!guest && state?.phase==='lobby',busy || reconnecting);
       $('bot-invite-tip').hidden=state?.phase!=='lobby' || !seats.some(p=>p.bot);
     }
-    let action=mode==='practice'?'开始练习':'开始对战';
-    if(onlineView) {
-      if(offline) action='请先启动联机服务';
-      else if(!session)action=capacity===4?'创建四人房':'创建双人房';
-      else if(reconnecting)action='正在重连…';
-      else if(missing)action='等待入座 · '+present+'/'+capacity;
-      else if(guest)action='等待房主开局';
-    }
+    let action='开始游戏';
+    if(!session)action='创建'+roomNames[netMode];
+    else if(reconnecting)action='正在重连…';
+    else if(missing)action='等待入座 · '+present+'/'+needed;
+    else if(guest)action='等待房主开局';
     $('start-label').textContent=action;
-    $('start').disabled=busy || guest || missing || reconnecting || (onlineView&&offline);
-    $('practice-start').hidden=!!session;
+    $('start').hidden=offline;
+    $('start').disabled=busy || guest || missing || reconnecting || offline;
+    $('room-map-open').closest('.map-group').hidden=offline;
     $('practice-start').disabled=busy;
-    $('settings-open').textContent=session?'我的房间':offline?'本地对局':'好友联机';
+    $('settings-open').textContent=session?'我的房间':'联机对战';
     $('settings-open').disabled=busy;
+    if(phase==='ready')$('setting-title').lastElementChild.textContent=flex?'局域网模式':'联机对战';
     $('pause').disabled=$('overlay-primary').disabled=busy || (!!session && (missing || reconnecting || (guest && phase==='ended')));
     if(guest && phase==='ended') $('pause').textContent=$('overlay-primary').textContent='等待房主再来一局';
     if(phase==='paused' && session && state?.reason==='disconnect') {
       $('overlay-title').textContent=missing?'等待好友重连':'好友已重连';
-      $('overlay-text').textContent=missing?'对局已保留，等待好友返回（'+present+'/'+capacity+'）。':'玩家已到齐，可以继续对战。';
+      $('overlay-text').textContent=missing?'对局已保留，等待好友返回（'+present+'/'+needed+'）。':'玩家已到齐，可以继续对战。';
     }
   }
 
-  function selectView(chooseOnline, startLocal=false) {
-    if(net?.session && !chooseOnline)return;
-    onlineView=chooseOnline;
-    mode=onlineView ? netMode : document.querySelector('[name="mode"]:checked').value;
+  function resetLobby() {
+    if(netMode==='lan')netMode='versus';
+    mode=netMode;
     interpolation=null;visualGame=null;
     showMessage('');
-    if(startLocal)startGame();
-    else {newGame();changePhase('ready');}
+    newGame();changePhase('ready');
     renderRoomControls();
   }
 
@@ -720,9 +738,7 @@
   function handleRoom(state) {
     if(!state || !net.session)return;
     const oldMode=mode,oldMap=map;
-    onlineView=true;netMode=mode=state.mode;map=state.map;
-    const radio=document.querySelector('[name="room-mode"][value="'+mode+'"]');
-    if(radio)radio.checked=true;
+    netMode=mode=state.mode;map=state.map;
     const incoming=state.phase==='lobby'?'ready':state.phase;
     const firstRoom=lobbySignature==='';
     const freshRound=state.round!==roomRound;
@@ -739,7 +755,11 @@
       if(!visualGame || freshRound)visualGame={};
       game=state.game;
       if(!interpolation)Object.assign(visualGame,game);
-    } else if(phaseChange||oldMode!==mode||oldMap!==map||state.players.some(p=>!!p.bot!==game?.players[p.seat]?.bot)) {
+    } else if(phaseChange || oldMode!==mode || oldMap!==map || state.players.some(p=>{
+      const player=playerAtSeat(p.seat);
+      const bot=p.bot || (mode==='teams' && !p.occupied);
+      return (mode==='lan' && p.occupied!==!!player) || !!bot!==!!player?.bot;
+    })) {
       interpolation=null;visualGame=null;newGame();
     }
     roomRound=state.round;
@@ -777,7 +797,7 @@
     lastSound=null;roomRound=null;roomStatus='';lobbySignature='';
     $('invite-link').hidden=true;
     $('switch-invite').hidden=true;conflictingInvite='';
-    selectView(true);
+    resetLobby();
     if(!offline && location.search) {
       const url=new URL(location.href);url.searchParams.delete('room');history.replaceState(null,'',url);
     }
@@ -797,8 +817,6 @@
     });
   }
 
-  $('local-tab').addEventListener('click',()=>selectView(false));
-  $('net-tab').addEventListener('click',()=>selectView(true));
   function openRoom(){
     openPanel('room-panel');
     // The Mac may have switched Wi-Fi since this room was created.
@@ -808,20 +826,19 @@
     $('lan-error').hidden=true;
     $('lan-address').removeAttribute('aria-invalid');
     if (invite) $('lan-address').value=invite;
-    if (nativeHost) $('lan-host-tip').textContent='在这台 Mac 建房后，点窗口上的「邀请好友」。若要加入另一台房主电脑，请用 Safari 打开对方的邀请链接。';
+    if (nativeHost) $('lan-host-tip').textContent='创建房间后，点窗口上的「邀请好友」。加入另一台 Mac 的房间时，用 Safari 打开对方的邀请链接。';
     openPanel('lan-dialog');
   }
   $('lan-open').addEventListener('click',()=>openLan());
-  $('lan-host-local').addEventListener('click',()=>{
-    if (!net.session && !onlineView) selectView(true);
-    openRoom();
+  $('lan-rules').addEventListener('change',()=>{
+    const teams=lanTeams();
+    $('lan-bots-label').hidden=$('lan-bots').hidden=teams;
+    $('lan-team-hint').hidden=!teams;
   });
-  $('lan-web-duo').addEventListener('click',()=>{
-    if (busy || net.session || offline || net.localLobby) return;
-    netMode='versus';
-    selectView(true);
-    openRoom();
-    startGame();
+  $('lan-host-local').addEventListener('click',()=>{
+    if(net.session || !net.localLobby)return;
+    const options=lanTeams() ? {mode:'teams',map,lanMode:true} : {mode:'lan',map,botSeats:selectedBots().map(seat=>4-seat)};
+    roomAction(()=>net.create(options));
   });
   $('lan-join-form').addEventListener('submit',e=>{
     e.preventDefault();
@@ -836,17 +853,13 @@
     }
     const room=invitation.searchParams.get('room');
     if (invitation.origin===location.origin) {
-      if (!onlineView) selectView(true);
       openRoom();
       if (room) roomAction(()=>net.join(room));
     } else {
       location.assign(invitation.href);
     }
   });
-  $('settings-open').addEventListener('click',()=>{
-    if (!offline && !net.session && !onlineView) selectView(true);
-    openRoom();
-  });
+  $('settings-open').addEventListener('click',openRoom);
   $('match-room').addEventListener('click',openRoom);
   $('field-pause').addEventListener('click',pause);
   $('friends-link').addEventListener('click',openRoom);
@@ -868,11 +881,25 @@
       if(phase==='playing')$('board').focus({preventScroll:true});
     });
   }
-  document.querySelectorAll('[name="room-mode"]').forEach(r=>r.addEventListener('change',e=>{
-    const selected=e.target.value;
+  function changeRoomMode(selected) {
     if(net.session)roomAction(()=>net.configure({mode:selected,map}));
     else {netMode=mode=selected;newGame();renderRoomControls();}
-  }));
+  }
+  $('room-modes').addEventListener('change',event=>{
+    lastFreeMode=event.target.value;
+    changeRoomMode(lastFreeMode);
+  });
+  $('room-rules').addEventListener('change',event=>{
+    if(event.target.value==='teams'){
+      if(freeModes.includes(netMode))lastFreeMode=netMode;
+      changeRoomMode('teams');
+    }else if(net.state?.lanMode)changeRoomMode('lan');
+    else {
+      const humans=net.state?.players.filter(p=>p.occupied && !p.bot) || [];
+      const fits=variant=>humans.every(p=>p.seat<BubbleGame.roomCapacities[variant]);
+      changeRoomMode(fits(lastFreeMode)?lastFreeMode:freeModes.find(fits));
+    }
+  });
   $('room-seats').addEventListener('click',e=>{
     const button=e.target.closest('button[data-bot-seat]');
     if(button && !button.disabled)roomAction(()=>net.configure({botSeat:Number(button.dataset.botSeat),bot:button.dataset.bot==='true'}));
@@ -921,7 +948,7 @@
   net.on('invites',renderInvites);
   net.on('transport',renderTransport);
   function showEmote({seat,id}) {
-    if(!Object.hasOwn(emoticons,id) || !game?.players[seat])return;
+    if(!Object.hasOwn(emoticons,id) || !playerAtSeat(seat))return;
     emotes.set(seat,{id,until:performance.now()+2300});
     announce(names[seat]+'：'+emoticons[id]);
     if(phase==='paused')paint(game.stats.elapsed);
@@ -1015,14 +1042,26 @@
     dialog.showModal();
     dialog.querySelector('.map-tile[aria-pressed="true"]:enabled')?.focus();
   });
-  document.querySelectorAll('[name="mode"]').forEach(r=>r.addEventListener('change',e=>{if(phase==='ready'){mode=e.target.value;newGame();renderRoomControls();}}));
-  $('start').addEventListener('click',startGame);
-  $('practice-start').addEventListener('click',()=>{
-    if(busy || net.session || phase!=='ready')return;
-    document.querySelector('[name="mode"][value="practice"]').checked=true;
-    selectView(false,true);
+  $('start').addEventListener('click',()=>{
+    if(net.session)startGame();
+    else if(!offline){unlockAudio();roomAction(()=>net.create({mode:netMode,map}));}
   });
-  $('practice-restart').addEventListener('click',()=>{if(mode==='practice' && phase==='paused')startGame();});
+  function playLocal(variant){
+    if(busy || net.session || phase!=='ready')return;
+    mode=variant;startGame();
+  }
+  $('practice-start').addEventListener('click',()=>playLocal(lanTeams()?'teams':'lan'));
+  desktopPointer.addEventListener('change',()=>{
+    renderRoomControls();
+    if(!canShareKeyboard() && $('local-duo-dialog').open)$('local-duo-dialog').close();
+  });
+  $('local-duo-open').addEventListener('click',()=>{
+    if(canShareKeyboard() && !net.session)openPanel('local-duo-dialog');
+  });
+  $('local-duo-start').addEventListener('click',()=>{
+    if(canShareKeyboard())playLocal(document.querySelector('[name="local-duo-rule"]:checked').value);
+  });
+  $('practice-restart').addEventListener('click',()=>{if(!net.session && game.timeLeft===null && phase==='paused')startGame();});
   $('pause').addEventListener('click',()=>phase==='ended'?startGame():phase==='playing'?pause():resume());
   $('overlay-primary').addEventListener('click',()=>phase==='ended'?startGame():resume());
   $('back-lobby').addEventListener('click',returnLobby);
@@ -1036,14 +1075,16 @@
   document.querySelectorAll('[data-help]').forEach(b=>b.addEventListener('click',openHelp));
 
   window.addEventListener('keydown',e=>{
-    if(document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey)return;
+    if(e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || document.querySelector('dialog[open]'))return;
     if(!$('emote-menu').hidden && e.code==='Escape'){e.preventDefault();closeEmotes();$('emote-toggle').focus();return;}
     if(e.code==='Escape' && (phase==='playing'||phase==='paused')){e.preventDefault();if(!e.repeat){if(phase==='playing')pause();else resume();}return;}
     if(phase!=='playing')return;
-    const movement=(sharedKeyboard()?duoKeys:teamKeys)[e.code];
-    const bomb=e.code==='Space'?0:sharedKeyboard()&&(e.code==='Enter'||e.code==='NumpadEnter')?1:null;
-    if(!movement && bomb===null)return;
-    if((e.code==='Space'||e.code==='Enter') && e.target.closest?.('button,a,select,input'))return;
+    if(e.target.closest?.('input,textarea,select,[contenteditable="true"]'))return;
+    const shared=sharedKeyboard();
+    const movement=(shared?duoKeys:teamKeys)[e.code];
+    const bomb=(shared?sharedActions:singleActions)[e.code];
+    if(!movement && bomb===undefined)return;
+    if(bomb!==undefined && e.target.closest?.('button,a'))return;
     e.preventDefault();if(e.repeat)return;
     if(movement)pressed.set(e.code,movement);else drops.add(bomb);
     sendRoomInput();
@@ -1118,7 +1159,7 @@
     if(event.detail===0)tapDrop();
   });
   buildGallery();
-  selectView(onlineView);
+  resetLobby();
   loading.hidden=true;
   requestAnimationFrame(frame);
   if(!offline) connectOnOpen();

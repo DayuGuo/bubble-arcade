@@ -137,7 +137,7 @@
     }
     return {send, receive, close};
   }
-  const api = {rulesVersion:3, hz, historySize, neutral, encode, advance, replay, sendFinalCheckpoint, snapshot, connect};
+  const api = {rulesVersion:4, hz, historySize, neutral, encode, advance, replay, sendFinalCheckpoint, snapshot, connect};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BubblePeer = api;
 })(typeof window !== 'undefined' ? window : globalThis);

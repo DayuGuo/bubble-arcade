@@ -7,6 +7,8 @@
   let movement = {dx:0, dy:0}, lastSent = {dx:0, dy:0}, pendingDrops = 0;
   let inputInFlight = 0, inputAck = 0, dropTotal = 0, lastSentAt = 0, inputTimer = null;
 
+  let inputCredits = 2;
+
   const P = window.BubblePeer;
   // Bump this capability if the deterministic simulation or step encoding changes.
   const replayVersion = P?.rulesVersion;
@@ -102,7 +104,8 @@
     finally { if (pingSession===target) pingSession=null; }
   }
   function ensureLink(next) {
-    if (next.lanHosted || next.players.length!==2 || !P || next.rules!==replayVersion || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
+    const eligible=next.peerEligible ?? (!next.lanHosted && next.players.length===2 && next.players.every(s=>s.connected));
+    if (!eligible || session.seat>1 || !P || next.rules!==replayVersion || !window.RTCPeerConnection || status!=='connected') {
       if (linkReport) closeLink();
       return;
     }
@@ -298,6 +301,7 @@
   function resetInput() {
     inputCycle++;
     movement = {dx:0,dy:0}; lastSent = {dx:0,dy:0};
+    inputCredits = 2;
     inputInFlight = 0; inputAck=0; dropTotal=0; pendingDrops = 0; lastSentAt = 0;
   }
   function updateState(next) {
@@ -308,7 +312,7 @@
       inputTimer=next.phase==='playing' ? setInterval(sendInput,40) : null;
     }
     ensureLink(next);
-    if (((next.direct && next.players.length===2) || next.botHost) && P && next.rules===replayVersion) {
+    if ((next.direct || next.botHost) && P && next.rules===replayVersion) {
       if (!direct || direct.round!==next.round || direct.turn!==next.turn) {
         // A seat lookup on reload can predate the stream's handoff barrier.
         // Only a live producer has an input journal worth submitting.
@@ -498,7 +502,6 @@
   async function sendInput() {
     if (inputInFlight>=4 || !epoch || !session || status!=='connected' || state?.phase!=='playing') return;
     const now=performance.now();
-    if (!direct && now-lastSentAt<38) return;
     const different=movement.dx!==lastSent.dx || movement.dy!==lastSent.dy;
     if (!different && !pendingDrops && (!(movement.dx||movement.dy)||now-lastSentAt<300)) return;
     if (direct || state.direct || state.botHost) {
@@ -510,6 +513,11 @@
       }
       return;
     }
+    // A brief tap or a turn followed by a drop can leave immediately. Keep
+    // sustained traffic below the seat quota, including on high-refresh screens.
+    const credits=Math.min(2, inputCredits+(now-lastSentAt)/38);
+    if (credits<1) return;
+    inputCredits=credits-1;
     const target=session, cycle=inputCycle;
     const drop=pendingDrops>0;
     if (drop) {pendingDrops--; dropTotal++;}

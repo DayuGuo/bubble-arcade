@@ -16,14 +16,15 @@ function inspectLayout(phase) {
     return rect.left>=box.left-1 && rect.top>=box.top-1 && rect.right<=box.right+1 && rect.bottom<=box.bottom+1;
   }
   const viewport={left:0,top:0,right:innerWidth,bottom:innerHeight};
-  const ids=phase==='ready'?'#map-open,#lan-open,#practice-start,#settings-open':
+  const ids=phase==='ready'?'#map-open,#lan-open,#settings-open,#local-duo-open':
     '.player,.system-btn,.match-room,.match-pause,.clock,.pickup-row,.dpad button,#touch-drop';
   const displayed=[...document.querySelectorAll(ids)].filter(el=>el.getBoundingClientRect().width);
   for(const el of displayed) {
     if(!fits(el.getBoundingClientRect(),viewport))problems.push(el.id || el.className);
   }
   if(phase==='ready') {
-    if(displayed.length!==4)problems.push('missing lobby or map controls');
+    const desktop=matchMedia('(hover:hover) and (pointer:fine)').matches;
+    if(displayed.length!==(desktop?4:3))problems.push('missing lobby or map controls');
     return problems;
   }
   if(document.documentElement.scrollHeight>innerHeight+1 || document.documentElement.scrollWidth>innerWidth+1)problems.push('page overflow');
@@ -51,7 +52,10 @@ async function sweep(browser, origin, touch) {
     try {
       await page.goto(origin);
       await page.locator('#loading-art').waitFor({state:'hidden'});
-      if(phase==='practice')await page.locator('#practice-start').click();
+      if(phase==='practice'){
+        await page.locator('#lan-open').click();
+        await page.locator('#practice-start').click();
+      }
       if(phase==='four') {
         await page.locator('#settings-open').click();
         await page.locator('label:has([name="room-mode"][value="four"])').click();

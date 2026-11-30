@@ -75,6 +75,31 @@ test('room input polling runs during gameplay and stops while idle or paused', a
   await net.leave();
 });
 
+test('a fast turn and drop leave together, with further input coalesced to the latest direction', async () => {
+  let now=100;
+  const state={code:'ABC234',phase:'playing',players:[],turn:1,revision:1};
+  const {net,event,commands,timers}=browserRoom(state,null,{performance:{now:()=>now}});
+  const inputs=()=>commands.filter(command=>command.action==='input').map(command=>command.data);
+  await net.reconnect();
+  await event('welcome',{epoch:2});
+  net.setInput({dx:1});
+  now+=4;
+  net.setInput({dy:1,drop:true});
+  assert.deepEqual(inputs().map(p=>[p.dx,p.dy,p.dropTotal]),[[1,0,0],[0,1,1]]);
+
+  // Releasing both controls must eventually send a neutral state. Repeated
+  // animation-frame polls should not duplicate the one-shot action.
+  net.setInput({dx:-1});
+  net.setInput({});
+  assert.equal(inputs().length,2);
+  now+=36;
+  await timers.get(40)();
+  await timers.get(40)();
+  assert.deepEqual(inputs().map(p=>[p.seq,p.dx,p.dy,p.drop,p.dropTotal]),
+    [[1,1,0,false,0],[2,0,1,true,1],[3,0,0,false,1]]);
+  await net.leave();
+});
+
 test('only the localhost lobby uses advertised invite choices and can refresh after a Wi-Fi change', async () => {
   const state={code:'ABC234',phase:'lobby',players:[],turn:0};
   const wifi='http://192.168.1.30:4173', wired='http://10.0.2.6:4173', next='http://192.168.1.44:4173';

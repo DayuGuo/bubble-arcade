@@ -16,6 +16,7 @@
     { x: 0, y: -1, name: 'up' },
   ];
   const ITEM_TYPES = Object.freeze(['capacity', 'power', 'speed', 'shield', 'needle']);
+  const roomCapacities = Object.freeze({versus:2, duo:2, three:3, four:4, teams:4, lan:4});
   const SHIELD_TIME = 6;
   const TRAP_TIME = 4.5;
 
@@ -91,8 +92,8 @@
       }
     }
     const config = saved || options;
-    const mode = ['practice', 'team', 'solo', 'duo', 'versus', 'four'].includes(config.mode) ? config.mode : 'team';
-    const practice = mode === 'practice';
+    const mode = Object.hasOwn(roomCapacities, config.mode) || ['practice', 'team', 'solo'].includes(config.mode)
+      ? config.mode : 'team';
     const map = Object.hasOwn(MAP_HALVES, config.map) ? config.map : 'sakura';
     const sound = typeof options.sound === 'function' ? options.sound : () => {};
     const tiles = saved ? saved.tiles.map(row => [...row]) :
@@ -100,10 +101,18 @@
     const height = tiles.length, width = tiles[0].length;
     const key = (x, y) => y * width + x;
     const corners = [[1, 1], [1, height - 2], [width - 2, 1], [width - 2, height - 2]];
-    const spawns = practice ? [corners[0]] : mode === 'versus' ? [corners[0], corners[2]] : corners;
-    const freeForAll = mode === 'solo' || mode === 'versus' || mode === 'four';
-    const playerSlots = mode === 'four' ? 4 : ['duo', 'versus'].includes(mode) ? 2 : 1;
     const botSeats = Array.isArray(options.botSeats) ? options.botSeats : [];
+    const humanSeats = options.seats || [0];
+    // Room seat IDs stay stable across joins and rematches. A LAN match can
+    // include P1 and P4 without creating actors on the two unused corners.
+    let seats = [0, 1, 2, 3];
+    if (saved) seats = saved.players.map(p => p.id);
+    else if (mode === 'lan') seats = seats.filter(id => id === 0 || humanSeats.includes(id) || botSeats.includes(id));
+    else if (mode === 'practice') seats = [0];
+    else if (mode === 'versus' || mode === 'three') seats = seats.slice(0, roomCapacities[mode]);
+    const practice = seats.length === 1;
+    const freeForAll = !['team','duo','teams'].includes(mode);
+    const playerSlots = roomCapacities[mode] || 1;
     const game = {
       countdown: practice || options.countdown === 0 ? 0 : 3,
       timeLeft: practice ? null : ROUND_TIME, result: null, bombs: [], blasts: [], items: [], pushes: [],
@@ -119,17 +128,22 @@
       t ^= t + Math.imul(t ^ t >>> 7, t | 61);
       return ((t ^ t >>> 14) >>> 0) / 0x100000000;
     });
-    const players = spawns.map(([x, y], id) => ({
-      id, x: x + 0.5, y: y + 0.5, dir: 'down',
-      team: freeForAll ? id : Math.floor(id / 2),
-      bot: id >= playerSlots || (id > 0 && botSeats.includes(id)),
-      alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
-      shield: 0, needles: 0, action: null, actionTime: 0,
-      target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
-      moving: false, push: null, trappedBy: null, kos: 0, rescues: 0, crates: 0, items: 0,
-      ...saved?.players[id],
-      pickups: Object.fromEntries(ITEM_TYPES.map(type => [type, saved?.players[id].pickups?.[type] || 0])),
-    }));
+    const players = seats.map((id, index) => {
+      const [x, y] = corners[mode === 'versus' && id === 1 ? 2 : id];
+      const previous = saved?.players[index];
+      return {
+        id, x: x + 0.5, y: y + 0.5, dir: 'down',
+        team: freeForAll ? id : Math.floor(id / 2),
+        bot: id >= playerSlots || (id > 0 && (botSeats.includes(id) || (mode === 'teams' && !humanSeats.includes(id)))),
+        alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
+        shield: 0, needles: 0, action: null, actionTime: 0,
+        target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
+        moving: false, push: null, trappedBy: null, kos: 0, rescues: 0, crates: 0, items: 0,
+        ...previous,
+        pickups: Object.fromEntries(ITEM_TYPES.map(type => [type, previous?.pickups?.[type] || 0])),
+      };
+    });
+    const bySeat = new Map(players.map(p => [p.id, p]));
     game.players = players;
     if (!saved) {
       const landmarks = [[3, 2, 'capacity'], [5, 5, 'power'], [3, height - 3, 'speed']];
@@ -212,7 +226,7 @@
         if (!isCrate(tiles[blast.y][blast.x])) continue;
         blast.broken = tiles[blast.y][blast.x];
         tiles[blast.y][blast.x] = '.';
-        if (blast.owner != null) players[blast.owner].crates++;
+        if (blast.owner != null) bySeat.get(blast.owner).crates++;
         if (blast.owner === 0) game.stats.crates++;
         if (random() < 0.52) {
           const type = ITEM_TYPES[Math.floor(random() * ITEM_TYPES.length)];
@@ -443,8 +457,9 @@
       p.moving = false;
       p.action = 'defeat';
       p.actionTime = 0.55;
-      if (owner != null && players[owner].team !== p.team) {
-        players[owner].kos++;
+      const attacker = bySeat.get(owner);
+      if (attacker && attacker.team !== p.team) {
+        attacker.kos++;
         if (owner === 0) game.stats.kos++;
       }
       sound('ko', p.id);
@@ -613,12 +628,12 @@
     const player = game.players.find(p => p.id === playerId);
     if (!player) return null;
     if (game.result.winner === null) {
-      return game.mode === 'four' && !player.alive && game.players.some(p => p.alive) ? 'lose' : 'draw';
+      return ['three','four','lan'].includes(game.mode) && !player.alive && game.players.some(p => p.alive) ? 'lose' : 'draw';
     }
     return player.team === game.result.winner ? 'win' : 'lose';
   }
 
-  const api = { createGame, outcomeFor, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
+  const api = { createGame, outcomeFor, roomCapacities, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
     WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME, FIRST_DROP,
     PLAYER_RADIUS: RADIUS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

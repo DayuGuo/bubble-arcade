@@ -3,7 +3,30 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {createGame} = require('../game.js');
 const sync = require('../sync.js');
-const {broadcast, heartbeat, resumeStream, sendSignal, publicState} = require('../room-stream.cjs');
+const {broadcast, heartbeat, resumeStream, sendSignal, publicState, peerEligible, peerReady} = require('../room-stream.cjs');
+
+test('direct team replay requires online human P1 and P2 and no additional human seats', () => {
+  const connected=()=>({stream:{},ready:true});
+  const room={mode:'teams',seats:[connected(),connected(),null,null],botSeats:new Set()};
+  assert.equal(peerReady(room),true,'vacant slots become bots during the round');
+  room.botSeats.add(2); room.botSeats.add(3);
+  assert.equal(peerReady(room),true,'explicit bots produce the same two-input journal');
+  const partner=room.seats[1];
+  room.seats[1]=null; room.botSeats.add(1);
+  assert.equal(peerEligible(room),false,'AI cannot act as the second peer');
+  room.seats[1]=partner; room.botSeats.clear();
+  for (const seat of [2,3]) {
+    room.seats[seat]={stream:null};
+    assert.equal(peerEligible(room),false,'a third human owns the seat even while reconnecting');
+    room.seats[seat]=null;
+  }
+  assert.equal(peerEligible({...room,lanHosted:true}),false);
+  assert.equal(peerEligible({...room,lanMode:true}),false);
+  assert.equal(peerEligible({...room,mode:'four'}),false);
+  partner.ready=false;
+  assert.equal(peerEligible(room),true);
+  assert.equal(peerReady(room),false);
+});
 
 function makeSeat(compact) {
   const packets = [];

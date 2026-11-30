@@ -10,7 +10,7 @@ const { fork } = require('node:child_process');
 const { once } = require('node:events');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(process.env.BUBBLE_BENCH_ROOT || path.join(__dirname, '..'));
 const waves = 16;
 const seats = [0, 1, 2, 3];
 const all = (pages, task) => Promise.all(pages.map(task));
@@ -54,12 +54,22 @@ async function openRoom(browser, base) {
     await page.goto(base);
     return page;
   });
-  await pages[0].locator('#settings-open').click();
-  await pages[0].getByText('四人乱斗', {exact:true}).click();
-  await pages[0].locator('#start').click();
+  const host=pages[0], lan=host.getByRole('button',{name:'局域网模式',exact:true});
+  if (process.env.BUBBLE_LAN_HOST==='1' && await lan.count()) {
+    await lan.click();
+    await host.locator('#lan-host-local').click();
+  } else {
+    await host.locator('#settings-open').click();
+    await host.locator('label:has([name="room-mode"][value="four"])').click();
+    await host.locator('#start').click();
+  }
   await pages[0].waitForFunction(() => BubbleNet.session?.code);
   const code = await pages[0].evaluate(() => BubbleNet.session.code);
-  for (const guest of pages.slice(1)) await guest.goto(base + '/?room=' + code);
+  // Assign seats in order. Loading HTML can finish before the app posts join.
+  for (const [index,guest] of pages.slice(1).entries()) {
+    await guest.goto(base + '/?room=' + code);
+    await guest.waitForFunction(seat => BubbleNet.session?.seat === seat, index+1);
+  }
   await ready(pages);
   await pages[0].locator('#start').click();
   await all(pages, page => page.waitForFunction(() => {
@@ -75,7 +85,7 @@ async function ready(pages) {
   await all(pages, (page, seat) => page.waitForFunction(seat => {
     const room = BubbleNet.state;
     return BubbleNet.status === 'connected' && BubbleNet.session.seat === seat &&
-      room?.mode === 'four' && room.players.length === 4 && room.players.every(p => p.connected);
+      ['four','lan'].includes(room?.mode) && room.players.length === 4 && room.players.every(p => p.connected);
   }, seat));
 }
 
@@ -117,6 +127,9 @@ async function movementLatency(pages) {
     // arming the next direction. Old rendered positions must not trip its probe.
     await all(pages, page => page.waitForFunction(() => BubbleNet.state.game.players.every(p =>
       !p.moving && Math.abs(p.x - window.drawnX?.[p.id]) < .001)));
+    // Sample different positions within both 20 and 30 Hz server cycles. A
+    // key sent right after every stop snapshot otherwise biases the baseline.
+    await new Promise(resolve => setTimeout(resolve, (wave * 17 + 5) % 53));
     const signs = await pages[0].evaluate(() => BubbleNet.state.game.players.map(p =>
       p.x < (p.id < 2 ? 2.5 : BubbleNet.state.game.width - 2.5) ? 1 : -1));
     const keys = signs.map(n => n > 0 ? 'ArrowRight' : 'ArrowLeft');
@@ -276,7 +289,8 @@ async function run() {
       const pages = await openRoom(browser, base);
       const latency = await movementLatency(pages);
       const sync = await pickups(pages, link === 'loopback' && process.env.SCREENSHOT);
-      console.log(JSON.stringify({ link, delayEachWayMs: proxy ? 40 : 0, chromium: browser.version(), latency, sync }));
+      console.log(JSON.stringify({ link, lanHosted:process.env.BUBBLE_LAN_HOST==='1',
+        delayEachWayMs: proxy ? 40 : 0, chromium: browser.version(), latency, sync }));
       await all(pages, p => p.context().close());
     }
   } finally {

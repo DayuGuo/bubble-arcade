@@ -49,7 +49,7 @@ async function checkRoom() {
     void stream.body.pipeTo(new WritableStream()).catch(() => {});
   }
   try {
-    const host = await post(hostOrigin + '/api/rooms', {mode:'versus'}, null, 201);
+    const host = await post(hostOrigin + '/api/rooms', {mode:'lan',botSeats:[3]}, null, 201);
     assert.equal(host.seat, 0);
     assert.equal(host.state.lanHosted, true);
     assert.ok(host.lanOrigins.length, 'The installed host must advertise a LAN interface for this integration test');
@@ -72,24 +72,21 @@ async function checkRoom() {
     }
     const lobby = await guestState();
     assert.equal(lobby.lanHosted, true);
-    // Two older clients may both report a ready WebRTC channel. A hosted LAN
-    // room must still keep the Mac's server in charge of this round.
-    const ready = {link:lobby.link, rules:lobby.rules, ready:true};
-    await post(hostEndpoint + 'ready', ready, host);
-    await post(guestEndpoint + 'ready', ready, guest);
-    assert.equal((await guestState()).peerReady, false);
+    assert.equal(lobby.players.length,4);
+    assert.equal(lobby.players[2].occupied,false);
+    assert.equal(lobby.players[3].bot,true);
     await post(hostEndpoint + 'start', {}, host);
     for (let i = 0; i < 70; i++) {
       const state = await guestState();
       assert.equal(state.phase, 'playing');
       assert.equal(state.direct, false);
       if (!state.game.countdown) {
-        assert(state.players.every(p => p.occupied && p.connected));
+        assert.deepEqual(state.game.players.map(p=>[p.id,p.bot]),[[0,false],[1,false],[3,true]]);
         await post(hostEndpoint + 'input', {turn:state.turn, epoch:1, seq:1, drop:true, dx:0, dy:0}, host);
         for (let j = 0; j < 20; j++) {
           if ((await guestState()).game.bombs.some(b => b.owner === 0)) {
             await post(hostEndpoint + 'leave', {}, host);
-            console.log('Two seats started a round. The guest saw the host place a bubble using ' + new URL(guestEndpoint).host + '.');
+            console.log('Two people and one bot started with a vacant seat. The guest saw the host bubble using ' + new URL(guestEndpoint).host + '.');
             return;
           }
           await delay(50);

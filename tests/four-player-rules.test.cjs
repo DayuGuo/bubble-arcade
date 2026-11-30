@@ -23,6 +23,73 @@ test('four independent human seats spawn on playable corners on every map', () =
   }
 });
 
+test('unused LAN seats never spawn, and sparse identities survive pickups, combat and replay', () => {
+  for (let roster = 0; roster < 8; roster++) {
+    const seats = [0, ...[1,2,3].filter(id => roster & (1 << (id - 1)))];
+    const game = createGame({mode:'lan',seats,countdown:0,seed:17});
+    assert.deepEqual(game.players.map(p => p.id),seats);
+    assert.deepEqual(game.players.map(p => p.team),seats);
+    assert.equal(game.timeLeft === null,seats.length === 1);
+    if (seats.length === 1) {
+      game.update(122);
+      assert.equal(game.result,null);
+    }
+  }
+  const game = createGame({mode:'lan',seats:[0,3],seed:7,countdown:0});
+  const [host, guest] = game.players;
+  game.items = [atPlayer(guest,'needle')];
+  game.update(.05,{3:{drop:true}});
+  assert.equal(game.bombs[0].owner,3);
+  assert.equal(guest.pickups.needle,1);
+  host.x = guest.x;
+  host.y = guest.y;
+  guest.shield = 6;
+  game.tiles[Math.floor(guest.y)][Math.floor(guest.x)-1] = '+';
+  const restored = createGame({snapshot:game});
+  restored.update(2.6);
+  assert.equal(restored.players[1].id,3);
+  assert.equal(restored.players[1].pickups.needle,1);
+  assert.ok(restored.players[1].crates > 0);
+  assert.equal(restored.players[0].crates,0);
+  assert.equal(restored.players[1].kos,1);
+  assert.equal(outcomeFor(restored,3),'win');
+  assert.equal(outcomeFor(restored,0),'lose');
+  assert.equal(outcomeFor(restored,1),null);
+});
+
+test('2v2 pairs the two seats on each side, credits enemy KOs, and scores for both teammates', () => {
+  for (let roster = 0; roster < 8; roster++) {
+    const seats=[0,...[1,2,3].filter(id=>roster & (1 << (id - 1)))];
+    const game=createGame({mode:'teams',seats,seed:19});
+    assert.deepEqual(game.players.map(p=>p.team),[0,0,1,1]);
+    assert.deepEqual(game.players.filter(p=>!p.bot).map(p=>p.id),seats);
+    assert.equal(game.timeLeft,120);
+    assert.equal(game.countdown,3);
+    const restored=createGame({snapshot:game});
+    assert.deepEqual(restored.players,game.players);
+  }
+  const game=createGame({mode:'teams',seats:[0,1,2,3],countdown:0});
+  const [p1,p2,p3,p4]=game.players;
+  p1.trapped=1;
+  Object.assign(p2,{x:p1.x,y:p1.y});
+  game.update(.05);
+  assert.equal(p1.trapped,0);
+  assert.equal(p2.rescues,1);
+  p3.trapped=1;
+  Object.assign(p2,{x:p3.x,y:p3.y});
+  game.update(.05);
+  assert.equal(p3.alive,false);
+  assert.equal(p2.kos,1);
+  assert.equal(game.result,null,'the surviving teammate still competes');
+  p4.alive=false;
+  game.update(.05);
+  assert.deepEqual(game.players.map(p=>outcomeFor(game,p.id)),['win','win','lose','lose']);
+  const tied=createGame({mode:'teams',countdown:0});
+  tied.timeLeft=.01;
+  tied.update(.05);
+  assert.deepEqual(tied.players.map(p=>outcomeFor(tied,p.id)),Array(4).fill('draw'));
+});
+
 test('simultaneous pickups survive a checkpoint and a contested item is counted once', () => {
   const game = create();
   const types = ['capacity', 'speed', 'needle', 'shield'];

@@ -125,6 +125,71 @@ async function exercise(engine, origin, startOnServer) {
   }
 }
 
+async function teamMatch(engine, origin) {
+  const browsers=[];
+  try {
+    const pages=[];
+    for (let i=0;i<3;i++) {
+      const browser=await engine.launch();
+      browsers.push(browser);
+      pages.push(await browser.newPage());
+    }
+    const [host,partner,third]=pages;
+    await host.goto(origin);
+    await host.locator('#settings-open').click();
+    await host.locator('label:has([name="room-rule"][value="teams"])').click();
+    await host.locator('#start').click();
+    await host.waitForFunction(()=>BubbleNet.session?.code);
+    const invite=origin+'/?room='+await host.evaluate(()=>BubbleNet.session.code);
+    await partner.goto(invite);
+    const pair=pages.slice(0,2);
+    for (const page of pair) {
+      await page.waitForFunction(()=>BubbleNet.state?.peerReady);
+      await page.evaluate(()=>{
+        window.botFrames={};
+        BubbleNet.on('state',state=>{
+          if (!state.direct || state.game?.countdown!==0) return;
+          const bots=state.game.players.filter(p=>p.bot);
+          botFrames[state.frame]=bots.map(p=>[p.id,p.x,p.y]);
+        });
+      });
+    }
+    await host.locator('#start').click();
+    await Promise.all(pair.map(page=>page.waitForFunction(()=>BubbleNet.transport.kind==='direct' &&
+      Object.keys(botFrames).length>=35)));
+    const [a,b]=await Promise.all(pair.map(page=>page.evaluate(()=>botFrames)));
+    const frames=Object.keys(a).filter(frame=>b[frame]);
+    assert(frames.length>=20);
+    for (const frame of frames) {
+      assert.deepEqual(a[frame].map(p=>p[0]),[2,3]);
+      assert.deepEqual(a[frame],b[frame], 'Both guests see the same bot positions at frame '+frame);
+    }
+    for (let bot=0;bot<2;bot++) {
+      assert(frames.some(frame=>a[frame][bot].slice(1).join()!==a[frames[0]][bot].slice(1).join()),
+        'Bot P'+(bot+3)+' moved on both peers');
+    }
+    await partner.locator('#board').focus();
+    await partner.keyboard.press('Space');
+    await host.waitForFunction(()=>BubbleNet.state.game.bombs.some(b=>b.owner===1));
+    await host.evaluate(()=>BubbleNet.pause());
+    await host.waitForFunction(()=>BubbleNet.state.phase==='paused');
+    await host.evaluate(()=>BubbleNet.lobby());
+    await host.waitForFunction(()=>BubbleNet.state.phase==='lobby');
+    await third.goto(invite);
+    await host.waitForFunction(()=>BubbleNet.state.players[2].connected && !BubbleNet.state.peerEligible);
+    if (!await host.locator('#start').isVisible()) await host.locator('#settings-open').click();
+    await host.locator('#start').click();
+    await Promise.all(pages.map(page=>page.waitForFunction(()=>BubbleNet.state?.phase==='playing' &&
+      !BubbleNet.state.game.countdown && !BubbleNet.state.direct && BubbleNet.transport.peerStatus==='off')));
+    assert.deepEqual(await host.evaluate(()=>BubbleNet.state.game.players.map(p=>p.bot)),[false,false,false,true]);
+    await third.locator('#board').focus();
+    await third.keyboard.press('Space');
+    await host.waitForFunction(()=>BubbleNet.state.game.bombs.some(b=>b.owner===2));
+    console.log(engine.name()+': 2v2 direct replay synchronized both bots; three humans played via the server');
+    await host.evaluate(()=>BubbleNet.leave());
+  } finally {await Promise.allSettled(browsers.map(browser=>browser.close()));}
+}
+
 async function main() {
   const engines = process.argv[2] ? [({chromium,webkit})[process.argv[2]]] : [chromium,webkit];
   if (engines.some(engine=>!engine)) throw Error('Choose chromium or webkit');
@@ -135,7 +200,11 @@ async function main() {
       throw new Error('Game server exited before listening');
     })]);
     for (const engine of engines) {
-      for (const startOnServer of [false,true]) await exercise(engine,'http://127.0.0.1:'+port,startOnServer);
+      const origin='http://127.0.0.1:'+port;
+      if (process.argv[3]!=='teams') {
+        for (const startOnServer of [false,true]) await exercise(engine,origin,startOnServer);
+      }
+      await teamMatch(engine,origin);
     }
   } finally { child.kill(); }
 }

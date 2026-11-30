@@ -371,6 +371,8 @@ h1,h2,h3,p {
   font-size: clamp(9px,.67cqw,13px);
   color: #e5dcd8;
 }
+body[data-mode="teams"] .player:is([data-seat="0"],[data-seat="1"]) b { color: #ffc3ad; }
+body[data-mode="teams"] .player:is([data-seat="2"],[data-seat="3"]) b { color: #b9e2ff; }
 
 .player .picked {
   grid-column: 2;
@@ -554,7 +556,7 @@ body[data-phase="ready"] .field-inventory {
   background-position: 100% 0;
 }
 
-#practice-start {
+#lan-open {
   background-position: 0 0;
 }
 
@@ -716,31 +718,6 @@ body:not([data-phase="ready"]) .ready-actions,body:not([data-phase="ready"]) .ma
   padding: 9px 16px 16px;
 }
 
-.play-tabs {
-  display: flex;
-  padding: 3px;
-  gap: 3px;
-  margin-bottom: 12px;
-  background: #efeee4;
-  border-radius: 7px;
-}
-
-.play-tabs button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  min-height: 32px;
-  border-radius: 5px;
-  font-size: 13px;
-  font-weight: 750;
-  color: #59625b;
-}
-
-.play-tabs [aria-pressed="true"] {
-  background: var(--green);
-  color: white;
-}
-
 .field-label,legend {
   display: block;
   margin-bottom: 6px;
@@ -768,10 +745,6 @@ fieldset {
   display: block;
 }
 
-.practice-option {
-  grid-column: 1 / -1;
-}
-
 .mode-options span,.secondary-btn {
   display: flex;
   justify-content: center;
@@ -796,8 +769,10 @@ fieldset {
   outline-offset: 2px;
 }
 
-#room-modes .mode-options { grid-template-columns: repeat(3,minmax(0,1fr)); }
+
 .mode-options input:disabled:not(:checked)+span { opacity: .62; cursor: default; }
+#room-modes { margin-top: 10px; }
+#room-modes .mode-options { grid-template-columns: repeat(3,minmax(0,1fr)); }
 
 .map-group {
   margin: 12px 0;
@@ -1269,6 +1244,20 @@ dialog::backdrop {
   padding-inline: 18px;
 }
 
+.lan-play {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.lan-play select { min-height: 40px; padding-inline: 8px; }
+#lan-rules { grid-column: 1/-1; margin-bottom: 4px; }
+.lan-play button { min-height: 42px; }
+.lan-play p,.lan-play .button-primary:has(+ [hidden]) { grid-column: 1 / -1; }
+.lan-play p { margin-bottom: 0; }
+#local-duo-dialog { width: min(360px,calc(100% - 24px)); }
+#local-duo-dialog .duo-keys { margin: 12px 0; line-height: 1.7; }
+
 .lan-body a {
   color: var(--green);
   font-weight: 700;
@@ -1592,7 +1581,7 @@ dialog::backdrop {
     flex: none;
     margin: 0;
   }
-  body[data-mode="four"][data-phase="playing"] #board { --chrome-height: 232px; }
+  body.multi-inventory[data-phase="playing"] #board { --chrome-height: 232px; }
   .page { padding-top: env(safe-area-inset-top); }
   #arena { scroll-margin-top: env(safe-area-inset-top); }
 }
@@ -1649,7 +1638,7 @@ dialog::backdrop {
 }
 
 /* Keep all inventories outside the playable tiles. The first row belongs to this device. */
-body[data-mode="four"]:not([data-phase="ready"]) .field-inventory {
+body.multi-inventory:not([data-phase="ready"]) .field-inventory {
   grid-area: 2 / 1;
   place-self: stretch;
   display: grid;
@@ -1662,7 +1651,7 @@ body[data-mode="four"]:not([data-phase="ready"]) .field-inventory {
   --pickup-icon: clamp(16px,1.6cqw,25px);
 }
 
-body[data-mode="four"] .pickup-row {
+body.multi-inventory .pickup-row {
   justify-content: space-between;
   gap: 2px;
   min-width: 0;
@@ -1673,38 +1662,38 @@ body[data-mode="four"] .pickup-row {
   box-shadow: none;
 }
 
-body[data-mode="four"] .pickup-row:first-child { border-color: #c9b39c; }
-body[data-mode="four"] .field-inventory .pickup-name { display: none; }
+body.multi-inventory .pickup-row:first-child { border-color: #c9b39c; }
+body.multi-inventory .field-inventory .pickup-name { display: none; }
 
 @container (max-width: 1020px) {
-  body[data-mode="four"]:not([data-phase="ready"]) .field-inventory {
+  body.multi-inventory:not([data-phase="ready"]) .field-inventory {
     grid-template-columns: repeat(2,minmax(0,1fr));
     --pickup-icon: clamp(16px,2.8cqw,24px);
   }
 }
 
 @container (max-width: 550px) {
-  body[data-mode="four"] .pickup-slot { grid-template-columns: auto; justify-items: center; gap: 1px; }
-  body[data-mode="four"] .pickup-slot canvas { grid-row: auto; }
+  body.multi-inventory .pickup-slot { grid-template-columns: auto; justify-items: center; gap: 1px; }
+  body.multi-inventory .pickup-slot canvas { grid-row: auto; }
 }
 
 @media (min-width: 581px), (orientation: landscape) {
-  body[data-mode="four"]:not([data-phase="ready"]) {
+  body.multi-inventory:not([data-phase="ready"]) {
     --below-board: 76px;
   }
 }
 
 @media (min-width: 1100px) and (min-height: 800px) {
-  body[data-mode="four"]:not([data-phase="ready"]) {
+  body.multi-inventory:not([data-phase="ready"]) {
     --below-board: 42px;
   }
 }
 
 @media (any-pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
-  body[data-mode="four"]:not([data-phase="ready"]) {
+  body.multi-inventory:not([data-phase="ready"]) {
     --below-board: 84px;
   }
-  body[data-mode="four"] .match-room { left: 50%; transform: translateX(-50%); }
+  body.multi-inventory .match-room { left: 50%; transform: translateX(-50%); }
 }
 
 @media (any-pointer:coarse) and (orientation:landscape) {
@@ -1728,7 +1717,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     margin-inline: auto;
   }
 
-  body[data-mode="four"][data-phase="playing"] #arena {
+  body.multi-inventory[data-phase="playing"] #arena {
     --inventory-height: 96px;
   }
 
@@ -1785,9 +1774,9 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
 
 /* Fit keyboard play to compact Mac windows, including narrow split views. */
 @media (any-pointer: fine) and (not (any-pointer: coarse)) {
-  body[data-phase="playing"]:not([data-mode="four"]) { --below-board: 38px; }
+  body[data-phase="playing"]:not(.multi-inventory) { --below-board: 38px; }
   @media (max-height:446px),(max-width:550px) {
-    body[data-mode="four"][data-phase="playing"] { --below-board: 108px; }
+    body.multi-inventory[data-phase="playing"] { --below-board: 108px; }
   }
 }
 @media (any-pointer: fine) and (not (any-pointer: coarse)) and (max-width:580px) and (orientation:portrait) {
@@ -1798,7 +1787,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     margin: 0;
     width: min(128%,calc((100svh - var(--outside-board)) * var(--board-ratio,1.4971)));
   }
-  body[data-mode="four"][data-phase="playing"] #board { --outside-board: 206px; }
+  body.multi-inventory[data-phase="playing"] #board { --outside-board: 206px; }
 }
 
 /* Tablet portraits keep the inventory and thumb controls next to the field. */
@@ -1816,7 +1805,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     --dock-height: calc(var(--pad-width) + 24px);
     --scene-height: calc(100svh - var(--dock-height) - 52px - var(--inventory-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
-  body[data-mode="four"][data-phase="playing"] #arena { --inventory-height: 76px; }
+  body.multi-inventory[data-phase="playing"] #arena { --inventory-height: 76px; }
 
   body[data-phase="playing"] .scene {
     display: grid;
@@ -1934,9 +1923,9 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
           </button>
           <div class="roster-area"><div class="roster" id="roster" aria-label="出场角色，选择角色查看拾取记录"></div></div>
           <div class="ready-actions">
-            <button id="practice-start" class="rim-button" type="button">单人练习</button>
-            <button id="settings-open" class="rim-button primary" type="button" aria-haspopup="dialog" aria-controls="room-panel">好友联机</button>
-            <button id="lan-open" class="rim-button" type="button" aria-haspopup="dialog" aria-controls="lan-dialog">局域网对战</button>
+            <button id="settings-open" class="rim-button primary" type="button" aria-haspopup="dialog" aria-controls="room-panel">联机对战</button>
+            <button id="lan-open" class="rim-button" type="button" aria-haspopup="dialog" aria-controls="lan-dialog">局域网模式</button>
+            <button id="local-duo-open" class="rim-button" type="button" aria-haspopup="dialog" aria-controls="local-duo-dialog" hidden>本地双人</button>
           </div>
           <button class="match-room rim-button" id="match-room" type="button" hidden>房间</button>
           <button class="match-pause" id="field-pause" type="button" title="暂停对战" aria-label="暂停对战" hidden>
@@ -2000,28 +1989,22 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
           <input id="invite-link" class="invite-field" aria-label="邀请链接" readonly hidden>
         </div>
         <div class="setting-body" id="setup">
-          <div class="play-tabs" id="play-tabs" role="group" aria-label="游玩方式">
-            <button type="button" id="net-tab" aria-pressed="true">好友联机</button>
-            <button type="button" id="local-tab" aria-pressed="false">本地游玩</button>
-          </div>
-          <fieldset id="local-modes">
-            <legend>对战模式</legend>
+          <fieldset id="room-rules">
+            <legend>玩法</legend>
             <div class="mode-options">
-              <label class="practice-option"><input type="radio" name="mode" value="practice"><span>单人练习 · 自由探索</span></label>
-              <label><input type="radio" name="mode" value="team" checked><span>组队战</span></label>
-              <label><input type="radio" name="mode" value="solo"><span>大乱斗</span></label>
-              <label><input type="radio" name="mode" value="duo"><span>双人合作</span></label>
-              <label><input type="radio" name="mode" value="versus"><span>双人对战</span></label>
+              <label><input type="radio" name="room-rule" value="ffa" checked><span>混战</span></label>
+              <label><input type="radio" name="room-rule" value="teams"><span>组队 2v2</span></label>
             </div>
           </fieldset>
           <fieldset id="room-modes" hidden>
-            <legend>房间玩法</legend>
+            <legend>房间人数</legend>
             <div class="mode-options">
-              <label><input type="radio" name="room-mode" value="versus" checked><span>双人对战</span></label>
-              <label><input type="radio" name="room-mode" value="duo"><span>合作打电脑</span></label>
-              <label><input type="radio" name="room-mode" value="four"><span>四人乱斗</span></label>
+              <label><input type="radio" name="room-mode" value="versus" checked><span>2 人</span></label>
+              <label><input type="radio" name="room-mode" value="three"><span>3 人</span></label>
+              <label><input type="radio" name="room-mode" value="four"><span>4 人</span></label>
             </div>
           </fieldset>
+          <p id="team-rule-hint" class="seat-tip" hidden>P1、P2 对阵 P3、P4，空位开局时由机器人补上。</p>
           <div class="map-group">
             <span class="field-label">对战地图</span>
             <button class="map-select" id="room-map-open" type="button" aria-haspopup="dialog" aria-controls="map-dialog">
@@ -2041,7 +2024,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
               <button class="secondary-btn" type="submit">加入</button>
             </div>
           </form>
-          <div class="offline-tip" id="offline-tip" hidden>在电脑上双击联机包里的「启动双人联机.command」，让好友打开同一 Wi-Fi 下的邀请链接。</div>
+          <p class="offline-tip" id="offline-tip" hidden>和远方的好友玩，请打开<a href="https://bubble-arcade.anotherdayu.com/" target="_blank" rel="noopener">在线大厅</a>。在同一 Wi-Fi 下也可以使用 Mac 房主 App。</p>
         </div>
         <div id="live-panel" class="setting-body" hidden>
           <div class="live-map"><strong id="live-desc"></strong><p id="live-player"></p></div>
@@ -2062,10 +2045,27 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     </dialog>
     <dialog id="lan-dialog" aria-labelledby="lan-title">
       <header class="dialog-head">
-        <h2 id="lan-title">局域网对战</h2>
-        <button class="close-dialog" data-close="lan-dialog" type="button" aria-label="关闭局域网对战">×</button>
+        <h2 id="lan-title">局域网模式</h2>
+        <button class="close-dialog" data-close="lan-dialog" type="button" aria-label="关闭局域网模式">×</button>
       </header>
       <div class="lan-body">
+        <section class="lan-play">
+          <fieldset id="lan-rules">
+            <legend>玩法</legend>
+            <div class="mode-options">
+              <label><input type="radio" name="lan-rule" value="ffa" checked><span>混战</span></label>
+              <label><input type="radio" name="lan-rule" value="teams"><span>组队 2v2</span></label>
+            </div>
+          </fieldset>
+          <label id="lan-bots-label" class="field-label" for="lan-bots">机器人</label>
+          <select id="lan-bots">
+            <option value="0">不添加</option><option value="1">1 名</option><option value="2">2 名</option><option value="3">3 名</option>
+          </select>
+          <p id="lan-team-hint" hidden>P1、P2 对阵 P3、P4，空位开局时由机器人补上。</p>
+          <button id="practice-start" class="button-primary" type="button">自己开始</button>
+          <button id="lan-host-local" class="secondary-btn" type="button" hidden>开房邀请好友</button>
+          <p id="lan-host-tip" hidden>开房后可邀请同一 Wi-Fi 下的好友，真人与机器人合计最多 4 位。</p>
+        </section>
         <form id="lan-join-form">
           <label class="field-label" for="lan-address">加入好友的本地房间</label>
           <p id="lan-address-hint">连上和房主相同、允许设备互访的 Wi-Fi，然后粘贴房主的邀请链接。</p>
@@ -2073,22 +2073,30 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
             <input id="lan-address" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="http://192.168.1.20:4173/?room=…" aria-describedby="lan-address-hint" required>
             <button type="submit" class="button-primary">加入</button>
           </div>
-          <p id="lan-error" role="status" hidden></p>
         </form>
-        <section class="lan-host">
-          <h3>在局域网开房</h3>
-          <div id="lan-host-public">
-            <p>在房主电脑运行游戏服务器，再把本地邀请链接发给朋友。对战由房主电脑同步。</p>
+        <section id="lan-host-public">
+            <h3>邀请同一 Wi-Fi 的好友</h3>
+            <p>在 Mac 房主 App 或本地游戏服务器中打开「局域网模式」，点「开房邀请好友」。</p>
             <a href="https://github.com/DayuGuo/bubble-arcade/releases/latest/download/Bubble-Arcade-macOS.dmg">下载 Mac 房主 App</a>
+        </section>
+        <p id="lan-error" role="status" hidden></p>
+      </div>
+    </dialog>
+    <dialog id="local-duo-dialog" aria-labelledby="local-duo-title">
+      <header class="dialog-head">
+        <h2 id="local-duo-title">本地双人</h2>
+        <button class="close-dialog" data-close="local-duo-dialog" type="button" aria-label="关闭本地双人设置">×</button>
+      </header>
+      <div class="dialog-body">
+        <fieldset>
+          <legend>同一台电脑，两人共用键盘</legend>
+          <div class="mode-options">
+            <label><input type="radio" name="local-duo-rule" value="versus" checked><span>双人对决</span></label>
+            <label><input type="radio" name="local-duo-rule" value="duo"><span>组队 2v2</span></label>
           </div>
-          <p id="lan-host-tip" hidden>当前已连接本地服务器。创建房间后，可复制邀请链接分享给好友。</p>
-          <button id="lan-host-local" type="button" class="secondary-btn" hidden>打开本地房间设置</button>
-        </section>
-        <section id="lan-web-option" hidden>
-          <h3>两人都用浏览器？</h3>
-          <p>创建公网双人房后，两位真人会尝试设备直连。无法直连时由公网服务器同步。</p>
-          <button id="lan-web-duo" class="secondary-btn" type="button">创建网页双人房</button>
-        </section>
+        </fieldset>
+        <p class="duo-keys"><b>P1</b> WASD 移动，F 放泡或自救<br><b>P2</b> 方向键移动，M 放泡或自救</p>
+        <button id="local-duo-start" type="button" class="button-primary">开始游戏</button>
       </div>
     </dialog>
     <dialog id="bag-dialog" aria-labelledby="bag-title">
@@ -2121,7 +2129,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
         <div class="guide-items" id="guide-items"></div>
         <p>开局满 60 秒时，音乐切换，第一批空投落地。此后每 10 秒会在空地投下 3 至 4 件物品。捡起金框道具可以强化角色，落下的蓝色水泡会沿十字方向爆开。</p>
         <h3>和好友一起玩</h3>
-        <p>点「好友联机」选择双人或四人玩法，分享邀请链接。房主可以用机器人补齐空位。要用房主电脑开服，点「局域网对战」。</p>
+        <p>「联机对战」可选 2 至 4 人混战，或组队 2v2。组队时 P1、P2 是红队，P3、P4 是蓝队，开局时空位由机器人补上。「局域网模式」可以独自开局、添加机器人或加入好友的房间。在 Mac 房主 App 或本地服务器上还可以邀请好友。</p>
       </div>
     </dialog>
     <dialog id="pref-dialog" aria-labelledby="pref-title">
@@ -2163,6 +2171,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     { x: 0, y: -1, name: 'up' },
   ];
   const ITEM_TYPES = Object.freeze(['capacity', 'power', 'speed', 'shield', 'needle']);
+  const roomCapacities = Object.freeze({versus:2, duo:2, three:3, four:4, teams:4, lan:4});
   const SHIELD_TIME = 6;
   const TRAP_TIME = 4.5;
 
@@ -2238,8 +2247,8 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
       }
     }
     const config = saved || options;
-    const mode = ['practice', 'team', 'solo', 'duo', 'versus', 'four'].includes(config.mode) ? config.mode : 'team';
-    const practice = mode === 'practice';
+    const mode = Object.hasOwn(roomCapacities, config.mode) || ['practice', 'team', 'solo'].includes(config.mode)
+      ? config.mode : 'team';
     const map = Object.hasOwn(MAP_HALVES, config.map) ? config.map : 'sakura';
     const sound = typeof options.sound === 'function' ? options.sound : () => {};
     const tiles = saved ? saved.tiles.map(row => [...row]) :
@@ -2247,10 +2256,18 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     const height = tiles.length, width = tiles[0].length;
     const key = (x, y) => y * width + x;
     const corners = [[1, 1], [1, height - 2], [width - 2, 1], [width - 2, height - 2]];
-    const spawns = practice ? [corners[0]] : mode === 'versus' ? [corners[0], corners[2]] : corners;
-    const freeForAll = mode === 'solo' || mode === 'versus' || mode === 'four';
-    const playerSlots = mode === 'four' ? 4 : ['duo', 'versus'].includes(mode) ? 2 : 1;
     const botSeats = Array.isArray(options.botSeats) ? options.botSeats : [];
+    const humanSeats = options.seats || [0];
+    // Room seat IDs stay stable across joins and rematches. A LAN match can
+    // include P1 and P4 without creating actors on the two unused corners.
+    let seats = [0, 1, 2, 3];
+    if (saved) seats = saved.players.map(p => p.id);
+    else if (mode === 'lan') seats = seats.filter(id => id === 0 || humanSeats.includes(id) || botSeats.includes(id));
+    else if (mode === 'practice') seats = [0];
+    else if (mode === 'versus' || mode === 'three') seats = seats.slice(0, roomCapacities[mode]);
+    const practice = seats.length === 1;
+    const freeForAll = !['team','duo','teams'].includes(mode);
+    const playerSlots = roomCapacities[mode] || 1;
     const game = {
       countdown: practice || options.countdown === 0 ? 0 : 3,
       timeLeft: practice ? null : ROUND_TIME, result: null, bombs: [], blasts: [], items: [], pushes: [],
@@ -2266,17 +2283,22 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
       t ^= t + Math.imul(t ^ t >>> 7, t | 61);
       return ((t ^ t >>> 14) >>> 0) / 0x100000000;
     });
-    const players = spawns.map(([x, y], id) => ({
-      id, x: x + 0.5, y: y + 0.5, dir: 'down',
-      team: freeForAll ? id : Math.floor(id / 2),
-      bot: id >= playerSlots || (id > 0 && botSeats.includes(id)),
-      alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
-      shield: 0, needles: 0, action: null, actionTime: 0,
-      target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
-      moving: false, push: null, trappedBy: null, kos: 0, rescues: 0, crates: 0, items: 0,
-      ...saved?.players[id],
-      pickups: Object.fromEntries(ITEM_TYPES.map(type => [type, saved?.players[id].pickups?.[type] || 0])),
-    }));
+    const players = seats.map((id, index) => {
+      const [x, y] = corners[mode === 'versus' && id === 1 ? 2 : id];
+      const previous = saved?.players[index];
+      return {
+        id, x: x + 0.5, y: y + 0.5, dir: 'down',
+        team: freeForAll ? id : Math.floor(id / 2),
+        bot: id >= playerSlots || (id > 0 && (botSeats.includes(id) || (mode === 'teams' && !humanSeats.includes(id)))),
+        alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
+        shield: 0, needles: 0, action: null, actionTime: 0,
+        target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
+        moving: false, push: null, trappedBy: null, kos: 0, rescues: 0, crates: 0, items: 0,
+        ...previous,
+        pickups: Object.fromEntries(ITEM_TYPES.map(type => [type, previous?.pickups?.[type] || 0])),
+      };
+    });
+    const bySeat = new Map(players.map(p => [p.id, p]));
     game.players = players;
     if (!saved) {
       const landmarks = [[3, 2, 'capacity'], [5, 5, 'power'], [3, height - 3, 'speed']];
@@ -2359,7 +2381,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
         if (!isCrate(tiles[blast.y][blast.x])) continue;
         blast.broken = tiles[blast.y][blast.x];
         tiles[blast.y][blast.x] = '.';
-        if (blast.owner != null) players[blast.owner].crates++;
+        if (blast.owner != null) bySeat.get(blast.owner).crates++;
         if (blast.owner === 0) game.stats.crates++;
         if (random() < 0.52) {
           const type = ITEM_TYPES[Math.floor(random() * ITEM_TYPES.length)];
@@ -2590,8 +2612,9 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
       p.moving = false;
       p.action = 'defeat';
       p.actionTime = 0.55;
-      if (owner != null && players[owner].team !== p.team) {
-        players[owner].kos++;
+      const attacker = bySeat.get(owner);
+      if (attacker && attacker.team !== p.team) {
+        attacker.kos++;
         if (owner === 0) game.stats.kos++;
       }
       sound('ko', p.id);
@@ -2760,12 +2783,12 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     const player = game.players.find(p => p.id === playerId);
     if (!player) return null;
     if (game.result.winner === null) {
-      return game.mode === 'four' && !player.alive && game.players.some(p => p.alive) ? 'lose' : 'draw';
+      return ['three','four','lan'].includes(game.mode) && !player.alive && game.players.some(p => p.alive) ? 'lose' : 'draw';
     }
     return player.team === game.result.winner ? 'win' : 'lose';
   }
 
-  const api = { createGame, outcomeFor, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
+  const api = { createGame, outcomeFor, roomCapacities, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
     WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME, FIRST_DROP,
     PLAYER_RADIUS: RADIUS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -3458,7 +3481,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     }
     return {send, receive, close};
   }
-  const api = {rulesVersion:3, hz, historySize, neutral, encode, advance, replay, sendFinalCheckpoint, snapshot, connect};
+  const api = {rulesVersion:4, hz, historySize, neutral, encode, advance, replay, sendFinalCheckpoint, snapshot, connect};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BubblePeer = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -3542,6 +3565,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   let controller = null, run = 0, epoch = 0, seq = 0, inputCycle = 0;
   let movement = {dx:0, dy:0}, lastSent = {dx:0, dy:0}, pendingDrops = 0;
   let inputInFlight = 0, inputAck = 0, dropTotal = 0, lastSentAt = 0, inputTimer = null;
+
+  let inputCredits = 2;
 
   const P = window.BubblePeer;
   // Bump this capability if the deterministic simulation or step encoding changes.
@@ -3638,7 +3663,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     finally { if (pingSession===target) pingSession=null; }
   }
   function ensureLink(next) {
-    if (next.lanHosted || next.players.length!==2 || !P || next.rules!==replayVersion || !window.RTCPeerConnection || !next.players.every(s=>s.connected) || status!=='connected') {
+    const eligible=next.peerEligible ?? (!next.lanHosted && next.players.length===2 && next.players.every(s=>s.connected));
+    if (!eligible || session.seat>1 || !P || next.rules!==replayVersion || !window.RTCPeerConnection || status!=='connected') {
       if (linkReport) closeLink();
       return;
     }
@@ -3834,6 +3860,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   function resetInput() {
     inputCycle++;
     movement = {dx:0,dy:0}; lastSent = {dx:0,dy:0};
+    inputCredits = 2;
     inputInFlight = 0; inputAck=0; dropTotal=0; pendingDrops = 0; lastSentAt = 0;
   }
   function updateState(next) {
@@ -3844,7 +3871,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       inputTimer=next.phase==='playing' ? setInterval(sendInput,40) : null;
     }
     ensureLink(next);
-    if (((next.direct && next.players.length===2) || next.botHost) && P && next.rules===replayVersion) {
+    if ((next.direct || next.botHost) && P && next.rules===replayVersion) {
       if (!direct || direct.round!==next.round || direct.turn!==next.turn) {
         // A seat lookup on reload can predate the stream's handoff barrier.
         // Only a live producer has an input journal worth submitting.
@@ -4034,7 +4061,6 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   async function sendInput() {
     if (inputInFlight>=4 || !epoch || !session || status!=='connected' || state?.phase!=='playing') return;
     const now=performance.now();
-    if (!direct && now-lastSentAt<38) return;
     const different=movement.dx!==lastSent.dx || movement.dy!==lastSent.dy;
     if (!different && !pendingDrops && (!(movement.dx||movement.dy)||now-lastSentAt<300)) return;
     if (direct || state.direct || state.botHost) {
@@ -4046,6 +4072,11 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       }
       return;
     }
+    // A brief tap or a turn followed by a drop can leave immediately. Keep
+    // sustained traffic below the seat quota, including on high-refresh screens.
+    const credits=Math.min(2, inputCredits+(now-lastSentAt)/38);
+    if (credits<1) return;
+    inputCredits=credits-1;
     const target=session, cycle=inputCycle;
     const drop=pendingDrops>0;
     if (drop) {pendingDrops--; dropTotal++;}
@@ -4266,8 +4297,11 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     orchard: ['蜜桃果园', 'Peach Orchard'],
     lava: ['熔岩工坊', 'Ember Works'],
   };
-  const modes = {practice: '单人练习', team: '组队战', solo: '大乱斗', duo: '双人合作', versus: '双人对战', four: '四人乱斗'};
-  const names = ['赤狐', '蓝獭', '金雀', '青蛙'];
+  const modes = {practice: '单人练习', team: '组队战', solo: '大乱斗', duo: '双人合作', versus: '双人对战', three: '三人乱斗', four: '四人乱斗', lan: '局域网混战', teams: '组队 2v2'};
+  const roomNames = {versus:'双人房', duo:'双人合作房', three:'三人房', four:'四人房', lan:'局域网房间', teams:'2v2 房间'};
+  const freeModes=['versus','three','four'];
+  const teamNames=['红队','蓝队'];
+  const names = ['卷卷', '一一', '泡泡', '嘿嘿'];
   const itemGuide = {
     capacity: ['水泡 +1', '多放一个水泡，最多可同时放置 5 个。'],
     power: ['炸弹', '拾取后，水柱向四个方向各延伸 1 格，最远 8 格。'],
@@ -4284,6 +4318,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     KeyW: [0,0,-1], KeyS: [0,0,1], KeyA: [0,-1,0], KeyD: [0,1,0],
   };
   const duoKeys = {...teamKeys, ArrowUp: [1,0,-1], ArrowDown: [1,0,1], ArrowLeft: [1,-1,0], ArrowRight: [1,1,0]};
+  const sharedActions={KeyF:0,KeyM:1}, singleActions={Space:0};
   const pressed = new Map();
   const drops = new Set();
   const dpad = $('dpad');
@@ -4297,8 +4332,12 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   const net = window.BubbleNet;
   const offline = location.protocol === 'file:';
   const nativeHost = /\bBubbleArcadeHost\b/.test(navigator.userAgent);
-  let onlineView = !offline;
+  const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)');
+  const mobileBrowser = /Android|iPad|iPhone|iPod|Mobile/i.test(navigator.userAgent) ||
+    (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+  const canShareKeyboard = () => desktopPointer.matches && !mobileBrowser && !nativeHost;
   let netMode = 'versus';
+  let lastFreeMode = 'versus';
   let busy = false;
   let roomStatus = '';
   let lobbySignature = '';
@@ -4307,7 +4346,10 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   let interpolation = null;
   let visualGame = null;
   const mySeat = () => net?.session?.seat ?? 0;
-  const sharedKeyboard = () => !onlineView && (mode === 'duo' || mode === 'versus');
+  const sharedKeyboard = () => !net.session && phase !== 'ready' && (mode === 'duo' || mode === 'versus');
+  const playerAtSeat = id => game.players.find(player => player.id === id);
+  const selectedBots = () => Array.from({length:Number($('lan-bots').value)}, (_,i) => i+1);
+  const lanTeams = () => document.querySelector('[name="lan-rule"]:checked').value==='teams';
   let audio, music;
   let soundEnabled = true;
   let resumeAfterPanels = false;
@@ -4389,8 +4431,10 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
 
   function newGame() {
-    const botSeats=net.session ? net.state?.players.filter(p=>p.bot).map(p=>p.seat) : undefined;
-    game = BubbleGame.createGame({mode, map, botSeats, sound:playSound});
+    const roomSeats=net.state?.players;
+    const botSeats=net.session ? roomSeats?.filter(p=>p.bot).map(p=>p.seat) : mode==='lan' ? selectedBots() : undefined;
+    const seats=roomSeats?.filter(p=>p.occupied && !p.bot).map(p=>p.seat);
+    game = BubbleGame.createGame({mode, map, seats, botSeats, sound:playSound});
     inspectedSeat=null;
     emotes.clear();
     rosterState='';inventoryState='';
@@ -4399,32 +4443,42 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
 
   function updateRoster() {
     const selected=inspectedSeat??mySeat();
-    const state=game.players.map(p=>[p.alive,!!p.trapped,p.items,p.bot,p.shield>0,
+    const state=game.players.map(p=>[p.id,p.alive,!!p.trapped,p.items,p.bot,p.shield>0,
       ...BubbleGame.itemTypes.map(type=>p.pickups?.[type] || 0)].join(':')).join('|')+'|'+selected+'|'+mySeat();
     if(state===rosterState)return;
     rosterState=state;
     const roster=$('roster');
     while(roster.children.length>game.players.length)roster.lastElementChild.remove();
-    for(const p of game.players) {
-      const status=!p.alive?'出局':p.trapped?'受困':p.shield>0?'护盾':p.bot?'机器人':p.id===mySeat()?'你':'玩家';
-      let el=roster.children[p.id];
-      if(!el) {
+    for(const [position,p] of game.players.entries()) {
+      const status=!p.alive?'出局':p.trapped?'受困':p.shield>0?'护盾':p.bot?'机器人':mode==='teams'?teamNames[p.team]:p.id===mySeat()?'你':'玩家';
+      const teamLabel=mode==='teams' ? (p.id===mySeat()?'你':p.team===playerAtSeat(mySeat())?.team?'队友':'对手') : '';
+      let el=roster.children[position];
+      if(el?.dataset.seat!==String(p.id)) {
+        const previous=el;
         el=document.createElement('button');el.type='button';el.dataset.seat=p.id;
         const av=document.createElement('canvas');av.width=96;av.height=96;av.className='avatar';av.setAttribute('aria-hidden','true');
         const text=document.createElement('span'), name=document.createElement('b'), count=document.createElement('span');
-        name.textContent='P'+(p.id+1);count.className='picked';
+        count.className='picked';
         el.setAttribute('aria-controls','bag-dialog');text.append(name,document.createElement('small'));
-        el.append(av,text,count);roster.append(el);BubbleArt.drawPortrait(av,p.id,{face:true});
+        el.append(av,text,count);
+        if(previous)previous.replaceWith(el);else roster.append(el);
+        BubbleArt.drawPortrait(av,p.id,{face:true});
       }
-      const display=[status,p.items,p.id===selected,p.bot].join('|');
+      const display=[status,p.items,p.id===selected,p.bot,teamLabel].join('|');
       if(el.dataset.display===display)continue;
       el.dataset.display=display;
       el.dataset.bot=String(p.bot);
       el.className='player'+(!p.alive?' dead':p.trapped?' trapped':'');
       el.setAttribute('aria-pressed',String(p.id===selected));
-      el.querySelector('small').textContent=status;
-      el.lastElementChild.textContent='拾取 '+p.items;
-      el.title=names[p.id]+(p.bot && status!=='机器人'?' · 机器人':'')+' · '+status+' · 查看道具口袋';
+      el.querySelector('b').textContent='P'+(p.id+1);
+      el.querySelector('small').textContent=teamLabel || status;
+      el.lastElementChild.textContent=teamLabel && (!p.alive || p.trapped || p.shield>0) ? status : '拾取 '+p.items;
+      const identity=['P'+(p.id+1)+' '+names[p.id]];
+      if(teamLabel)identity.push(teamNames[p.team],teamLabel);
+      if(p.bot && status!=='机器人')identity.push('机器人');
+      if(!identity.includes(status))identity.push(status);
+      el.title=identity.concat('拾取 '+p.items+' 件','查看道具口袋').join(' · ');
+      el.setAttribute('aria-label',el.title);
     }
     updateFieldInventory();
   }
@@ -4457,11 +4511,12 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   function updateFieldInventory() {
     const hud=$('field-inventory');
     const roomCapacity=net.session ? net.state?.players.length || 0 : 0;
-    const participants=game.players.filter(p=>!p.bot || p.id<roomCapacity);
+    const participants=game.players.filter(p=>mode==='lan' || mode==='teams' || !p.bot || p.id<roomCapacity);
     const ownIndex=participants.findIndex(p=>p.id===mySeat());
     if(ownIndex>0)participants.unshift(participants.splice(ownIndex,1)[0]);
     const seats=participants.map(p=>[p.id,p.bot,!!net.session && p.id===mySeat()].join(':')).join(',');
     if(hud.dataset.seats!==seats) {
+      document.body.classList.toggle('multi-inventory',participants.length>=3);
       hud.replaceChildren(...participants.map(createPickupRow));
       hud.dataset.seats=seats;
     }
@@ -4488,7 +4543,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
 
   function updatePocket() {
-    const p=game.players[inspectedSeat??mySeat()] || game.players[0];
+    const p=playerAtSeat(inspectedSeat??mySeat()) || game.players[0];
     const shield=Math.ceil(p.shield || 0);
     const key=[p.id,p.bot,p.items,p.needles,shield,p.power,p.capacity,p.speed,...Object.keys(itemGuide).map(type=>p.pickups?.[type]||0)].join('|');
     if(key===inventoryState)return;
@@ -4508,25 +4563,26 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
 
   function updateScores() {
-    const scoreboard=$('scoreboard'), practice=mode==='practice';
+    const scoreboard=$('scoreboard'), practice=game.timeLeft===null;
     if(scoreboard.classList.contains('practice')!==practice) {
       scoreboard.classList.toggle('practice',practice);
       scoreboard.setAttribute('aria-label',practice?'单人练习已用时间':'本局击败数和剩余时间');
     }
     if(practice)return;
-    const teamPlay=mode==='duo'||mode==='team';
-    const own=game.players[mode==='four'?mySeat():0];
+    const teamPlay=mode==='duo'||mode==='team'||mode==='teams';
+    const bySeat=mode==='three'||mode==='four'||mode==='lan';
+    const own=bySeat ? playerAtSeat(mySeat()) || game.players[0] : game.players[0];
     const leader=game.players.filter(p=>p!==own).reduce((best,p)=>p.kos>best.kos?p:best);
     const sides=teamPlay ? [0,1].map(team=>game.players.filter(p=>p.team===team).reduce((sum,p)=>sum+p.kos,0)) :
       [own.kos,leader.kos];
-    const labels=teamPlay?['一队','二队']:mode==='four'?['你 · P'+(own.id+1),'最高对手 · P'+(leader.id+1)]:
+    const labels=teamPlay?teamNames:bySeat?['你 · P'+(own.id+1),'最高对手 · P'+(leader.id+1)]:
       mode==='solo'?['P1','最高对手']:['P1','P2'];
     for(const [i,id] of ['score-home','score-away'].entries()) {
       const node=$(id);
       if(node.dataset.label===labels[i] && node.dataset.score===String(sides[i]))continue;
       const emblem=document.createElement('canvas'), score=document.createElement('b');
       emblem.setAttribute('aria-hidden','true');
-      if(mode==='four'){
+      if(bySeat){
         emblem.width=emblem.height=64;BubbleArt.drawPortrait(emblem,i?leader.id:own.id,{face:true});
       }else icon(emblem,i?'away':'home');
       score.textContent=sides[i];node.replaceChildren(emblem,score);
@@ -4538,14 +4594,14 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   let introText='';
   function updateRoundIntro() {
     const node=$('round-intro');
-    const showIntro=phase==='playing' && mode!=='practice';
+    const showIntro=phase==='playing' && game.timeLeft!==null;
     const value=showIntro && game.countdown>0 ? String(Math.ceil(game.countdown)) :
       showIntro && game.stats.elapsed<.42 ? 'GO!' : '';
     if(value===introText)return;
     introText=value;node.hidden=!value;
     if(!value)return;
     $('round-digit').textContent=value;
-    const label=value==='GO!'?'开战！':sharedKeyboard()?'看好 1P 和 2P 的位置':'你是 '+(mySeat()+1)+'P · '+names[mySeat()];
+    const label=value==='GO!'?'开战！':sharedKeyboard()?'P1 · WASD + F　P2 · 方向键 + M':'你是 '+(mySeat()+1)+'P · '+names[mySeat()];
     $('round-call').textContent=label;
     announce(value==='GO!'?'开战':value+'，'+label);
     playSound(value==='GO!'?'go':'count');
@@ -4555,15 +4611,15 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     syncMusic();
     if(document.body.dataset.mode!==mode)document.body.dataset.mode=mode;
     updateRoundIntro();
-    const practice=mode==='practice';
+    const practice=game.timeLeft===null;
     const seconds=practice?Math.floor(game.stats.elapsed):Math.max(0,Math.ceil(game.timeLeft));
     const time=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
     if($('clock').textContent!==time) $('clock').textContent=time;
     $('clock').parentElement.classList.toggle('urgent',!practice && seconds<=15);
     updateRoster();updateScores();
     if ($('bag-dialog').open) updatePocket();
-    const p=game.players[mySeat()] || game.players[0];
-    const localName=names[p.id], teams=mode==='duo'||mode==='team';
+    const p=playerAtSeat(mySeat()) || game.players[0];
+    const localName=names[p.id], teams=mode==='duo'||mode==='team'||mode==='teams';
     const spawn=mode==='versus' && p.id===1?'右上角':['左上角','左下角','右上角','右下角'][p.id];
     const playerStatus=!p.alive?(teams && !game.result?'你已出局，队友仍可争取胜利。':'你已出局。'):p.trapped?
       (p.needles?'你被困住了，按放泡键使用自救针。':teams?'你被困住了，等待队友救援。':'你被水泡困住了！'):(p.id+1)+'P '+localName+' · 出生在'+spawn;
@@ -4627,16 +4683,17 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
   function changePhase(value) {
     clearInput(); phase=value;document.body.dataset.phase=phase;updateRoundIntro();syncMusic();
-    const practice=mode==='practice';
+    $('board').setAttribute('aria-label',sharedKeyboard()?'本地双人场地。P1 用 WASD 移动、F 放泡或自救。P2 用方向键移动、M 放泡或自救。':'游戏场地，方向键移动，空格放水泡或用自救针。');
+    const practice=game.timeLeft===null;
     $('field-pause').hidden=phase!=='playing';
     $('match-room').hidden=!net.session || phase==='ready';
     if(phase!=='ready') {
-      for(const id of ['map-dialog','lan-dialog']) if($(id).open) $(id).close();
+      for(const id of ['map-dialog','lan-dialog','local-duo-dialog']) if($(id).open) $(id).close();
     }
     if(phase==='playing' && $('room-panel').open)$('room-panel').close();
     if(phase==='playing')window.scrollTo(0,0);
     $('setup').hidden=phase!=='ready';$('live-panel').hidden=phase==='ready';
-    $('setting-title').lastElementChild.textContent=phase==='ready'?'对局设置':'对局信息';
+    $('setting-title').lastElementChild.textContent=phase==='ready'?'联机对战':'对局信息';
     $('live-desc').textContent=maps[map][0]+' · '+modes[mode];
     $('board-overlay').hidden=phase==='ready'||phase==='playing';
     const resumeLabel=practice?'继续练习':'继续对战';
@@ -4645,10 +4702,10 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     $('field-pause').title=pauseLabel;
     $('field-pause').setAttribute('aria-label',pauseLabel);
     $('pause').textContent=phase==='paused'?resumeLabel:phase==='ended'?restartLabel:pauseLabel;
-    $('practice-restart').hidden=!practice || phase!=='paused';
+    $('practice-restart').hidden=!practice || !!net.session || phase!=='paused';
     if(phase==='paused'||phase==='ended') {
       const outcome=BubbleGame.outcomeFor(game,mySeat());
-      const own=game.players[mySeat()] || game.players[0];
+      const own=playerAtSeat(mySeat()) || game.players[0];
       const resultTitle=practice?'练习结束':({win:'你赢了！',lose:'惜败，再来一局？',draw:'平局！'}[outcome]);
       $('overlay-title').textContent=phase==='paused'?(practice?'练习暂停':'对局暂停'):resultTitle;
       const summary='用时 '+Math.ceil(game.stats.elapsed)+' 秒 · 拾取 '+own.items+' 件';
@@ -4662,14 +4719,9 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
 
   function startGame() {
     unlockAudio();
-    if(onlineView) {
-      if(offline){$('offline-tip').hidden=false;return;}
-      if(net.session)roomAction(()=>net.start());
-      else roomAction(()=>net.create({mode:netMode,map}));
-      return;
-    }
+    if(net.session){roomAction(()=>net.start());return;}
     newGame();changePhase('playing');lastTime=0;
-    playSound('start');announce((mode==='practice'?'练习':'对战')+'开始，你是左上角的'+names[0]+'。');
+    playSound('start');announce((game.timeLeft===null?'练习':'对战')+'开始，你是左上角的'+names[0]+'。');
     $('board').focus({preventScroll:true});
     if(window.innerWidth<=740)$('arena').scrollIntoView({block:'start'});
   }
@@ -4686,12 +4738,8 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
   function returnLobby() {
     if(net?.session){if(mySeat()===0)roomAction(()=>net.lobby());else showMessage('请等房主返回房间，或点「离开」退出。');return;}
-    if(mode==='practice'){
-      selectView(!offline);
-      $('practice-start').focus({preventScroll:true});
-      return;
-    }
-    newGame();changePhase('ready');$('settings-open').focus({preventScroll:true});
+    const entry=sharedKeyboard()?'local-duo-open':'lan-open';
+    resetLobby();$(entry).focus({preventScroll:true});
   }
   function openPanel(id) {
     const panel=$(id), previous=document.querySelector('dialog[open]');
@@ -4704,7 +4752,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
   function openHelp(){
     $('guide-keys').textContent=sharedKeyboard()
-      ? '1P 用 WASD 移动、空格放泡。2P 用方向键移动、回车放泡。Esc 暂停或继续。'
+      ? 'P1 用 WASD 移动、F 放泡或自救。P2 用方向键移动、M 放泡或自救。Esc 暂停或继续。'
       : '用方向键或 WASD 移动，空格放泡或用自救针，Esc 暂停。触屏用左侧十字键移动，右手同时放泡。';
     openPanel('guide-dialog');
   }
@@ -4755,12 +4803,16 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     element.hidden=!message;
     const notice=$('field-notice');
     notice.textContent=message || '';
-    notice.hidden=!message || $('room-panel').open;
+    notice.hidden=!message || $('room-panel').open || $('lan-dialog').open;
+    if($('lan-dialog').open) {
+      $('lan-error').textContent=message || '';
+      $('lan-error').hidden=!message;
+    }
   }
 
   function renderTransport() {
     const route=net.transport || {kind:'server'};
-    const names={direct:'设备直连', 'bot-host':'本机对战 · 三名电脑', 'local-server':'本机服务器入口', 'lan-server':'局域网服务器', server:'房间服务器'};
+    const names={direct:'设备直连', 'bot-host':'本机对战', 'local-server':'本机服务器入口', 'lan-server':'局域网服务器', server:'房间服务器'};
     if(net.state?.lanHosted) {
       names['local-server']='本机房间服务器';
       names.server='房主电脑';
@@ -4809,7 +4861,8 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
       }
       const kind=player.bot?'bot':player.connected?'human':player.occupied?'offline':'empty';
       row.dataset.kind=kind;
-      row.querySelector('b').textContent=id+' '+(player.occupied?names[player.seat]:'空位');
+      const team=netMode==='teams' ? teamNames[Math.floor(player.seat/2)]+' · ' : '';
+      row.querySelector('b').textContent=team+id+' '+(player.occupied?names[player.seat]:'空位');
       const footer=row.querySelector('.seat-status'), label=footer.firstElementChild;
       const editing=canManage && player.seat>0 && (player.bot || !player.occupied);
       const role=player.seat===0?'房主':'玩家';
@@ -4847,81 +4900,77 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     const session=net?.session, state=net?.state;
     const guest=!!session && session.seat!==0;
     const seats=state?.players || [];
-    const capacity=netMode==='four'?4:2;
+    const capacity=BubbleGame.roomCapacities[netMode];
+    const flex=netMode==='lan' || !!state?.lanMode;
+    const teams=netMode==='teams';
     const present=seats.filter(p=>p.bot || p.connected).length;
-    const missing=!!session && present<capacity;
+    const needed=flex || teams ? seats.filter(p=>p.occupied).length : capacity;
+    const missing=!!session && (!present || present<needed);
     const reconnecting=roomStatus==='reconnecting' && !!session;
     $('lan-open').hidden=!!session;
     $('lan-open').disabled=busy;
+    $('local-duo-open').hidden=!!session || !canShareKeyboard();
+    $('local-duo-open').disabled=busy;
     $('lan-host-local').hidden=!net.localLobby;
     $('lan-host-local').disabled=busy;
     $('lan-host-public').hidden=net.localLobby;
     $('lan-host-tip').hidden=!net.localLobby;
     $('lan-join-form').hidden=nativeHost || !!session;
-    $('lan-web-option').hidden=offline || net.localLobby || !!session;
-    $('lan-web-duo').disabled=busy;
-    $('play-tabs').hidden=!!session;
-    $('local-tab').setAttribute('aria-pressed',String(!onlineView));
-    $('net-tab').setAttribute('aria-pressed',String(onlineView));
-    $('local-modes').hidden=onlineView;
-    $('room-modes').hidden=!onlineView;
-    $('room-modes').disabled=guest || busy || reconnecting;
-    const needsFour=seats.some(p=>p.seat>=2 && p.occupied && !p.bot);
+    $('room-rules').hidden=offline;
+    $('room-rules').disabled=$('room-modes').disabled=guest || busy || reconnecting;
+    $('room-modes').hidden=teams || flex || offline;
+    for(const radio of document.querySelectorAll('[name="room-rule"]')) radio.checked=radio.value===(teams?'teams':'ffa');
+    $('team-rule-hint').hidden=!teams || offline;
     for(const radio of document.querySelectorAll('[name="room-mode"]')){
       radio.checked=radio.value===netMode;
-      radio.disabled=needsFour && radio.value!=='four';
-      radio.parentElement.title=radio.disabled?'P3、P4 的真人玩家离房后可以切换双人玩法':'';
+      radio.disabled=seats.some(p=>p.occupied && !p.bot && p.seat>=BubbleGame.roomCapacities[radio.value]);
+      radio.parentElement.title=radio.disabled?'此玩法的席位数不足以容纳已入座的玩家':'';
     }
     $('map-permission').hidden=!guest;
     $('map-open').lastElementChild.textContent=guest?'查看地图':'切换地图';
     document.querySelectorAll('.map-tile').forEach(b=>b.disabled=guest || busy || reconnecting);
-    $('offline-tip').hidden=!(onlineView && offline);
-    $('join-form').hidden=!onlineView || offline || !!session;
+    $('offline-tip').hidden=!offline;
+    $('join-form').hidden=offline || !!session;
     $('join-form').querySelector('button').disabled=busy;
     $('room-banner').hidden=!session;
     $('match-room').hidden=!session || phase==='ready';
     renderTransport();
-    $('local-tab').disabled=busy;
-    $('net-tab').disabled=busy;
     $('back-lobby').hidden=guest;
     $('back-lobby').textContent=session?'返回房间换地图':'返回大厅';
     if(session) {
       $('room-code').textContent=session.code;
-      $('room-name').textContent=(capacity===4?'四人房':'双人房')+' · '+present+'/'+capacity;
+      $('room-name').textContent=roomNames[netMode]+' · '+present+'/'+capacity;
       renderInvites(session);
       renderRoomSeats(seats,session,!guest && state?.phase==='lobby',busy || reconnecting);
       $('bot-invite-tip').hidden=state?.phase!=='lobby' || !seats.some(p=>p.bot);
     }
-    let action=mode==='practice'?'开始练习':'开始对战';
-    if(onlineView) {
-      if(offline) action='请先启动联机服务';
-      else if(!session)action=capacity===4?'创建四人房':'创建双人房';
-      else if(reconnecting)action='正在重连…';
-      else if(missing)action='等待入座 · '+present+'/'+capacity;
-      else if(guest)action='等待房主开局';
-    }
+    let action='开始游戏';
+    if(!session)action='创建'+roomNames[netMode];
+    else if(reconnecting)action='正在重连…';
+    else if(missing)action='等待入座 · '+present+'/'+needed;
+    else if(guest)action='等待房主开局';
     $('start-label').textContent=action;
-    $('start').disabled=busy || guest || missing || reconnecting || (onlineView&&offline);
-    $('practice-start').hidden=!!session;
+    $('start').hidden=offline;
+    $('start').disabled=busy || guest || missing || reconnecting || offline;
+    $('room-map-open').closest('.map-group').hidden=offline;
     $('practice-start').disabled=busy;
-    $('settings-open').textContent=session?'我的房间':offline?'本地对局':'好友联机';
+    $('settings-open').textContent=session?'我的房间':'联机对战';
     $('settings-open').disabled=busy;
+    if(phase==='ready')$('setting-title').lastElementChild.textContent=flex?'局域网模式':'联机对战';
     $('pause').disabled=$('overlay-primary').disabled=busy || (!!session && (missing || reconnecting || (guest && phase==='ended')));
     if(guest && phase==='ended') $('pause').textContent=$('overlay-primary').textContent='等待房主再来一局';
     if(phase==='paused' && session && state?.reason==='disconnect') {
       $('overlay-title').textContent=missing?'等待好友重连':'好友已重连';
-      $('overlay-text').textContent=missing?'对局已保留，等待好友返回（'+present+'/'+capacity+'）。':'玩家已到齐，可以继续对战。';
+      $('overlay-text').textContent=missing?'对局已保留，等待好友返回（'+present+'/'+needed+'）。':'玩家已到齐，可以继续对战。';
     }
   }
 
-  function selectView(chooseOnline, startLocal=false) {
-    if(net?.session && !chooseOnline)return;
-    onlineView=chooseOnline;
-    mode=onlineView ? netMode : document.querySelector('[name="mode"]:checked').value;
+  function resetLobby() {
+    if(netMode==='lan')netMode='versus';
+    mode=netMode;
     interpolation=null;visualGame=null;
     showMessage('');
-    if(startLocal)startGame();
-    else {newGame();changePhase('ready');}
+    newGame();changePhase('ready');
     renderRoomControls();
   }
 
@@ -4962,9 +5011,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   function handleRoom(state) {
     if(!state || !net.session)return;
     const oldMode=mode,oldMap=map;
-    onlineView=true;netMode=mode=state.mode;map=state.map;
-    const radio=document.querySelector('[name="room-mode"][value="'+mode+'"]');
-    if(radio)radio.checked=true;
+    netMode=mode=state.mode;map=state.map;
     const incoming=state.phase==='lobby'?'ready':state.phase;
     const firstRoom=lobbySignature==='';
     const freshRound=state.round!==roomRound;
@@ -4981,7 +5028,11 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
       if(!visualGame || freshRound)visualGame={};
       game=state.game;
       if(!interpolation)Object.assign(visualGame,game);
-    } else if(phaseChange||oldMode!==mode||oldMap!==map||state.players.some(p=>!!p.bot!==game?.players[p.seat]?.bot)) {
+    } else if(phaseChange || oldMode!==mode || oldMap!==map || state.players.some(p=>{
+      const player=playerAtSeat(p.seat);
+      const bot=p.bot || (mode==='teams' && !p.occupied);
+      return (mode==='lan' && p.occupied!==!!player) || !!bot!==!!player?.bot;
+    })) {
       interpolation=null;visualGame=null;newGame();
     }
     roomRound=state.round;
@@ -5019,7 +5070,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     lastSound=null;roomRound=null;roomStatus='';lobbySignature='';
     $('invite-link').hidden=true;
     $('switch-invite').hidden=true;conflictingInvite='';
-    selectView(true);
+    resetLobby();
     if(!offline && location.search) {
       const url=new URL(location.href);url.searchParams.delete('room');history.replaceState(null,'',url);
     }
@@ -5039,8 +5090,6 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     });
   }
 
-  $('local-tab').addEventListener('click',()=>selectView(false));
-  $('net-tab').addEventListener('click',()=>selectView(true));
   function openRoom(){
     openPanel('room-panel');
     // The Mac may have switched Wi-Fi since this room was created.
@@ -5050,20 +5099,19 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     $('lan-error').hidden=true;
     $('lan-address').removeAttribute('aria-invalid');
     if (invite) $('lan-address').value=invite;
-    if (nativeHost) $('lan-host-tip').textContent='在这台 Mac 建房后，点窗口上的「邀请好友」。若要加入另一台房主电脑，请用 Safari 打开对方的邀请链接。';
+    if (nativeHost) $('lan-host-tip').textContent='创建房间后，点窗口上的「邀请好友」。加入另一台 Mac 的房间时，用 Safari 打开对方的邀请链接。';
     openPanel('lan-dialog');
   }
   $('lan-open').addEventListener('click',()=>openLan());
-  $('lan-host-local').addEventListener('click',()=>{
-    if (!net.session && !onlineView) selectView(true);
-    openRoom();
+  $('lan-rules').addEventListener('change',()=>{
+    const teams=lanTeams();
+    $('lan-bots-label').hidden=$('lan-bots').hidden=teams;
+    $('lan-team-hint').hidden=!teams;
   });
-  $('lan-web-duo').addEventListener('click',()=>{
-    if (busy || net.session || offline || net.localLobby) return;
-    netMode='versus';
-    selectView(true);
-    openRoom();
-    startGame();
+  $('lan-host-local').addEventListener('click',()=>{
+    if(net.session || !net.localLobby)return;
+    const options=lanTeams() ? {mode:'teams',map,lanMode:true} : {mode:'lan',map,botSeats:selectedBots().map(seat=>4-seat)};
+    roomAction(()=>net.create(options));
   });
   $('lan-join-form').addEventListener('submit',e=>{
     e.preventDefault();
@@ -5078,17 +5126,13 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     }
     const room=invitation.searchParams.get('room');
     if (invitation.origin===location.origin) {
-      if (!onlineView) selectView(true);
       openRoom();
       if (room) roomAction(()=>net.join(room));
     } else {
       location.assign(invitation.href);
     }
   });
-  $('settings-open').addEventListener('click',()=>{
-    if (!offline && !net.session && !onlineView) selectView(true);
-    openRoom();
-  });
+  $('settings-open').addEventListener('click',openRoom);
   $('match-room').addEventListener('click',openRoom);
   $('field-pause').addEventListener('click',pause);
   $('friends-link').addEventListener('click',openRoom);
@@ -5110,11 +5154,25 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
       if(phase==='playing')$('board').focus({preventScroll:true});
     });
   }
-  document.querySelectorAll('[name="room-mode"]').forEach(r=>r.addEventListener('change',e=>{
-    const selected=e.target.value;
+  function changeRoomMode(selected) {
     if(net.session)roomAction(()=>net.configure({mode:selected,map}));
     else {netMode=mode=selected;newGame();renderRoomControls();}
-  }));
+  }
+  $('room-modes').addEventListener('change',event=>{
+    lastFreeMode=event.target.value;
+    changeRoomMode(lastFreeMode);
+  });
+  $('room-rules').addEventListener('change',event=>{
+    if(event.target.value==='teams'){
+      if(freeModes.includes(netMode))lastFreeMode=netMode;
+      changeRoomMode('teams');
+    }else if(net.state?.lanMode)changeRoomMode('lan');
+    else {
+      const humans=net.state?.players.filter(p=>p.occupied && !p.bot) || [];
+      const fits=variant=>humans.every(p=>p.seat<BubbleGame.roomCapacities[variant]);
+      changeRoomMode(fits(lastFreeMode)?lastFreeMode:freeModes.find(fits));
+    }
+  });
   $('room-seats').addEventListener('click',e=>{
     const button=e.target.closest('button[data-bot-seat]');
     if(button && !button.disabled)roomAction(()=>net.configure({botSeat:Number(button.dataset.botSeat),bot:button.dataset.bot==='true'}));
@@ -5163,7 +5221,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   net.on('invites',renderInvites);
   net.on('transport',renderTransport);
   function showEmote({seat,id}) {
-    if(!Object.hasOwn(emoticons,id) || !game?.players[seat])return;
+    if(!Object.hasOwn(emoticons,id) || !playerAtSeat(seat))return;
     emotes.set(seat,{id,until:performance.now()+2300});
     announce(names[seat]+'：'+emoticons[id]);
     if(phase==='paused')paint(game.stats.elapsed);
@@ -5257,14 +5315,26 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     dialog.showModal();
     dialog.querySelector('.map-tile[aria-pressed="true"]:enabled')?.focus();
   });
-  document.querySelectorAll('[name="mode"]').forEach(r=>r.addEventListener('change',e=>{if(phase==='ready'){mode=e.target.value;newGame();renderRoomControls();}}));
-  $('start').addEventListener('click',startGame);
-  $('practice-start').addEventListener('click',()=>{
-    if(busy || net.session || phase!=='ready')return;
-    document.querySelector('[name="mode"][value="practice"]').checked=true;
-    selectView(false,true);
+  $('start').addEventListener('click',()=>{
+    if(net.session)startGame();
+    else if(!offline){unlockAudio();roomAction(()=>net.create({mode:netMode,map}));}
   });
-  $('practice-restart').addEventListener('click',()=>{if(mode==='practice' && phase==='paused')startGame();});
+  function playLocal(variant){
+    if(busy || net.session || phase!=='ready')return;
+    mode=variant;startGame();
+  }
+  $('practice-start').addEventListener('click',()=>playLocal(lanTeams()?'teams':'lan'));
+  desktopPointer.addEventListener('change',()=>{
+    renderRoomControls();
+    if(!canShareKeyboard() && $('local-duo-dialog').open)$('local-duo-dialog').close();
+  });
+  $('local-duo-open').addEventListener('click',()=>{
+    if(canShareKeyboard() && !net.session)openPanel('local-duo-dialog');
+  });
+  $('local-duo-start').addEventListener('click',()=>{
+    if(canShareKeyboard())playLocal(document.querySelector('[name="local-duo-rule"]:checked').value);
+  });
+  $('practice-restart').addEventListener('click',()=>{if(!net.session && game.timeLeft===null && phase==='paused')startGame();});
   $('pause').addEventListener('click',()=>phase==='ended'?startGame():phase==='playing'?pause():resume());
   $('overlay-primary').addEventListener('click',()=>phase==='ended'?startGame():resume());
   $('back-lobby').addEventListener('click',returnLobby);
@@ -5278,14 +5348,16 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   document.querySelectorAll('[data-help]').forEach(b=>b.addEventListener('click',openHelp));
 
   window.addEventListener('keydown',e=>{
-    if(document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey)return;
+    if(e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || document.querySelector('dialog[open]'))return;
     if(!$('emote-menu').hidden && e.code==='Escape'){e.preventDefault();closeEmotes();$('emote-toggle').focus();return;}
     if(e.code==='Escape' && (phase==='playing'||phase==='paused')){e.preventDefault();if(!e.repeat){if(phase==='playing')pause();else resume();}return;}
     if(phase!=='playing')return;
-    const movement=(sharedKeyboard()?duoKeys:teamKeys)[e.code];
-    const bomb=e.code==='Space'?0:sharedKeyboard()&&(e.code==='Enter'||e.code==='NumpadEnter')?1:null;
-    if(!movement && bomb===null)return;
-    if((e.code==='Space'||e.code==='Enter') && e.target.closest?.('button,a,select,input'))return;
+    if(e.target.closest?.('input,textarea,select,[contenteditable="true"]'))return;
+    const shared=sharedKeyboard();
+    const movement=(shared?duoKeys:teamKeys)[e.code];
+    const bomb=(shared?sharedActions:singleActions)[e.code];
+    if(!movement && bomb===undefined)return;
+    if(bomb!==undefined && e.target.closest?.('button,a'))return;
     e.preventDefault();if(e.repeat)return;
     if(movement)pressed.set(e.code,movement);else drops.add(bomb);
     sendRoomInput();
@@ -5360,7 +5432,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     if(event.detail===0)tapDrop();
   });
   buildGallery();
-  selectView(onlineView);
+  resetLobby();
   loading.hidden=true;
   requestAnimationFrame(frame);
   if(!offline) connectOnOpen();

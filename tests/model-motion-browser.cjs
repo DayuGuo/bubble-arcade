@@ -77,6 +77,7 @@ async function screenshot(page,name) {
 async function practiceChecks(browser,origin) {
   const page=await browser.newPage({viewport:{width:1280,height:850},reducedMotion:'reduce'});
   await prepare(page,origin,true);
+  await page.locator('#lan-open').click();
   await page.locator('#practice-start').click();
   async function steps(n) {
     await page.evaluate(n=>{

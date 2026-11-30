@@ -340,6 +340,8 @@ h1,h2,h3,p {
   font-size: clamp(9px,.67cqw,13px);
   color: #e5dcd8;
 }
+body[data-mode="teams"] .player:is([data-seat="0"],[data-seat="1"]) b { color: #ffc3ad; }
+body[data-mode="teams"] .player:is([data-seat="2"],[data-seat="3"]) b { color: #b9e2ff; }
 
 .player .picked {
   grid-column: 2;
@@ -523,7 +525,7 @@ body[data-phase="ready"] .field-inventory {
   background-position: 100% 0;
 }
 
-#practice-start {
+#lan-open {
   background-position: 0 0;
 }
 
@@ -685,31 +687,6 @@ body:not([data-phase="ready"]) .ready-actions,body:not([data-phase="ready"]) .ma
   padding: 9px 16px 16px;
 }
 
-.play-tabs {
-  display: flex;
-  padding: 3px;
-  gap: 3px;
-  margin-bottom: 12px;
-  background: #efeee4;
-  border-radius: 7px;
-}
-
-.play-tabs button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  min-height: 32px;
-  border-radius: 5px;
-  font-size: 13px;
-  font-weight: 750;
-  color: #59625b;
-}
-
-.play-tabs [aria-pressed="true"] {
-  background: var(--green);
-  color: white;
-}
-
 .field-label,legend {
   display: block;
   margin-bottom: 6px;
@@ -737,10 +714,6 @@ fieldset {
   display: block;
 }
 
-.practice-option {
-  grid-column: 1 / -1;
-}
-
 .mode-options span,.secondary-btn {
   display: flex;
   justify-content: center;
@@ -765,8 +738,10 @@ fieldset {
   outline-offset: 2px;
 }
 
-#room-modes .mode-options { grid-template-columns: repeat(3,minmax(0,1fr)); }
+
 .mode-options input:disabled:not(:checked)+span { opacity: .62; cursor: default; }
+#room-modes { margin-top: 10px; }
+#room-modes .mode-options { grid-template-columns: repeat(3,minmax(0,1fr)); }
 
 .map-group {
   margin: 12px 0;
@@ -1238,6 +1213,20 @@ dialog::backdrop {
   padding-inline: 18px;
 }
 
+.lan-play {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.lan-play select { min-height: 40px; padding-inline: 8px; }
+#lan-rules { grid-column: 1/-1; margin-bottom: 4px; }
+.lan-play button { min-height: 42px; }
+.lan-play p,.lan-play .button-primary:has(+ [hidden]) { grid-column: 1 / -1; }
+.lan-play p { margin-bottom: 0; }
+#local-duo-dialog { width: min(360px,calc(100% - 24px)); }
+#local-duo-dialog .duo-keys { margin: 12px 0; line-height: 1.7; }
+
 .lan-body a {
   color: var(--green);
   font-weight: 700;
@@ -1561,7 +1550,7 @@ dialog::backdrop {
     flex: none;
     margin: 0;
   }
-  body[data-mode="four"][data-phase="playing"] #board { --chrome-height: 232px; }
+  body.multi-inventory[data-phase="playing"] #board { --chrome-height: 232px; }
   .page { padding-top: env(safe-area-inset-top); }
   #arena { scroll-margin-top: env(safe-area-inset-top); }
 }
@@ -1618,7 +1607,7 @@ dialog::backdrop {
 }
 
 /* Keep all inventories outside the playable tiles. The first row belongs to this device. */
-body[data-mode="four"]:not([data-phase="ready"]) .field-inventory {
+body.multi-inventory:not([data-phase="ready"]) .field-inventory {
   grid-area: 2 / 1;
   place-self: stretch;
   display: grid;
@@ -1631,7 +1620,7 @@ body[data-mode="four"]:not([data-phase="ready"]) .field-inventory {
   --pickup-icon: clamp(16px,1.6cqw,25px);
 }
 
-body[data-mode="four"] .pickup-row {
+body.multi-inventory .pickup-row {
   justify-content: space-between;
   gap: 2px;
   min-width: 0;
@@ -1642,38 +1631,38 @@ body[data-mode="four"] .pickup-row {
   box-shadow: none;
 }
 
-body[data-mode="four"] .pickup-row:first-child { border-color: #c9b39c; }
-body[data-mode="four"] .field-inventory .pickup-name { display: none; }
+body.multi-inventory .pickup-row:first-child { border-color: #c9b39c; }
+body.multi-inventory .field-inventory .pickup-name { display: none; }
 
 @container (max-width: 1020px) {
-  body[data-mode="four"]:not([data-phase="ready"]) .field-inventory {
+  body.multi-inventory:not([data-phase="ready"]) .field-inventory {
     grid-template-columns: repeat(2,minmax(0,1fr));
     --pickup-icon: clamp(16px,2.8cqw,24px);
   }
 }
 
 @container (max-width: 550px) {
-  body[data-mode="four"] .pickup-slot { grid-template-columns: auto; justify-items: center; gap: 1px; }
-  body[data-mode="four"] .pickup-slot canvas { grid-row: auto; }
+  body.multi-inventory .pickup-slot { grid-template-columns: auto; justify-items: center; gap: 1px; }
+  body.multi-inventory .pickup-slot canvas { grid-row: auto; }
 }
 
 @media (min-width: 581px), (orientation: landscape) {
-  body[data-mode="four"]:not([data-phase="ready"]) {
+  body.multi-inventory:not([data-phase="ready"]) {
     --below-board: 76px;
   }
 }
 
 @media (min-width: 1100px) and (min-height: 800px) {
-  body[data-mode="four"]:not([data-phase="ready"]) {
+  body.multi-inventory:not([data-phase="ready"]) {
     --below-board: 42px;
   }
 }
 
 @media (any-pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
-  body[data-mode="four"]:not([data-phase="ready"]) {
+  body.multi-inventory:not([data-phase="ready"]) {
     --below-board: 84px;
   }
-  body[data-mode="four"] .match-room { left: 50%; transform: translateX(-50%); }
+  body.multi-inventory .match-room { left: 50%; transform: translateX(-50%); }
 }
 
 @media (any-pointer:coarse) and (orientation:landscape) {
@@ -1697,7 +1686,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     margin-inline: auto;
   }
 
-  body[data-mode="four"][data-phase="playing"] #arena {
+  body.multi-inventory[data-phase="playing"] #arena {
     --inventory-height: 96px;
   }
 
@@ -1754,9 +1743,9 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
 
 /* Fit keyboard play to compact Mac windows, including narrow split views. */
 @media (any-pointer: fine) and (not (any-pointer: coarse)) {
-  body[data-phase="playing"]:not([data-mode="four"]) { --below-board: 38px; }
+  body[data-phase="playing"]:not(.multi-inventory) { --below-board: 38px; }
   @media (max-height:446px),(max-width:550px) {
-    body[data-mode="four"][data-phase="playing"] { --below-board: 108px; }
+    body.multi-inventory[data-phase="playing"] { --below-board: 108px; }
   }
 }
 @media (any-pointer: fine) and (not (any-pointer: coarse)) and (max-width:580px) and (orientation:portrait) {
@@ -1767,7 +1756,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     margin: 0;
     width: min(128%,calc((100svh - var(--outside-board)) * var(--board-ratio,1.4971)));
   }
-  body[data-mode="four"][data-phase="playing"] #board { --outside-board: 206px; }
+  body.multi-inventory[data-phase="playing"] #board { --outside-board: 206px; }
 }
 
 /* Tablet portraits keep the inventory and thumb controls next to the field. */
@@ -1785,7 +1774,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     --dock-height: calc(var(--pad-width) + 24px);
     --scene-height: calc(100svh - var(--dock-height) - 52px - var(--inventory-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
-  body[data-mode="four"][data-phase="playing"] #arena { --inventory-height: 76px; }
+  body.multi-inventory[data-phase="playing"] #arena { --inventory-height: 76px; }
 
   body[data-phase="playing"] .scene {
     display: grid;

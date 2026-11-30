@@ -1,0 +1,138 @@
+'use strict';
+
+// Build the standalone HTML with package_game.py before running this check.
+const assert = require('node:assert/strict');
+const {fork} = require('node:child_process');
+const {once} = require('node:events');
+const {mkdir} = require('node:fs/promises');
+const path = require('node:path');
+const {pathToFileURL} = require('node:url');
+const {chromium,webkit,devices} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+
+const root = path.resolve(__dirname,'..');
+const desktop = {viewport:{width:1280,height:800}};
+const output = process.env.SCREENSHOT_DIR;
+
+async function hiddenOnNonDesktop(browser, origin) {
+  for (const options of [devices['iPhone 13'], devices['Pixel 7'], devices['iPad (gen 7)'],
+    {...desktop,userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_5) AppleWebKit/605.1.15 BubbleArcadeHost'}]) {
+    const page = await browser.newPage(options);
+    try {
+      await page.goto(origin);
+      await page.locator('#loading-art').waitFor({state:'hidden'});
+      assert.equal(await page.locator('#local-duo-open').count(),1);
+      assert(await page.locator('#local-duo-open').isHidden(),'Desktop keyboard entry hidden on '+options.userAgent);
+    } finally { await page.close(); }
+  }
+}
+
+async function play(browser, url, mode) {
+  const offline = url.startsWith('file:');
+  const page = await browser.newPage({...desktop,offline});
+  const posts = [], errors = [];
+  page.on('request',request=>{
+    if (request.method()==='POST' && new URL(request.url()).pathname.startsWith('/api/rooms')) posts.push(request.url());
+  });
+  page.on('pageerror',error=>errors.push(error.message));
+  try {
+    await page.addInitScript(()=>{
+      window.requestAnimationFrame = callback => { window.nextGameFrame=callback; return 1; };
+    });
+    await page.goto(url);
+    await page.locator('#loading-art').waitFor({state:'hidden'});
+    // Give each human one needle so both bindings can be exercised after a real blast.
+    await page.evaluate(()=>{
+      const create = BubbleGame.createGame;
+      BubbleGame.createGame = options=>{
+        const game = create(options);
+        for (const p of game.players) if (!p.bot) p.needles=1;
+        window.keyboardGame=game;
+        return game;
+      };
+    });
+    const entry=page.getByRole('button',{name:'本地双人',exact:true});
+    assert.equal(await entry.getAttribute('id'),'local-duo-open');
+    await entry.click();
+    const dialog=page.locator('#local-duo-dialog');
+    assert(await dialog.isVisible());
+    const versus=dialog.locator('input[name="local-duo-rule"][value="versus"]');
+    assert(await versus.isChecked(),'The default is competitive 1v1');
+    if (mode==='duo') await dialog.locator('label:has(input[value="duo"])').click();
+    await dialog.locator('#local-duo-start').click();
+    assert(await dialog.isHidden());
+    await page.locator('#board').focus();
+    const step = frames => page.evaluate(n=>{
+      window.frameTime ??= performance.now();
+      for(let i=0;i<n;i++) window.nextGameFrame(window.frameTime+=1000/60);
+    },frames);
+    await step(185);
+    const opening=await page.evaluate(()=>({mode:keyboardGame.mode,countdown:keyboardGame.countdown,
+      players:keyboardGame.players.map(p=>[p.team,p.bot]),x:keyboardGame.players.map(p=>p.x)}));
+    assert.equal(opening.mode,mode);
+    assert.equal(opening.countdown,0);
+    assert.deepEqual(opening.players,mode==='duo'?[[0,false],[0,false],[1,true],[1,true]]:[[0,false],[1,false]]);
+
+    const direction=mode==='duo'?'ArrowRight':'ArrowLeft';
+    await page.keyboard.down('KeyD');
+    await page.keyboard.down(direction);
+    await step(12);
+    const moved=await page.evaluate(()=>keyboardGame.players.map(p=>p.x));
+    assert(moved[0]>opening.x[0]+.4);
+    assert(direction==='ArrowRight'?moved[1]>opening.x[1]+.4:moved[1]<opening.x[1]-.4);
+    await page.keyboard.up('KeyD');
+    await page.keyboard.up(direction);
+    const owners=()=>page.evaluate(()=>keyboardGame.bombs.filter(b=>b.owner===0||b.owner===1).map(b=>b.owner));
+    if (mode==='duo') {
+      await page.keyboard.down('KeyF');
+      await page.keyboard.down('KeyM');
+      await step(1);
+      await page.keyboard.up('KeyF');
+      await page.keyboard.up('KeyM');
+    } else {
+      await page.keyboard.press('KeyF');
+      await step(1);
+      assert.deepEqual(await owners(),[0]);
+      await page.keyboard.press('KeyM');
+      await step(1);
+    }
+    assert.deepEqual(await owners(),[0,1]);
+    await step(50);
+    if (output && !offline) await page.screenshot({path:path.join(output,browser.browserType().name()+'-keyboard-'+mode+'.png')});
+    await step(102);
+    const humanStates=()=>page.evaluate(()=>keyboardGame.players.slice(0,2).map(p=>[p.trapped>0,p.needles]));
+    assert.deepEqual(await humanStates(),[[true,1],[true,1]]);
+    await page.keyboard.press('KeyM');
+    await step(1);
+    assert.deepEqual(await humanStates(),[[true,1],[false,0]],'M rescues only P2');
+    await page.keyboard.press('KeyF');
+    await step(1);
+    assert.deepEqual(await humanStates(),[[false,0],[false,0]],'F rescues P1');
+    assert.deepEqual(await owners(),[],'Rescue does not also place a bubble');
+    assert.equal(await page.evaluate(()=>BubbleNet.session),null);
+    assert.deepEqual(posts,[],'A shared keyboard round sends no room actions');
+    assert.deepEqual(errors,[]);
+  } finally { await page.close(); }
+}
+
+(async()=>{
+  if (output) await mkdir(output,{recursive:true});
+  const server=fork(path.join(root,'server.cjs'),[],{
+    env:{...process.env,HOST:'127.0.0.1',PORT:'0'},stdio:['ignore','ignore','inherit','ipc'],
+  });
+  try {
+    const [{port}]=await Promise.race([once(server,'message'),once(server,'exit').then(()=>{throw Error('Local server failed to start');})]);
+    const origin='http://127.0.0.1:'+port;
+    const file=pathToFileURL(path.join(root,'泡泡大作战.html')).href;
+    const engines={chromium,webkit};
+    for (const name of process.argv[2]?[process.argv[2]]:Object.keys(engines)) {
+      const browser=await engines[name].launch();
+      try {
+        await hiddenOnNonDesktop(browser,origin);
+        await play(browser,origin,'versus');
+        await play(browser,origin,'duo');
+        await play(browser,file,'versus');
+      } finally { await browser.close(); }
+      console.log(name+': desktop two-player movement, bubble and rescue bindings passed in 1v1, co-op and offline play');
+    }
+  } finally { server.kill(); }
+})().catch(error=>{console.error(error);process.exitCode=1;});

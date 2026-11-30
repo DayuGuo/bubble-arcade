@@ -26,9 +26,7 @@ async function run() {
     const local='http://127.0.0.1:'+port;
     await host.goto(local);
     await host.locator('#lan-open').click();
-    assert(await host.locator('#lan-web-option').isHidden());
     await host.locator('#lan-host-local').click();
-    await host.locator('#start').click();
     await host.waitForFunction(()=>window.BubbleNet?.session?.code);
     const {inviteUrl,code}=await host.evaluate(()=>BubbleNet.session);
     // Serve the public landing page's static files without contacting a live
@@ -43,7 +41,7 @@ async function run() {
     await guest.goto('https://arcade.example/');
     await guest.locator('#lan-open').click();
     assert(await guest.locator('#lan-host-local').isHidden());
-    assert(await guest.locator('#lan-web-duo').isVisible());
+    assert(await guest.locator('#practice-start').isVisible());
     await guest.locator('#lan-address').fill(code);
     await guest.locator('#lan-join-form button').click();
     assert.match(await guest.locator('#lan-error').innerText(),/完整局域网邀请/);
@@ -54,7 +52,11 @@ async function run() {
     } else {
       await guest.goto(local+'/?room='+code);
     }
-    await host.waitForFunction(()=>BubbleNet.state.players.every(p=>p.connected));
+    await host.waitForFunction(()=>BubbleNet.state.players.filter(p=>p.connected).length===2);
+    // Leave P3 empty while P4 is a bot. All clients must agree on seat IDs
+    // for the controls, roster, inventory and authoritative game state.
+    await host.locator('button[data-bot-seat="3"][data-bot="true"]').click();
+    await guest.waitForFunction(()=>BubbleNet.state.players[3].bot);
     await guest.locator('[data-close="room-panel"]').click();
     assert(await guest.locator('#lan-open').isHidden());
     await guest.getByRole('button',{name:'我的房间'}).click();
@@ -63,6 +65,10 @@ async function run() {
       await page.waitForFunction(()=>BubbleNet.state.phase==='playing' && !BubbleNet.state.game.countdown);
       assert(await page.evaluate(()=>BubbleNet.state.lanHosted && !BubbleNet.state.direct));
       assert(await page.locator('#room-panel').isHidden());
+      assert.deepEqual(await page.evaluate(()=>BubbleNet.state.game.players.map(p=>[p.id,p.bot])),
+        [[0,false],[1,false],[3,true]]);
+      assert.deepEqual((await page.locator('.pickup-row').evaluateAll(rows=>rows.map(r=>r.dataset.seat))).sort(),
+        ['0','1','3']);
     }
     assert.match(await host.locator('#match-room').textContent(),/本机房间服务器/);
     if (inviteUrl) assert.match(await guest.locator('#match-room').textContent(),/局域网服务器|房主电脑/);
@@ -86,8 +92,8 @@ async function run() {
     assert.equal(publicRoomRequests,0);
     if (process.env.SCREENSHOT) await guest.screenshot({path:process.env.SCREENSHOT});
     await host.evaluate(()=>BubbleNet.leave());
-    console.log(engine.name()+': local two-player room via '+(inviteUrl?'advertised LAN address':'loopback')+
-      ', immediate keyboard input, bubble on both screens, zero WebRTC offers');
+    console.log(engine.name()+': two humans and a P4 bot via '+(inviteUrl?'advertised LAN address':'loopback')+
+      ', immediate keyboard input, synchronized seats and bubble on both screens, zero WebRTC offers');
   } finally {
     await Promise.allSettled(launched.map(browser=>browser.close()));
     child.kill();

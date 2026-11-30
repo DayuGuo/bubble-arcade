@@ -49,9 +49,9 @@
           </button>
           <div class="roster-area"><div class="roster" id="roster" aria-label="出场角色，选择角色查看拾取记录"></div></div>
           <div class="ready-actions">
-            <button id="practice-start" class="rim-button" type="button">单人练习</button>
-            <button id="settings-open" class="rim-button primary" type="button" aria-haspopup="dialog" aria-controls="room-panel">好友联机</button>
-            <button id="lan-open" class="rim-button" type="button" aria-haspopup="dialog" aria-controls="lan-dialog">局域网对战</button>
+            <button id="settings-open" class="rim-button primary" type="button" aria-haspopup="dialog" aria-controls="room-panel">联机对战</button>
+            <button id="lan-open" class="rim-button" type="button" aria-haspopup="dialog" aria-controls="lan-dialog">局域网模式</button>
+            <button id="local-duo-open" class="rim-button" type="button" aria-haspopup="dialog" aria-controls="local-duo-dialog" hidden>本地双人</button>
           </div>
           <button class="match-room rim-button" id="match-room" type="button" hidden>房间</button>
           <button class="match-pause" id="field-pause" type="button" title="暂停对战" aria-label="暂停对战" hidden>
@@ -115,28 +115,22 @@
           <input id="invite-link" class="invite-field" aria-label="邀请链接" readonly hidden>
         </div>
         <div class="setting-body" id="setup">
-          <div class="play-tabs" id="play-tabs" role="group" aria-label="游玩方式">
-            <button type="button" id="net-tab" aria-pressed="true">好友联机</button>
-            <button type="button" id="local-tab" aria-pressed="false">本地游玩</button>
-          </div>
-          <fieldset id="local-modes">
-            <legend>对战模式</legend>
+          <fieldset id="room-rules">
+            <legend>玩法</legend>
             <div class="mode-options">
-              <label class="practice-option"><input type="radio" name="mode" value="practice"><span>单人练习 · 自由探索</span></label>
-              <label><input type="radio" name="mode" value="team" checked><span>组队战</span></label>
-              <label><input type="radio" name="mode" value="solo"><span>大乱斗</span></label>
-              <label><input type="radio" name="mode" value="duo"><span>双人合作</span></label>
-              <label><input type="radio" name="mode" value="versus"><span>双人对战</span></label>
+              <label><input type="radio" name="room-rule" value="ffa" checked><span>混战</span></label>
+              <label><input type="radio" name="room-rule" value="teams"><span>组队 2v2</span></label>
             </div>
           </fieldset>
           <fieldset id="room-modes" hidden>
-            <legend>房间玩法</legend>
+            <legend>房间人数</legend>
             <div class="mode-options">
-              <label><input type="radio" name="room-mode" value="versus" checked><span>双人对战</span></label>
-              <label><input type="radio" name="room-mode" value="duo"><span>合作打电脑</span></label>
-              <label><input type="radio" name="room-mode" value="four"><span>四人乱斗</span></label>
+              <label><input type="radio" name="room-mode" value="versus" checked><span>2 人</span></label>
+              <label><input type="radio" name="room-mode" value="three"><span>3 人</span></label>
+              <label><input type="radio" name="room-mode" value="four"><span>4 人</span></label>
             </div>
           </fieldset>
+          <p id="team-rule-hint" class="seat-tip" hidden>P1、P2 对阵 P3、P4，空位开局时由机器人补上。</p>
           <div class="map-group">
             <span class="field-label">对战地图</span>
             <button class="map-select" id="room-map-open" type="button" aria-haspopup="dialog" aria-controls="map-dialog">
@@ -156,7 +150,7 @@
               <button class="secondary-btn" type="submit">加入</button>
             </div>
           </form>
-          <div class="offline-tip" id="offline-tip" hidden>在电脑上双击联机包里的「启动双人联机.command」，让好友打开同一 Wi-Fi 下的邀请链接。</div>
+          <p class="offline-tip" id="offline-tip" hidden>和远方的好友玩，请打开<a href="https://bubble-arcade.anotherdayu.com/" target="_blank" rel="noopener">在线大厅</a>。在同一 Wi-Fi 下也可以使用 Mac 房主 App。</p>
         </div>
         <div id="live-panel" class="setting-body" hidden>
           <div class="live-map"><strong id="live-desc"></strong><p id="live-player"></p></div>
@@ -177,10 +171,27 @@
     </dialog>
     <dialog id="lan-dialog" aria-labelledby="lan-title">
       <header class="dialog-head">
-        <h2 id="lan-title">局域网对战</h2>
-        <button class="close-dialog" data-close="lan-dialog" type="button" aria-label="关闭局域网对战">×</button>
+        <h2 id="lan-title">局域网模式</h2>
+        <button class="close-dialog" data-close="lan-dialog" type="button" aria-label="关闭局域网模式">×</button>
       </header>
       <div class="lan-body">
+        <section class="lan-play">
+          <fieldset id="lan-rules">
+            <legend>玩法</legend>
+            <div class="mode-options">
+              <label><input type="radio" name="lan-rule" value="ffa" checked><span>混战</span></label>
+              <label><input type="radio" name="lan-rule" value="teams"><span>组队 2v2</span></label>
+            </div>
+          </fieldset>
+          <label id="lan-bots-label" class="field-label" for="lan-bots">机器人</label>
+          <select id="lan-bots">
+            <option value="0">不添加</option><option value="1">1 名</option><option value="2">2 名</option><option value="3">3 名</option>
+          </select>
+          <p id="lan-team-hint" hidden>P1、P2 对阵 P3、P4，空位开局时由机器人补上。</p>
+          <button id="practice-start" class="button-primary" type="button">自己开始</button>
+          <button id="lan-host-local" class="secondary-btn" type="button" hidden>开房邀请好友</button>
+          <p id="lan-host-tip" hidden>开房后可邀请同一 Wi-Fi 下的好友，真人与机器人合计最多 4 位。</p>
+        </section>
         <form id="lan-join-form">
           <label class="field-label" for="lan-address">加入好友的本地房间</label>
           <p id="lan-address-hint">连上和房主相同、允许设备互访的 Wi-Fi，然后粘贴房主的邀请链接。</p>
@@ -188,22 +199,30 @@
             <input id="lan-address" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="http://192.168.1.20:4173/?room=…" aria-describedby="lan-address-hint" required>
             <button type="submit" class="button-primary">加入</button>
           </div>
-          <p id="lan-error" role="status" hidden></p>
         </form>
-        <section class="lan-host">
-          <h3>在局域网开房</h3>
-          <div id="lan-host-public">
-            <p>在房主电脑运行游戏服务器，再把本地邀请链接发给朋友。对战由房主电脑同步。</p>
+        <section id="lan-host-public">
+            <h3>邀请同一 Wi-Fi 的好友</h3>
+            <p>在 Mac 房主 App 或本地游戏服务器中打开「局域网模式」，点「开房邀请好友」。</p>
             <a href="https://github.com/DayuGuo/bubble-arcade/releases/latest/download/Bubble-Arcade-macOS.dmg">下载 Mac 房主 App</a>
+        </section>
+        <p id="lan-error" role="status" hidden></p>
+      </div>
+    </dialog>
+    <dialog id="local-duo-dialog" aria-labelledby="local-duo-title">
+      <header class="dialog-head">
+        <h2 id="local-duo-title">本地双人</h2>
+        <button class="close-dialog" data-close="local-duo-dialog" type="button" aria-label="关闭本地双人设置">×</button>
+      </header>
+      <div class="dialog-body">
+        <fieldset>
+          <legend>同一台电脑，两人共用键盘</legend>
+          <div class="mode-options">
+            <label><input type="radio" name="local-duo-rule" value="versus" checked><span>双人对决</span></label>
+            <label><input type="radio" name="local-duo-rule" value="duo"><span>组队 2v2</span></label>
           </div>
-          <p id="lan-host-tip" hidden>当前已连接本地服务器。创建房间后，可复制邀请链接分享给好友。</p>
-          <button id="lan-host-local" type="button" class="secondary-btn" hidden>打开本地房间设置</button>
-        </section>
-        <section id="lan-web-option" hidden>
-          <h3>两人都用浏览器？</h3>
-          <p>创建公网双人房后，两位真人会尝试设备直连。无法直连时由公网服务器同步。</p>
-          <button id="lan-web-duo" class="secondary-btn" type="button">创建网页双人房</button>
-        </section>
+        </fieldset>
+        <p class="duo-keys"><b>P1</b> WASD 移动，F 放泡或自救<br><b>P2</b> 方向键移动，M 放泡或自救</p>
+        <button id="local-duo-start" type="button" class="button-primary">开始游戏</button>
       </div>
     </dialog>
     <dialog id="bag-dialog" aria-labelledby="bag-title">
@@ -236,7 +255,7 @@
         <div class="guide-items" id="guide-items"></div>
         <p>开局满 60 秒时，音乐切换，第一批空投落地。此后每 10 秒会在空地投下 3 至 4 件物品。捡起金框道具可以强化角色，落下的蓝色水泡会沿十字方向爆开。</p>
         <h3>和好友一起玩</h3>
-        <p>点「好友联机」选择双人或四人玩法，分享邀请链接。房主可以用机器人补齐空位。要用房主电脑开服，点「局域网对战」。</p>
+        <p>「联机对战」可选 2 至 4 人混战，或组队 2v2。组队时 P1、P2 是红队，P3、P4 是蓝队，开局时空位由机器人补上。「局域网模式」可以独自开局、添加机器人或加入好友的房间。在 Mac 房主 App 或本地服务器上还可以邀请好友。</p>
       </div>
     </dialog>
     <dialog id="pref-dialog" aria-labelledby="pref-title">
