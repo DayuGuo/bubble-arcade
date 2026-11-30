@@ -67,6 +67,8 @@ test('the room resumes a direct game exactly once from overlapping input journal
   await cmd(host,'ready',{link:state.link,ready:true});
   await cmd(guest,'ready',{link:state.link,rules:peer.rulesVersion,ready:true});
   assert.equal((await seatState()).peerReady,false,'a browser with older simulation rules stays on server authority');
+  await cmd(host,'ready',{link:state.link,rules:peer.rulesVersion-1,ready:true});
+  assert.equal((await seatState()).peerReady,false,'previous-release clients cannot replay different movement rules');
   for(const seat of [host,guest]) assert.equal((await cmd(seat,'ready',{link:state.link,rules:peer.rulesVersion,ready:true})).status,200);
   for(let i=0;i<20 && !(state=await seatState()).direct;i++) await delay(20);
   assert(state.direct);

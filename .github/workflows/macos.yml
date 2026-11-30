@@ -16,12 +16,16 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Test automatic peer recovery in two WebKit browsers
+      - name: Install WebKit for browser checks
         run: |
           npm install --prefix "$RUNNER_TEMP/peer-test" --ignore-scripts --no-audit --no-fund playwright-core@1.64.1
           "$RUNNER_TEMP/peer-test/node_modules/.bin/playwright-core" install webkit
-          PLAYWRIGHT_MODULE="$RUNNER_TEMP/peer-test/node_modules/playwright-core" node tests/lan-play-browser.cjs webkit
-          PLAYWRIGHT_MODULE="$RUNNER_TEMP/peer-test/node_modules/playwright-core" node tests/two-player-direct-browser.cjs webkit
+      - name: Test actor alignment and trapped movement in practice and a local room
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/peer-test/node_modules/playwright-core" node tests/model-motion-browser.cjs webkit
+      - name: Play through a local invitation
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/peer-test/node_modules/playwright-core" node tests/lan-play-browser.cjs webkit
+      - name: Test automatic peer recovery in two WebKit browsers
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/peer-test/node_modules/playwright-core" node tests/two-player-direct-browser.cjs webkit
 
   build:
     runs-on: macos-15

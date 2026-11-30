@@ -78,9 +78,10 @@
     // so rendering a received frame and advancing the simulation stay independent.
     const saved = options.snapshot ? JSON.parse(JSON.stringify(options.snapshot)) : null;
     if (saved) {
-      // Retire lightning from older checkpoints, including its collected count.
+      // Restore only states supported by the current simulation.
       saved.items = saved.items.filter(item => item.type !== 'lightning');
       for (const p of saved.players) {
+        if (p.trapped) p.moving = false;
         delete p.boost;
         const removed = p.pickups?.lightning || 0;
         if (removed) {
@@ -288,7 +289,7 @@
       const contactY = p.y + dy * RADIUS;
       const onFace = Math.abs(contactX - (x + 0.5 - dx * 0.5)) < 0.015 &&
                      Math.abs(contactY - (y + 0.5 - dy * 0.5)) < 0.015;
-      if (p.trapped || tiles[y][x] !== 'X' || !onFace || !vacant(x + dx, y + dy)) {
+      if (tiles[y][x] !== 'X' || !onFace || !vacant(x + dx, y + dy)) {
         p.push = null;
         return;
       }
@@ -482,6 +483,7 @@
           if (hit) {
             p.trapped = TRAP_TIME;
             p.trappedBy = hit.owner;
+            p.moving = false;
             p.target = null;
             p.push = null;
             sound('trap', p.id);
@@ -564,13 +566,14 @@
         }
         if (p.trapped) {
           p.trapped = Math.max(0, p.trapped - dt);
-          if (!p.trapped) { eliminate(p, p.trappedBy); continue; }
+          if (!p.trapped) eliminate(p, p.trappedBy);
+          continue;
         }
         if (p.bot) {
-          if (!p.trapped) moveBot(p, dt);
+          moveBot(p, dt);
         } else {
           if (use && !useNeedle) placeBomb(p);
-          p.moving = move(p, input.dx || 0, input.dy || 0, dt * (p.trapped ? 0.75 : p.speed));
+          p.moving = move(p, input.dx || 0, input.dy || 0, dt * p.speed);
           pressCrate(p, input, dt);
         }
       }
@@ -616,7 +619,8 @@
   }
 
   const api = { createGame, outcomeFor, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
-    WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME, FIRST_DROP };
+    WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME, FIRST_DROP,
+    PLAYER_RADIUS: RADIUS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleGame = api;
 })(typeof window !== 'undefined' ? window : globalThis);

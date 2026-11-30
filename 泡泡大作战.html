@@ -1893,7 +1893,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
         <h3>放水泡，留好退路</h3>
         <p>水柱沿四个方向扩散，可以打破木箱，也会引爆其他水泡。石块能挡住水柱。顶住 X 纹木箱向前走约 0.4 秒，就能把它推向空位。</p>
         <h3>救援与胜负</h3>
-        <p>队友碰到被困角色即可救人。对手碰到或受困时间耗尽，角色就会出局。消灭其他队伍即可获胜。两分钟结束时，存活人数最多的一方获胜，并列则平局。</p>
+        <p>被水柱击中后，角色会困在原地。有自救针时按放泡键脱身，队友碰到你也能救援。对手碰到或受困时间耗尽，角色就会出局。消灭其他队伍即可获胜。两分钟结束时，存活人数最多的一方获胜，并列则平局。</p>
         <h3>五种道具</h3>
         <div class="guide-items" id="guide-items"></div>
         <p>开局满 60 秒时，音乐切换，第一批空投落地。此后每 10 秒会在空地投下 3 至 4 件物品。捡起金框道具可以强化角色，落下的蓝色水泡会沿十字方向爆开。</p>
@@ -2010,9 +2010,10 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
     // so rendering a received frame and advancing the simulation stay independent.
     const saved = options.snapshot ? JSON.parse(JSON.stringify(options.snapshot)) : null;
     if (saved) {
-      // Retire lightning from older checkpoints, including its collected count.
+      // Restore only states supported by the current simulation.
       saved.items = saved.items.filter(item => item.type !== 'lightning');
       for (const p of saved.players) {
+        if (p.trapped) p.moving = false;
         delete p.boost;
         const removed = p.pickups?.lightning || 0;
         if (removed) {
@@ -2220,7 +2221,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
       const contactY = p.y + dy * RADIUS;
       const onFace = Math.abs(contactX - (x + 0.5 - dx * 0.5)) < 0.015 &&
                      Math.abs(contactY - (y + 0.5 - dy * 0.5)) < 0.015;
-      if (p.trapped || tiles[y][x] !== 'X' || !onFace || !vacant(x + dx, y + dy)) {
+      if (tiles[y][x] !== 'X' || !onFace || !vacant(x + dx, y + dy)) {
         p.push = null;
         return;
       }
@@ -2414,6 +2415,7 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
           if (hit) {
             p.trapped = TRAP_TIME;
             p.trappedBy = hit.owner;
+            p.moving = false;
             p.target = null;
             p.push = null;
             sound('trap', p.id);
@@ -2496,13 +2498,14 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
         }
         if (p.trapped) {
           p.trapped = Math.max(0, p.trapped - dt);
-          if (!p.trapped) { eliminate(p, p.trappedBy); continue; }
+          if (!p.trapped) eliminate(p, p.trappedBy);
+          continue;
         }
         if (p.bot) {
-          if (!p.trapped) moveBot(p, dt);
+          moveBot(p, dt);
         } else {
           if (use && !useNeedle) placeBomb(p);
-          p.moving = move(p, input.dx || 0, input.dy || 0, dt * (p.trapped ? 0.75 : p.speed));
+          p.moving = move(p, input.dx || 0, input.dy || 0, dt * p.speed);
           pressCrate(p, input, dt);
         }
       }
@@ -2548,7 +2551,8 @@ body[data-mode="four"] .field-inventory .pickup-name { display: none; }
   }
 
   const api = { createGame, outcomeFor, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
-    WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME, FIRST_DROP };
+    WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME, FIRST_DROP,
+    PLAYER_RADIUS: RADIUS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleGame = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -3027,22 +3031,25 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         const fraction = push ? Math.min(1, push.ttl / push.duration) : 0;
         const px = push ? x + (push.fromX - x) * fraction : x;
         const py = push ? y + (push.fromY - y) * fraction : y;
-        objectsByRow.push({ y: py + 0.99, draw: () =>
+        // Compare ground centers, including while a crate slides. Sorting by
+        // the crate's front lip hides a player's face even beside the crate.
+        objectsByRow.push({ y: py + 0.5, draw: () =>
           objects.prop(ctx, name, X(px + 0.5) - 28, Y(py + 1) - 58, 56, game.map) });
       }
     }
     for (const bomb of game.bombs) {
-      objectsByRow.push({ y: bomb.y + 0.8, draw: () =>
+      objectsByRow.push({ y: bomb.y + 0.5, draw: () =>
         objects.bubble(ctx, bomb, X(bomb.x + 0.5) - 28, Y(bomb.y + 0.92) - 56, 56, time, options.reducedMotion,
           dropLift(bomb, game.stats.elapsed, options.reducedMotion)) });
     }
     for (const p of game.players) {
-      objectsByRow.push({ y: p.y + 0.31, draw: () => actor(ctx, p, X(p.x), Y(p.y + 0.32), time, options, game) });
+      objectsByRow.push({ y: p.y, draw: () =>
+        actor(ctx, p, X(p.x), Y(p.y + window.BubbleGame.PLAYER_RADIUS), time, options, game) });
     }
     // Paint each water cell within its exact logical footprint. Depth sorting
     // lets the feet on the next row occlude water, without crossing a blocker.
     for (const blast of game.blasts) {
-      objectsByRow.push({ y: blast.y + 0.73, draw: () => {
+      objectsByRow.push({ y: blast.y + 0.42, draw: () => {
         ctx.save();
         ctx.translate(X(blast.x), Y(blast.y));
         ctx.scale(tw / 64, th / 64);
@@ -3066,7 +3073,34 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     canvas.width = canvas.height = 64;
     objects.item(canvas.getContext('2d'), type, 0, 0, 64);
   }
-  window.BubbleArt = { ready, drawBoard, drawItemIcon, drawPortrait: actors.portrait, drawMapThumb: worlds.drawMapThumb };
+
+  function playerBlendOrigin(from, player, tiles) {
+    // A trap or defeat pins the sprite to the authoritative impact point.
+    if (!from || !player.alive || player.trapped || from.id !== player.id) return null;
+    const dx = player.x - from.x, dy = player.y - from.y;
+    const distance = Math.abs(dx) + Math.abs(dy);
+    if (!distance || distance > 1) return null;
+
+    // A delayed snapshot can skip a corner. Test the segment traced by the
+    // feet against solid tiles expanded by the collision radius. Tangent
+    // movement along a wall is legal.
+    const radius = window.BubbleGame.PLAYER_RADIUS - 1e-7;
+    const left = Math.floor(Math.min(from.x, player.x) - radius);
+    const right = Math.floor(Math.max(from.x, player.x) + radius);
+    const top = Math.floor(Math.min(from.y, player.y) - radius);
+    const bottom = Math.floor(Math.max(from.y, player.y) + radius);
+    for (let y = top; y <= bottom; y++) {
+      for (let x = left; x <= right; x++) {
+        if (tiles[y]?.[x] === '.') continue;
+        // X and Y bounds already overlap. The remaining separating axis is
+        // perpendicular to the segment; compare the tile's projected extent.
+        const offset = Math.abs(dx * (y + 0.5 - from.y) - dy * (x + 0.5 - from.x));
+        if (offset <= (0.5 + radius) * distance) return null;
+      }
+    }
+    return {x:from.x, y:from.y};
+  }
+  window.BubbleArt = { ready, drawBoard, drawItemIcon, playerBlendOrigin, drawPortrait: actors.portrait, drawMapThumb: worlds.drawMapThumb };
 })();
 
 </script>
@@ -3210,7 +3244,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     }
     return {send, receive, close};
   }
-  const api = {rulesVersion:2, hz, historySize, neutral, encode, advance, replay, sendFinalCheckpoint, snapshot, connect};
+  const api = {rulesVersion:3, hz, historySize, neutral, encode, advance, replay, sendFinalCheckpoint, snapshot, connect};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BubblePeer = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -4316,9 +4350,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
       Object.assign(visualGame,game);
       visualGame.players=game.players.map((p,i)=>{
         const from=interpolation.from[i];
-        // A catch-up frame may skip a turn around a wall. Only blend nearby
-        // positions; drawing a line through a crate misrepresents the path.
-        if(!from || Math.abs(p.x-from.x)+Math.abs(p.y-from.y)>1)return p;
+        if(!from)return p;
         return {...p, x:from.x+(p.x-from.x)*fraction, y:from.y+(p.y-from.y)*fraction};
       });
       if(interpolation.slides.length) {
@@ -4691,7 +4723,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     if(state.game) {
       const oldVisual=visualGame?.players || game?.players;
       interpolation=(!phaseChange && !freshRound && oldVisual) ? {
-        from:oldVisual.map(p=>({x:p.x,y:p.y})), at:now,
+        from:state.game.players.map((p,i)=>BubbleArt.playerBlendOrigin(oldVisual[i],p,state.game.tiles)), at:now,
         duration:Math.min(100,Math.max(28,now-(interpolation?.at??now-50))),
         slides:crateSlides(game,state.game,visualGame?.pushes),
       } : null;

@@ -353,9 +353,7 @@
       Object.assign(visualGame,game);
       visualGame.players=game.players.map((p,i)=>{
         const from=interpolation.from[i];
-        // A catch-up frame may skip a turn around a wall. Only blend nearby
-        // positions; drawing a line through a crate misrepresents the path.
-        if(!from || Math.abs(p.x-from.x)+Math.abs(p.y-from.y)>1)return p;
+        if(!from)return p;
         return {...p, x:from.x+(p.x-from.x)*fraction, y:from.y+(p.y-from.y)*fraction};
       });
       if(interpolation.slides.length) {
@@ -728,7 +726,7 @@
     if(state.game) {
       const oldVisual=visualGame?.players || game?.players;
       interpolation=(!phaseChange && !freshRound && oldVisual) ? {
-        from:oldVisual.map(p=>({x:p.x,y:p.y})), at:now,
+        from:state.game.players.map((p,i)=>BubbleArt.playerBlendOrigin(oldVisual[i],p,state.game.tiles)), at:now,
         duration:Math.min(100,Math.max(28,now-(interpolation?.at??now-50))),
         slides:crateSlides(game,state.game,visualGame?.pushes),
       } : null;

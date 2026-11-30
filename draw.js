@@ -79,22 +79,25 @@
         const fraction = push ? Math.min(1, push.ttl / push.duration) : 0;
         const px = push ? x + (push.fromX - x) * fraction : x;
         const py = push ? y + (push.fromY - y) * fraction : y;
-        objectsByRow.push({ y: py + 0.99, draw: () =>
+        // Compare ground centers, including while a crate slides. Sorting by
+        // the crate's front lip hides a player's face even beside the crate.
+        objectsByRow.push({ y: py + 0.5, draw: () =>
           objects.prop(ctx, name, X(px + 0.5) - 28, Y(py + 1) - 58, 56, game.map) });
       }
     }
     for (const bomb of game.bombs) {
-      objectsByRow.push({ y: bomb.y + 0.8, draw: () =>
+      objectsByRow.push({ y: bomb.y + 0.5, draw: () =>
         objects.bubble(ctx, bomb, X(bomb.x + 0.5) - 28, Y(bomb.y + 0.92) - 56, 56, time, options.reducedMotion,
           dropLift(bomb, game.stats.elapsed, options.reducedMotion)) });
     }
     for (const p of game.players) {
-      objectsByRow.push({ y: p.y + 0.31, draw: () => actor(ctx, p, X(p.x), Y(p.y + 0.32), time, options, game) });
+      objectsByRow.push({ y: p.y, draw: () =>
+        actor(ctx, p, X(p.x), Y(p.y + window.BubbleGame.PLAYER_RADIUS), time, options, game) });
     }
     // Paint each water cell within its exact logical footprint. Depth sorting
     // lets the feet on the next row occlude water, without crossing a blocker.
     for (const blast of game.blasts) {
-      objectsByRow.push({ y: blast.y + 0.73, draw: () => {
+      objectsByRow.push({ y: blast.y + 0.42, draw: () => {
         ctx.save();
         ctx.translate(X(blast.x), Y(blast.y));
         ctx.scale(tw / 64, th / 64);
@@ -118,5 +121,32 @@
     canvas.width = canvas.height = 64;
     objects.item(canvas.getContext('2d'), type, 0, 0, 64);
   }
-  window.BubbleArt = { ready, drawBoard, drawItemIcon, drawPortrait: actors.portrait, drawMapThumb: worlds.drawMapThumb };
+
+  function playerBlendOrigin(from, player, tiles) {
+    // A trap or defeat pins the sprite to the authoritative impact point.
+    if (!from || !player.alive || player.trapped || from.id !== player.id) return null;
+    const dx = player.x - from.x, dy = player.y - from.y;
+    const distance = Math.abs(dx) + Math.abs(dy);
+    if (!distance || distance > 1) return null;
+
+    // A delayed snapshot can skip a corner. Test the segment traced by the
+    // feet against solid tiles expanded by the collision radius. Tangent
+    // movement along a wall is legal.
+    const radius = window.BubbleGame.PLAYER_RADIUS - 1e-7;
+    const left = Math.floor(Math.min(from.x, player.x) - radius);
+    const right = Math.floor(Math.max(from.x, player.x) + radius);
+    const top = Math.floor(Math.min(from.y, player.y) - radius);
+    const bottom = Math.floor(Math.max(from.y, player.y) + radius);
+    for (let y = top; y <= bottom; y++) {
+      for (let x = left; x <= right; x++) {
+        if (tiles[y]?.[x] === '.') continue;
+        // X and Y bounds already overlap. The remaining separating axis is
+        // perpendicular to the segment; compare the tile's projected extent.
+        const offset = Math.abs(dx * (y + 0.5 - from.y) - dy * (x + 0.5 - from.x));
+        if (offset <= (0.5 + radius) * distance) return null;
+      }
+    }
+    return {x:from.x, y:from.y};
+  }
+  window.BubbleArt = { ready, drawBoard, drawItemIcon, playerBlendOrigin, drawPortrait: actors.portrait, drawMapThumb: worlds.drawMapThumb };
 })();
