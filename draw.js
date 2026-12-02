@@ -117,12 +117,28 @@
         objects.blast(ctx, cell, X(cell.x), Y(cell.y), tw, th, 0, opacity);
       }
     }
+    const objectsByRow = [];
+    // Put the cast at foot level so players standing on the locked tile can see it.
+    function queueSkill(kind, phase, cells, countdown) {
+      for (const cell of cells) {
+        objectsByRow.push({ y: cell.y + 1, draw: () =>
+          objects.skillTile(ctx, kind, phase, X(cell.x), Y(cell.y), tw, th, countdown, options.reducedMotion) });
+      }
+    }
+    const skill = game.adventure?.skill;
+    if (skill) queueSkill(skill.kind, skill.phase, skill.tiles, skill.time);
     for (const m of game.monsters || []) {
-      if (m.kind === 'leviathan' && (m.phase === 'warn' || m.phase === 'strike')) {
-        for (const cell of m.attackTiles) {
-          const locked = m.anchors?.some(a => a.x === cell.x && a.y === cell.y);
-          objects.tideTile(ctx, m.phase, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion, locked);
+      if (m.attackTiles && (m.phase === 'warn' || m.phase === 'strike')) {
+        if (m.kind === 'leviathan' && m.attack !== 'frostPincer') {
+          for (const cell of m.attackTiles) {
+            const locked = m.anchors?.some(a => a.x === cell.x && a.y === cell.y);
+            objects.tideTile(ctx, m.phase, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion, locked);
+          }
+        } else {
+          const kind = m.attack === 'frostPincer' ? (m.secondPulse ? 'pincer' : 'feather') : m.kind;
+          queueSkill(kind, m.phase, m.attackTiles, m.phaseTime);
         }
+        continue;
       }
       if (m.kind !== 'hermit' || (m.phase !== 'warn' && m.phase !== 'charge')) continue;
       for (const cell of m.trail) {
@@ -131,7 +147,6 @@
         if (ahead > 0) objects.clawPrint(ctx, m.dir, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion);
       }
     }
-    const objectsByRow = [];
     const firstX = view ? Math.max(1, Math.floor((view.x - left) / tw) - 1) : 1;
     const firstY = view ? Math.max(1, Math.floor((view.y - top) / th) - 1) : 1;
     const endX = view ? Math.min(game.width - 1, Math.ceil((view.x + width / view.scale - left) / tw) + 1) : game.width - 1;
@@ -163,12 +178,22 @@
       objectsByRow.push({ y: p.y, draw: () =>
         actor(ctx, p, X(p.x), Y(p.y + window.BubbleGame.PLAYER_RADIUS), time, options, game) });
     }
+    const healthBars = [];
     for (const monster of game.monsters || []) {
-      objectsByRow.push({ y: monster.y, draw: () => {
-        const x = X(monster.x), feet = Y(monster.y + window.BubbleGame.PLAYER_RADIUS);
-        objects.actorShadow(ctx, 0, x, feet, monster.kind === 'leviathan' ? 104 : monster.kind === 'hermit' ? 83 : 48);
-        actors.drawMonster(ctx, monster, x, feet, time, options.reducedMotion);
+      let groundX = monster.x, groundY = monster.y, lift = 0;
+      if (monster.kind === 'sakuraBoss' && monster.phase === 'warn' && monster.landing &&
+          monster.phaseTime < .35 && !options.reducedMotion) {
+        const progress = 1 - monster.phaseTime / .35;
+        groundX += (monster.landing.x + .5 - groundX) * progress;
+        groundY += (monster.landing.y + .5 - groundY) * progress;
+        lift = Math.round(30 * Math.sin(Math.PI * progress));
+      }
+      const x = X(groundX), feet = Y(groundY + window.BubbleGame.PLAYER_RADIUS);
+      objectsByRow.push({ y: groundY, draw: () => {
+        objects.actorShadow(ctx, 0, x, feet, monster.kind === 'leviathan' ? 104 : monster.maxHp > 1 ? 83 : 48);
+        actors.drawMonster(ctx, monster, x, feet - lift, time, options.reducedMotion);
       } });
+      if (monster.maxHp > 1) healthBars.push({monster,x,feet:feet-lift});
     }
     // Paint each water cell within its exact logical footprint. Depth sorting
     // lets the feet on the next row occlude water, without crossing a blocker.
@@ -187,11 +212,7 @@
     objectsByRow.sort((a,b) => a.y - b.y);
     for (const layer of objectsByRow) layer.draw();
     // The gauge remains legible when a tile of cover stands in front of the boss.
-    for (const m of game.monsters || []) {
-      if (m.maxHp > 1 && (m.kind === 'hermit' || m.kind === 'leviathan')) {
-        bossHealth(ctx, m, X(m.x), Y(m.y + window.BubbleGame.PLAYER_RADIUS));
-      }
-    }
+    for (const {monster,x,feet} of healthBars) bossHealth(ctx, monster, x, feet);
     if (view) ctx.restore();
   }
 
@@ -200,5 +221,15 @@
     objects.item(canvas.getContext('2d'), type, 0, 0, 64);
   }
 
-  window.BubbleArt = { ready, drawBoard, drawItemIcon, drawPortrait: actors.portrait, drawMapThumb: worlds.drawMapThumb };
+  function drawMapThumb(canvas, key) {
+    worlds.drawMapThumb(canvas, key);
+    if (!canvas || key !== 'leviathan') return;
+    const ctx = canvas.getContext('2d'), scale = canvas.height / 120;
+    ctx.save();
+    ctx.scale(scale, scale);
+    actors.drawMonster(ctx, {kind:'leviathan', hp:6, maxHp:6}, canvas.width / (2 * scale), 117, 0, true);
+    ctx.restore();
+  }
+
+  window.BubbleArt = { ready, drawBoard, drawItemIcon, drawPortrait: actors.portrait, drawMapThumb };
 })();

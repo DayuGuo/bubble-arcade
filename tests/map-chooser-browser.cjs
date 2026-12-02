@@ -20,7 +20,17 @@ async function run() {
     const origin = 'http://127.0.0.1:'+port;
     browser = await engine.launch();
     const host = await browser.newPage({viewport:{width:1440,height:900}});
-    const guest = await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
+    const guest = await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+    const errors=[];
+    for(const page of [host,guest]){
+      page.on('pageerror',error=>errors.push(error.message));
+      await page.addInitScript(()=>{
+        window.addEventListener('DOMContentLoaded',()=>{
+          const create=BubbleGame.createGame;
+          BubbleGame.createGame=options=>(window.dialogRound=create({...options,seed:43}));
+        });
+      });
+    }
     await host.goto(origin);
     const desktopTrigger = host.locator('#map-open');
     await desktopTrigger.waitFor({state:'visible'});
@@ -28,7 +38,8 @@ async function run() {
     assert(triggerBox.y + triggerBox.height <= host.viewportSize().height);
     await desktopTrigger.click();
     const chooser = host.locator('#map-dialog');
-    assert.equal(await chooser.locator('.map-tile').count(),9);
+    assert.equal(await chooser.locator('.map-tile:visible').count(),10);
+    assert.match(await chooser.locator('#map-count').innerText(),/9 张地图 · 1 场首领战/);
     const box = await chooser.boundingBox();
     assert(box.x > host.viewportSize().width / 2);
     if(process.env.SCREENSHOT_DIR) await host.screenshot({path:join(process.env.SCREENSHOT_DIR,engine.name()+'-map-desktop.png')});
@@ -39,11 +50,41 @@ async function run() {
     await host.mouse.click(box.x-10,box.y+12);
     await chooser.waitFor({state:'hidden'});
 
-    await host.evaluate(()=>{
-      const create=BubbleGame.createGame;
-      BubbleGame.createGame=options=>(window.dialogRound=create(options));
-    });
+    const screenshot=async(page,name)=>{
+      if(process.env.SCREENSHOT_DIR)await page.screenshot({path:join(process.env.SCREENSHOT_DIR,engine.name()+'-'+name+'.png')});
+    };
+    await desktopTrigger.click();
+    await chooser.locator('[data-map="harbor"]').click();
+    await desktopTrigger.click();
+    await chooser.getByRole('button',{name:/深潮龙王/}).click();
+    await host.locator('#play-dialog').waitFor({state:'visible'});
+    assert.equal(await host.locator('#play-title').innerText(),'冒险模式');
+    assert.equal(await host.locator('#play-start').innerText(),'挑战深潮龙王');
+    await host.locator('label:has(input[name="play-humans"][value="2"])').click();
+    await host.locator('#play-start').click();
+    async function assertDragon(page,players){
+      assert.deepEqual(await page.evaluate(()=>[
+        dialogRound.map,dialogRound.adventure.direct,dialogRound.adventure.final,
+        dialogRound.players.length,dialogRound.monsters.map(m=>m.kind)
+      ]),['reef',true,true,players,['leviathan']]);
+      assert.match(await page.locator('#wave-number').innerText(),/深潮龙王/);
+      assert.match(await page.locator('#wave-kills').innerText(),/6\/6/);
+    }
+    await assertDragon(host,2);
+    await host.waitForFunction(()=>dialogRound.stats.elapsed>.5);
+    await screenshot(host,'dragon-duo');
+    await host.locator('#field-pause').click();
+    await host.locator('#practice-restart').click();
+    await assertDragon(host,2);
+    await host.locator('#field-pause').click();
+    await host.locator('#back-lobby').click();
     await host.locator('[data-play-mode="battle"]').click();
+    assert.equal(await host.locator('#map-name').innerText(),'海风码头');
+    await host.locator('#play-map-open').click();
+    assert.equal(await chooser.locator('.map-tile:visible').count(),9);
+    assert(await chooser.locator('[data-map="leviathan"]').isHidden());
+    await host.keyboard.press('Escape');
+    await host.locator('label:has(input[name="play-humans"][value="1"])').click();
     await host.locator('#play-bots').selectOption('0');
     await host.locator('#play-start').click();
     await host.locator('#preferences').click();
@@ -70,10 +111,21 @@ async function run() {
     const guestChooser = guest.locator('#map-dialog');
     const phoneBounds = await guestChooser.boundingBox();
     assert(phoneBounds.x >= 0 && phoneBounds.x + phoneBounds.width <= guest.viewportSize().width);
+    await screenshot(guest,'map-phone');
     await guestChooser.locator('[data-map="reef"]').click();
     await guestChooser.waitFor({state:'hidden'});
     assert.equal(await guest.locator('#map-name').textContent(),'珊瑚浅滩');
-    console.log(engine.name()+': map selection, nested guide pause and keyboard focus after emotes');
+    await guest.locator('[data-play-mode="adventure"]').click();
+    await guest.locator('#play-map-open').click();
+    await guestChooser.locator('[data-map="leviathan"]').click();
+    await guest.locator('#play-dialog').waitFor({state:'visible'});
+    assert(await guest.locator('#play-human-options').isHidden());
+    await guest.locator('#play-start').click();
+    await assertDragon(guest,1);
+    await guest.waitForFunction(()=>dialogRound.stats.elapsed>.5);
+    await screenshot(guest,'dragon-phone');
+    assert.deepEqual(errors,[]);
+    console.log(engine.name()+': map selection, direct solo/co-op boss and restart, battle map fallback, nested dialogs and focus');
   } finally {
     await browser?.close();
     server.kill();

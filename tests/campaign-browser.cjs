@@ -39,29 +39,49 @@ async function verify(browser, touch) {
     await page.locator('#play-start').click();
     const route = ['harbor','garden','market','reef','snow','ruins','orchard','lava','sakura'];
     for (const [index, map] of route.entries()) {
-      const visited = await page.evaluate(key => {
+      const entrance = await page.evaluate(key => {
         const run = round.adventure;
         if (round.map !== key || run.final) throw Error('Unexpected stage ' + round.map);
         const kinds = new Set();
-        // Stage short water hits under the minions. Keep the regular spawning,
-        // score, power-choice and map transitions, including all nine HUDs.
+        // Exercise the kill counter and reinforcement queue up to the real boss entrance.
+        for (const p of round.players) p.immune=120;
         for (let i=0; i<1000; i++) {
+          const boss=round.monsters.find(m=>m.maxHp);
+          if (boss) {
+            window.paintFrame();
+            return {kind:boss.kind,hp:boss.hp,count:round.monsters.length,kinds:[...kinds],
+              name:BubbleAdventure.bosses[boss.kind]?.name || '寄居蟹',left:run.waveTarget-run.waveKills};
+          }
           for (const m of round.monsters) {
             kinds.add(m.kind);
-            if (m.kind === 'hermit') Object.assign(m,{phase:'stunned',phaseTime:1,hitThisCrash:false});
             round.blasts.push({x:Math.floor(m.x),y:Math.floor(m.y),owner:0,edges:0,ttl:.09});
           }
           round.update(.1);
-          if (run.final || run.draft || round.map !== key) break;
+        }
+        throw Error('Missing map boss on '+key);
+      },map);
+      assert.deepEqual(entrance.kinds,[map]);
+      assert.equal(entrance.kind,map==='reef'?'hermit':map+'Boss');
+      assert.deepEqual([entrance.hp,entrance.count,entrance.left],[3,1,1]);
+      assert((await page.locator('#adventure-stage').innerText()).includes(entrance.name));
+      assert.match(await page.locator('#wave-kills').innerText(),/3\s*\/\s*3/);
+      const visited = await page.evaluate(key => {
+        const run=round.adventure;
+        for(let i=0;i<1000 && !round.result;i++){
+          const m=round.monsters[0];
+          if(m?.kind==='hermit')Object.assign(m,{phase:'stunned',phaseTime:1,hitThisCrash:false});
+          if(m && (m.phase==='recover' || m.phase==='stunned')){
+            round.blasts.push({x:Math.floor(m.x),y:Math.floor(m.y),owner:0,edges:0,ttl:.09});
+          }
+          round.update(.1);
+          if(run.final || run.draft || round.map!==key)break;
         }
         window.paintFrame();
-        return {kinds:[...kinds],final:run.final,draft:!!run.draft,won:!!round.result};
+        return {final:run.final,draft:!!run.draft,result:round.result};
       }, map);
-      assert(visited.kinds.includes(map), 'The current biome must spawn its own monster');
-      assert.equal(visited.kinds.includes('hermit'), map === 'reef');
       assert.equal(visited.final, index === route.length-1);
-      assert.equal(visited.won,false);
-      assert.equal(visited.draft,index<3);
+      assert.equal(visited.result,null,'The adventure ended on '+map);
+      assert.equal(visited.draft,index<3,'Unexpected reward state after '+map);
       if (visited.draft) {
         for (let i=0; i<(touch ? 1 : 2); i++) {
           await page.locator('#power-dialog [data-power]:enabled').first().click();
@@ -122,6 +142,6 @@ async function verify(browser, touch) {
   try {
     await verify(browser,false);
     await verify(browser,true);
-    console.log('Campaign verified offline on desktop and phone: nine habitats, three drafts, both bosses and final victory.');
+    console.log('Campaign verified offline on desktop and phone: nine map bosses, three drafts and the final dragon.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode=1; });

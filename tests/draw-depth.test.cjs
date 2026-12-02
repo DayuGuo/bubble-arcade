@@ -34,7 +34,7 @@ test('adventure camera follows a solo player, fits separated partners and preser
   assert.equal(phone.width,phone.height);
 });
 
-function drawScene(tile, player, pushes=[], monsters=[], effects={}) {
+function drawScene(tile, player, pushes=[], monsters=[], effects={}, options={}) {
   const records=[];
   const window={
     BubbleGame:rules, HudArt:{},
@@ -51,6 +51,7 @@ function drawScene(tile, player, pushes=[], monsters=[], effects={}) {
       blast(_ctx,cell,x,y,w,h,time,opacity=1){records.push({name:'water',edges:cell.edges,x,y,w,h,time,opacity});},
       clawPrint(_ctx,dir,x,y){records.push({name:'track',dir,x,y});},
       tideTile(_ctx,phase,x,y){records.push({name:'tide',phase,x,y});},
+      skillTile(_ctx,kind,phase,x,y,w,h){records.push({name:'skill',kind,phase,x,y,w,h});},
       bubble(_ctx,b,x,y){records.push({name:'bubble',x,y});},
     },
   };
@@ -60,7 +61,7 @@ function drawScene(tile, player, pushes=[], monsters=[], effects={}) {
   const canvas={getContext:()=>({save(){},restore(){},fillRect(x,y,w,h){records.push({name:'gauge',color:this.fillStyle,x,y,w,h});}})};
   const p={id:0,alive:true,team:0,dir:'down',x:3-rules.PLAYER_RADIUS,y:3.5,...player};
   window.BubbleArt.drawBoard(canvas,{width:7,height:7,map:'sakura',tiles,players:[p],pushes,monsters,
-    bombs:[],blasts:[],items:[],stats:{elapsed:1},...effects},{time:1});
+    bombs:[],blasts:[],items:[],stats:{elapsed:1},...effects},{time:1,...options});
   return records;
 }
 
@@ -144,5 +145,78 @@ test('dragon danger markers match the locked tiles and its health gauge stays ab
     ]);
     assert.ok(marks.findIndex(mark=>mark.name==='gauge')>marks.findIndex(mark=>mark.name==='stone'));
     assert.equal(marks.find(mark=>mark.color==='#e5485e').w,24);
+  }
+});
+
+test('stage and dragon skills paint each locked tile at foot level, including under the targeted player',()=>{
+  const tiles=[{x:3,y:3},{x:4,y:3}];
+  function verify(records,kind,phase) {
+    const marks=records.filter(record=>record.name==='skill');
+    assert.deepEqual(marks,tiles.map(({x,y})=>({name:'skill',kind,phase,x:112+x*64,y:74+y*54,w:64,h:54})));
+    assert.ok(records.indexOf(marks[0])>records.findIndex(record=>record.name==='actor'));
+    assert.ok(!records.some(record=>record.name==='tide'));
+  }
+  for (const phase of ['warn','strike']) {
+    for (const kind of ['pincer','feather','slime']) {
+      verify(drawScene('.',{x:3.5,y:3.99},[],[],{adventure:{skill:{kind,phase,tiles,time:.2}}}),kind,phase);
+    }
+    for (const secondPulse of [false,true]) {
+      const boss={kind:'leviathan',x:2,y:2,hp:6,maxHp:6,attack:'frostPincer',phase,
+        secondPulse,attackTiles:tiles,phaseTime:.2};
+      verify(drawScene('.',{x:3.5,y:3.5},[],[boss]),secondPulse?'pincer':'feather',phase);
+    }
+  }
+});
+
+test('map bosses mark only locked ground during a cast and keep three health segments visible behind cover',()=>{
+  const boss={kind:'sakuraBoss',x:3.5,y:3.25,hp:1,maxHp:3,phaseTime:.3,
+    attackTiles:[{x:2,y:3},{x:4,y:3}]};
+  for(const phase of ['warn','strike','recover','stalk']){
+    const paint=drawScene('#',{x:2.5,y:3.98},[],[{...boss,phase}]);
+    const marks=paint.filter(entry=>entry.name==='skill');
+    const expected=phase==='warn'||phase==='strike' ? boss.attackTiles : [];
+    assert.deepEqual(marks,expected.map(({x,y})=>({
+      name:'skill',kind:boss.kind,phase,x:112+x*64,y:74+y*54,w:64,h:54,
+    })));
+    if(marks.length) assert.ok(paint.indexOf(marks[0])>paint.findIndex(entry=>entry.name==='actor'));
+    assert.ok(paint.findIndex(entry=>entry.name==='gauge')>paint.findIndex(entry=>entry.name==='stone'));
+    assert.equal(paint.filter(entry=>entry.color==='#493440').length,2);
+  }
+});
+
+test('a leaping deer keeps its shadow on the floor and its health bar above the sprite',()=>{
+  const deer={id:2,kind:'sakuraBoss',x:1.5,y:2.5,hp:3,maxHp:3,phase:'warn',phaseTime:.175,
+    attackTiles:[{x:3,y:4}],landing:{x:3,y:4}};
+  for (const reducedMotion of [false,true]) {
+    const paint=drawScene('.',{x:1,y:1},[],[deer],{},{reducedMotion});
+    const groundX=reducedMotion ? 1.5 : 2.5, groundY=reducedMotion ? 2.5 : 3.5;
+    const x=112+groundX*64, feet=Math.round(74+(groundY+rules.PLAYER_RADIUS)*54);
+    const shadow=paint.filter(entry=>entry.name==='feet').at(-1);
+    const sprite=paint.find(entry=>entry.name==='monster');
+    assert.deepEqual([shadow.x,shadow.y],[x,feet]);
+    assert.deepEqual([sprite.x,sprite.feet],[x,feet-(reducedMotion?0:30)]);
+    const fill=paint.find(entry=>entry.color==='#e97367');
+    assert.deepEqual([fill.x,fill.y],[x-25,sprite.feet-99]);
+  }
+});
+
+test('each map boss has a distinct warning and impact that fit the locked tile with reduced motion',()=>{
+  const window={};
+  const sheet=readFileSync(require.resolve('../object-art.js'),'utf8');
+  vm.runInNewContext(sheet,{window,Image:class {naturalWidth=384;}});
+  const kinds=['sakuraBoss','harborBoss','gardenBoss','marketBoss','snowBoss','ruinsBoss','orchardBoss','lavaBoss'];
+  for(const [index,kind] of kinds.entries()) for(const phase of ['warn','strike']){
+    const draws=[];
+    const ctx={save(){},restore(){},globalAlpha:1,drawImage(...args){draws.push(args)}};
+    window.BubbleObjects.skillTile(ctx,kind,phase,100,80,64,54,.1,true);
+    assert.equal(draws.length,1);
+    const [atlas,sx,sy,sw,sh,dx,dy,dw,dh]=draws[0];
+    assert.equal(atlas.src,'assets/art/boss-skills.png');
+    assert.deepEqual([sx,sy,sw,sh],[index%4*96,(Math.floor(index/4)*2+Number(phase==='strike'))*96,96,96]);
+    assert.ok(dx>=100&&dx+dw<=164&&dy>=80&&dy+dh<=134);
+    const staticAlpha=ctx.globalAlpha;
+    ctx.globalAlpha=1;
+    window.BubbleObjects.skillTile(ctx,kind,phase,100,80,64,54,.7,true);
+    assert.equal(ctx.globalAlpha,staticAlpha);
   }
 });

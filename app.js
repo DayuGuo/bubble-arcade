@@ -36,6 +36,7 @@
     ruins: ['遗迹回廊', 'Mosaic Ruins'],
     orchard: ['蜜桃果园', 'Peach Orchard'],
     lava: ['熔岩工坊', 'Ember Works'],
+    leviathan: ['深潮龙王', 'Tide Dragon'],
   };
   const teamNames=['红队','蓝队'];
   const names = ['卷卷', '一一', '泡泡', '嘿嘿'];
@@ -54,6 +55,7 @@
   };
   const bossTells={stalk:'引它撞墙',warn:'避开爪印',charge:'冲锋中',stunned:'击中软腹'};
   const tideTells={cross:'避开十字水柱',ring:'躲开环潮',undertow:'留意脚下落潮'};
+  const skillTells={pincer:'横钳 · 上下避开',feather:'落羽 · 离开标记',slime:'黏液 · 绕开减速区'};
   const emotes = new Map();
   let inspectedSeat = null, volume = 65, reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let lastEmoteAt = -Infinity;
@@ -87,7 +89,7 @@
   let phase = 'ready';
   let mode = 'battle', humans = 1, bots = 3;
   let setupMode = 'battle';
-  let map = 'sakura';
+  let map = 'sakura', lastField = map;
   let game;
   const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)');
   const mobileBrowser = /Android|iPad|iPhone|iPod|Mobile/i.test(navigator.userAgent) ||
@@ -162,12 +164,15 @@
   }
 
   function buildGallery() {
-    $('map-count').textContent=Object.keys(maps).length+' 张地图';
     for(const [key, [name]] of Object.entries(maps)) {
       const button=document.createElement('button');
       button.type='button'; button.className='map-tile'; button.dataset.map=key;
       const art=document.createElement('canvas'); art.width=192; art.height=108; art.setAttribute('aria-hidden','true');
       const title=document.createElement('span');title.textContent=name;
+      if(key==='leviathan'){
+        const detail=document.createElement('small');detail.textContent='直接挑战最终首领';
+        title.append(detail);
+      }
       const mark=document.createElement('span');mark.className='map-mark';mark.textContent='✓';mark.setAttribute('aria-hidden','true');
       button.append(art,title,mark); $('map-gallery').append(button);
       BubbleArt.drawMapThumb(art,key);
@@ -334,18 +339,27 @@
     const label=adventure?'冒险进度':practice?'单人练习已用时间':'本局击败数和剩余时间';
     if(scoreboard.getAttribute('aria-label')!==label)scoreboard.setAttribute('aria-label',label);
     if(adventure) {
-      const boss=game.monsters.find(m=>m.kind==='hermit' || m.kind==='leviathan');
+      const boss=game.monsters.find(m=>m.id===adventure.bossId);
+      const guardian=BubbleAdventure.bosses[boss?.kind];
       const location=maps[game.map][0];
-      const wave=adventure.final?'终章 · 深潮龙王':adventure.wave+'/'+adventure.totalWaves+' '+location;
+      const wave=adventure.final?'终章 · 深潮龙王':adventure.wave+'/'+adventure.totalWaves+' '+(guardian?.name || location);
       let progress;
       if(boss?.kind==='leviathan'){
-        const tell=boss.phase==='recover'?'趁收招反击':boss.phase==='stalk'?'准备迎击':tideTells[boss.attack];
+        const tell=boss.phase==='recover'?'趁收招反击':boss.phase==='stalk'?'准备迎击':
+          boss.attack==='frostPincer'?(boss.secondPulse?'霜羽横潮 · 上下躲':'霜羽横潮 · 离开标记'):tideTells[boss.attack];
         progress=boss.hp+'/'+boss.maxHp+' · '+tell;
-      }else if(boss){
+      }else if(guardian){
+        const tell=boss.phase==='recover'?'破绽 · 放泡反击':boss.phase==='stalk'?guardian.attack:guardian.hint;
+        progress=boss.hp+'/'+boss.maxHp+' · '+tell;
+      }else if(boss?.kind==='hermit'){
         progress='寄居蟹 '+boss.hp+'/'+boss.maxHp+' · '+bossTells[boss.phase];
       }else{
-        progress=adventure.final?(game.result?.outcome==='win'?'龙王已击败':'准备迎击'):
-          BubbleAdventure.habitats[game.map].name+' · '+adventure.waveKills+'/'+adventure.waveTarget;
+        const minions=adventure.waveTarget-(adventure.mapBosses ? 1 : 0);
+        if(adventure.final)progress=game.result?.outcome==='win'?'龙王已击败':'准备迎击';
+        else if(adventure.draft)progress='本关完成 · 选择能力';
+        else if(adventure.mapBosses && adventure.waveKills===minions)progress='小怪已清完 · 首领登场';
+        else progress=skillTells[adventure.skill?.kind] ||
+          BubbleAdventure.habitats[game.map].name+' · '+adventure.waveKills+'/'+minions;
       }
       if($('wave-number').textContent!==wave)$('wave-number').textContent=wave;
       if($('wave-kills').textContent!==progress)$('wave-kills').textContent=progress;
@@ -488,7 +502,7 @@
   function startGame() {
     unlockAudio();
     newGame();changePhase('playing');lastTime=0;
-    playSound('start');announce((game.adventure?'冒险':game.timeLeft===null?'练习':'对战')+'开始，你是左上角的'+names[0]+'。');
+    playSound('start');announce((game.adventure?.direct?'深潮龙王挑战':game.adventure?'冒险':game.timeLeft===null?'练习':'对战')+'开始。你是 P1 '+names[0]+'。');
     $('board').focus({preventScroll:true});
     if(window.innerWidth<=740)$('arena').scrollIntoView({block:'start'});
   }
@@ -503,7 +517,7 @@
     changePhase('paused');$('overlay-primary').focus({preventScroll:true});
   }
   function returnLobby() {
-    mode='battle';humans=1;bots=3;
+    mode=map==='leviathan'?'adventure':'battle';humans=1;bots=3;
     changePhase('ready');newGame();
     document.querySelector('[data-play-mode="'+setupMode+'"]').focus({preventScroll:true});
   }
@@ -617,10 +631,19 @@
     $('fullscreen').setAttribute('aria-label',label);$('fullscreen').title=label;$('fullscreen').lastElementChild.textContent=label;icon($('fullscreen').firstElementChild,full?'shrink':'expand');
   }
 
+  function previewMap(key) {
+    if(key===map)return;
+    map=key;
+    if(key!=='leviathan')lastField=key;
+    mode=key==='leviathan'?'adventure':'battle';
+    newGame();
+  }
+
   function selectMap(key) {
-    if(phase!=='ready' || !maps[key])return;
     $('map-dialog').close();
-    if(key!==map){map=key;newGame();}
+    previewMap(key);
+    if(key==='leviathan' && !$('play-dialog').open)openSetup('adventure');
+    else if($('play-dialog').open)updateSetup();
   }
 
   for(const button of document.querySelectorAll('[data-close]')) {
@@ -768,6 +791,10 @@
   for(const id of ['map-open','play-map-open']) $(id).addEventListener('click',event=>{
     if(phase!=='ready')return;
     const dialog=$('map-dialog');
+    const showBoss=id==='map-open' || setupMode==='adventure';
+    dialog.querySelector('[data-map="leviathan"]').hidden=!showBoss;
+    const fieldCount=Object.keys(maps).length-1;
+    $('map-count').textContent=fieldCount+' 张地图'+(showBoss?' · 1 场首领战':'');
     // Keep setup underneath so closing the chooser restores the caller.
     event.currentTarget.focus({preventScroll:true});
     dialog.showModal();
@@ -785,10 +812,16 @@
     for(const option of botChoice.options)option.disabled=Number(option.value)>4-count;
     if(Number(botChoice.value)>4-count)botChoice.value=String(4-count);
     $('play-bot-options').hidden=setupMode!=='battle';
-    $('play-map-label').textContent=setupMode==='adventure'?'起点地图':'地图';
+    const boss=setupMode==='adventure' && map==='leviathan';
+    $('play-map-label').textContent=setupMode==='adventure'?'冒险起点':'地图';
+    $('play-start').textContent=boss?'挑战深潮龙王':'开始游戏';
     const computerCount=Number(botChoice.value);
     let hint;
-    if(setupMode==='adventure')hint='每人三颗心。从所选地图出发，闯过九关，挑战深潮龙王。';
+    if(boss)hint='每人带三颗心和三种水泡能力，直接进入最终决战。';
+    else if(setupMode==='adventure'){
+      const guardian=map==='reef'?'花盆寄居蟹':BubbleAdventure.bosses[map+'Boss'].name;
+      hint='每人三颗心。清完小怪后挑战'+guardian+'，闯过九关后迎战深潮龙王。';
+    }
     else if(setupMode==='teams')hint=count===2?'你们两人一队，对阵两名电脑。':'你和一名电脑组队，对阵另外两名电脑。';
     else if(count===1 && !computerCount)hint='独自练习，熟悉水泡和道具，没有时间限制。';
     else if(!computerCount)hint='两人各自为战，最后存活的玩家获胜。';
@@ -798,14 +831,17 @@
   }
   setup.addEventListener('change',updateSetup);
   desktopPointer.addEventListener('change',updateSetup);
+  function openSetup(value) {
+    const button=document.querySelector('[data-play-mode="'+value+'"]');
+    setupMode=value;
+    if(value!=='adventure' && map==='leviathan')previewMap(lastField);
+    $('play-title').textContent=button.textContent;
+    updateSetup();
+    button.focus({preventScroll:true});
+    openPanel('play-dialog');
+  }
   for(const button of document.querySelectorAll('[data-play-mode]')){
-    button.addEventListener('click',()=>{
-      setupMode=button.dataset.playMode;
-      $('play-title').textContent=button.textContent;
-      updateSetup();
-      button.focus({preventScroll:true});
-      openPanel('play-dialog');
-    });
+    button.addEventListener('click',()=>openSetup(button.dataset.playMode));
   }
   setup.addEventListener('submit',event=>{
     event.preventDefault();

@@ -169,6 +169,10 @@ test('each route visits all nine habitats once, revives a partner and gates vict
         } else if (m.kind === 'hermit') {
           assert.equal(game.map,'reef');
           Object.assign(m,{phase:'stunned',phaseTime:.5,hitThisCrash:false});
+        } else if (m.maxHp === 3) {
+          assert.equal(m.kind,game.map+'Boss');
+          assert.equal(game.monsters.length,1);
+          Object.assign(m,{phase:'recover',phaseTime:.5,hitThisOpening:false});
         } else assert.equal(m.kind,game.map);
         game.blasts.push(splash(m));
       }
@@ -180,12 +184,12 @@ test('each route visits all nine habitats once, revives a partner and gates vict
         revived = true;
       }
     }
-    assert.equal(game.adventure.kills,seats.length === 1 ? 39 : 48);
+    assert.equal(game.adventure.kills,seats.length === 1 ? 47 : 56);
     assert.equal(game.adventure.target,game.adventure.kills);
     assert.equal(encountered.size,game.adventure.kills);
     const first = mapIds.indexOf(map);
     assert.deepEqual([...maps],[...mapIds.slice(first),...mapIds.slice(0,first)]);
-    assert.deepEqual(kinds,new Set([...mapIds,'hermit','leviathan']));
+    assert.deepEqual(kinds,new Set([...mapIds,...mapIds.filter(id=>id!=='reef').map(id=>id+'Boss'),'hermit','leviathan']));
     assert.equal(outcomeFor(game,0),'win');
     if (partner) assert.equal(outcomeFor(game,1),'win');
   }

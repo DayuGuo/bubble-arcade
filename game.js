@@ -94,7 +94,8 @@
     }
     const config = saved || options;
     const mode = ['adventure', 'teams'].includes(config.mode) ? config.mode : 'battle';
-    const map = Object.hasOwn(MAP_HALVES, config.map) ? config.map : 'sakura';
+    const directFinal = mode === 'adventure' && config.map === 'leviathan';
+    const map = directFinal ? 'reef' : Object.hasOwn(MAP_HALVES, config.map) ? config.map : 'sakura';
     const sound = typeof options.sound === 'function' ? options.sound : () => {};
     const adventure = mode === 'adventure' ? root.BubbleAdventure || require('./adventure.js') : null;
     const botSeats = Array.isArray(options.botSeats) ? options.botSeats : [];
@@ -121,7 +122,7 @@
       t ^= t + Math.imul(t ^ t >>> 7, t | 61);
       return ((t ^ t >>> 14) >>> 0) / 0x100000000;
     });
-    const tiles = saved ? saved.tiles.map(row => [...row]) : adventure ? adventure.makeField(random,map) :
+    const tiles = saved ? saved.tiles.map(row => [...row]) : adventure ? adventure.makeField(random,map,directFinal) :
       MAP_HALVES[map].map(half => [...half, ...half.slice(0, -1).split('').reverse()]);
     const height = tiles.length, width = tiles[0].length;
     Object.assign(game, {width,height,tiles});
@@ -136,7 +137,7 @@
         id, x: x + 0.5, y: y + 0.5, dir: 'down',
         team: freeForAll ? id : Math.floor(id / 2),
         bot: !adventure && id > 0 && (botSeats.includes(id) || (mode === 'teams' && !humanSeats.includes(id))),
-        ...(adventure ? {hp:adventure.maxHearts, maxHp:adventure.maxHearts, powers:[]} : {}),
+        ...(adventure ? {hp:adventure.maxHearts, maxHp:adventure.maxHearts, powers:directFinal ? [...POWERS] : []} : {}),
         alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
         shield: 0, needles: 0, action: null, actionTime: 0,
         target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
@@ -159,7 +160,7 @@
         }
       }
     }
-    if (!saved) seedItems();
+    if (!saved && !directFinal) seedItems();
 
     const bombAt = (x, y) => game.bombs.find(b => b.x === x && b.y === y);
     const bombBlocks = (x, y) => game.bombs.some(b =>
@@ -170,7 +171,7 @@
     // its old square until the slide finishes. Reserve both for all movers.
     const canEnter = (x, y) => open(x, y) && !bombBlocks(x, y) &&
       !game.pushes.some(s => s.fromX === x && s.fromY === y);
-    const encounter = adventure?.startEncounter(game,random,sound,canEnter,move,eliminate,ITEM_TYPES,seedItems);
+    const encounter = adventure?.startEncounter(game,random,sound,canEnter,move,eliminate,ITEM_TYPES,seedItems,directFinal);
     if (encounter) {
       game.echoes ||= [];
       game.choosePower = (seat, power) => {
@@ -684,7 +685,8 @@
           moveBot(p, dt);
         } else {
           if (use && !useNeedle) placeBomb(p);
-          p.moving = move(p, input.dx || 0, input.dy || 0, dt * p.speed);
+          const speed = p.speed * (encounter ? encounter.movementScale(p) : 1);
+          p.moving = move(p, input.dx || 0, input.dy || 0, dt * speed);
           pressCrate(p, input, dt);
         }
       }

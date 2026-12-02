@@ -181,12 +181,13 @@
     sakura:[0,0,610,250], harbor:[0,0,405,200], garden:[175,0,610,174],
     market:[0,25,360,222], reef:[0,0,399,178], snow:[105,0,525,175],
     ruins:[0,0,400,233], orchard:[0,0,390,204], lava:[159,0,458,172],
+    leviathan:[486,505,216,122],
   };
   function drawMapThumb(canvas, key) {
     if (!canvas) return;
     if (!loaded) { ready.then(() => drawMapThumb(canvas, key)).catch(() => {}); return; }
-    const camera = layout(key), painted = sceneCanvas(camera);
-    const [x,y,w,h] = landmarks[camera.map];
+    const camera = layout(key === 'leviathan' ? 'reef' : key), painted = sceneCanvas(camera);
+    const [x,y,w,h] = landmarks[key] || landmarks[camera.map];
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
     const ratio = canvas.width / canvas.height;

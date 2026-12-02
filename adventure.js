@@ -13,10 +13,21 @@
     orchard: {name:'桃叶刺猬', count:5, stone:.41},
     lava: {name:'熔炉蜥', count:5, stone:.62},
   });
+  const bosses = Object.freeze({
+    sakuraBoss:{name:'樱冠鹿',attack:'落樱跃',hint:'离开落点十字'},
+    harborBoss:{name:'铁锚海獭',attack:'抛锚',hint:'上下避开锚链'},
+    gardenBoss:{name:'铃兰蛙',attack:'铃兰花环',hint:'站在花环内外'},
+    marketBoss:{name:'太鼓狸',attack:'鼓点阵',hint:'避开中心和四角'},
+    snowBoss:{name:'霜角山羊',attack:'碎冰踏',hint:'离开脚下冰印'},
+    ruinsBoss:{name:'符石龟',attack:'裂地印',hint:'避开十字裂纹'},
+    orchardBoss:{name:'桃核野猪',attack:'飞核扇',hint:'站进扇形空隙'},
+    lavaBoss:{name:'炉心蝾螈',attack:'双重炉火',hint:'侧移躲两道火线'},
+  });
   const steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   const maxHearts = 3;
   const heading = {up:[0,-1], down:[0,1], left:[-1,0], right:[1,0]};
   const chargeRange = 6;
+  const skillMaps = new Set(['harbor','snow','garden']);
 
   function makeField(random, map = 'sakura', final = false) {
     // The last battle has a clear central court so its tide patterns can be read and dodged.
@@ -38,19 +49,30 @@
     return tiles;
   }
 
-  function startEncounter(game, random, sound, canEnter, move, eliminate, loot, seedItems) {
+  function startEncounter(game, random, sound, canEnter, move, eliminate, loot, seedItems, directFinal = false) {
     const {width, height, players} = game;
     const maps = Object.keys(habitats);
     const firstMap = maps.indexOf(game.map);
     const route = maps.slice(firstMap).concat(maps.slice(0,firstMap));
-    const stageSize = map => habitats[map].count + players.length - 1 + (map === 'reef' ? 1 : 0);
+    const stageSize = map => habitats[map].count + players.length; // One extra minion in co-op, then a boss.
     const fresh = !game.adventure;
     const run = game.adventure ||= {
-      route, wave:1, totalWaves:route.length, final:false, kills:0, target:1+route.reduce((sum,map)=>sum+stageSize(map),0),
-      waveKills:0, waveTarget:stageSize(game.map), spawned:0, nextId:0, spawnIn:0,
+      route, mapBosses:true, wave:directFinal ? route.length : 1, totalWaves:route.length, final:directFinal, direct:directFinal,
+      kills:0, target:directFinal ? 1 : 1+route.reduce((sum,map)=>sum+stageSize(map),0),
+      waveKills:0, waveTarget:directFinal ? 1 : stageSize(game.map), spawned:0, nextId:0, spawnIn:0,
     };
     // Existing three-wave checkpoints finish with their original encounters and rewards.
     const legacy = !run.route;
+    // Nine-map saves used to reserve a boss slot only at the reef. Upgrade
+    // unplayed stages once, respecting a reward a player has already earned.
+    if (!legacy && !run.mapBosses) {
+      if (!run.final && !game.result) {
+        const firstUncleared = run.wave - (run.draft ? 0 : 1);
+        run.target += run.route.slice(firstUncleared).filter(map => map !== 'reef').length;
+        if (!run.draft && game.map !== 'reef') run.waveTarget++;
+      }
+      run.mapBosses = true;
+    }
     game.monsters ||= [];
     const cell = (x, y) => y * width + x;
     const distances = new Int16Array(width * height);
@@ -124,18 +146,22 @@
     }
 
     function spawn() {
-      const hermit = (legacy ? run.wave === run.totalWaves : !run.final && game.map === 'reef') &&
-        run.spawned === run.waveTarget - 1;
-      const boss = hermit || run.final;
+      const stageBoss = !run.final && run.spawned === run.waveTarget - 1 && (!legacy || run.wave === run.totalWaves);
+      const boss = stageBoss || run.final;
       if (boss && game.monsters.length) return false;
       const k = spawnCell(boss);
       if (k === null) return false;
-      const kind = run.final ? 'leviathan' : hermit ? 'hermit' : legacy ?
-        (run.wave > 1 && run.spawned % 3 === 1 ? 'ember' : 'moss') : game.map;
+      let kind = game.map;
+      if (run.final) kind = 'leviathan';
+      else if (stageBoss) kind = legacy || game.map === 'reef' ? 'hermit' : game.map+'Boss';
+      else if (legacy) kind = run.wave > 1 && run.spawned % 3 === 1 ? 'ember' : 'moss';
       const monster = {id:run.nextId++, x:k % width + .5, y:Math.floor(k / width) + .5,
         kind, dir:'down', moving:false, target:null};
-      if (hermit) {
-        Object.assign(monster,{hp:3,maxHp:3,phase:'stalk',phaseTime:.45,trail:[]});
+      if (stageBoss) {
+        Object.assign(monster,{hp:3,maxHp:3,phase:'stalk',phaseTime:1.15});
+        if (kind === 'hermit') Object.assign(monster,{phaseTime:.45,trail:[]});
+        else monster.attackTiles = [];
+        run.skill = null;
       } else if (run.final) {
         Object.assign(monster,{hp:6,maxHp:6,phase:'stalk',phaseTime:1.8,cycle:0,attackTiles:[],hitCooldown:0});
       } else if (kind === 'ruins') {
@@ -148,6 +174,7 @@
     }
 
     function pace(m,x,y) {
+      if (bosses[m.kind]) return 1.4;
       const t = game.stats.elapsed + m.id * .37;
       const distance = distances[cell(x,y)];
       switch (m.kind) {
@@ -227,6 +254,82 @@
       return game.blasts.find(b => b.x === Math.floor(m.x) && b.y === Math.floor(m.y));
     }
 
+    const tileOf = p => ({x:Math.floor(p.x),y:Math.floor(p.y)});
+    const containsPlayer = (tiles,p) => tiles.some(t=>t.x===Math.floor(p.x) && t.y===Math.floor(p.y));
+
+    // Seats are ordered. Start after the last marked partner, wrapping past
+    // anyone who is down or outside this caster's range.
+    function markPlayer(origin, range, lastId = -1) {
+      let first;
+      for (const p of players) {
+        if (!p.alive || Math.abs(origin.x-Math.floor(p.x))+Math.abs(origin.y-Math.floor(p.y)) > range) continue;
+        first ||= p;
+        if (p.id > lastId) return p;
+      }
+      return first;
+    }
+
+    function pincerTiles({x,y}) {
+      const tiles = [];
+      for (const dx of [-1,1]) for (let n=1; n<=2; n++) {
+        const nx = x+dx*n;
+        if (!canEnter(nx,y)) break;
+        tiles.push({x:nx,y});
+      }
+      return tiles;
+    }
+
+    function warnSkill(m) {
+      if (run.skill || (run.skillCooldown ?? 2) > 0) return;
+      const origin = tileOf(m);
+      if (haveLures && lureDistances[cell(origin.x,origin.y)] >= 0) return;
+      let kind, tiles;
+      if (m.kind === 'harbor') {
+        kind = 'pincer';
+        tiles = pincerTiles(origin);
+        if (!players.some(p=>p.alive && containsPlayer(tiles,p))) return;
+      } else if (m.kind === 'snow') {
+        kind = 'feather';
+        const target = markPlayer(origin,4,run.lastFeatherTarget);
+        if (!target) return;
+        run.lastFeatherTarget = target.id;
+        tiles = [tileOf(target)];
+      } else if (m.kind === 'garden') {
+        kind = 'slime';
+        const distance = distances[cell(origin.x,origin.y)];
+        if (distance < 0 || distance > 4) return;
+        tiles = [origin];
+      } else return;
+      run.skill = {kind,sourceId:m.id,tiles,phase:'warn',time:kind === 'slime' ? .55 : 1};
+    }
+
+    function advanceSkill(dt) {
+      const skill = run.skill;
+      if (!skill) {
+        run.skillCooldown = Math.max(0,(run.skillCooldown ?? 2)-dt);
+        return;
+      }
+      const slime = skill.kind === 'slime';
+      skill.time -= dt;
+      if (skill.time <= 0) {
+        if (skill.phase === 'strike') {
+          run.skill = null;
+          run.skillCooldown = 3;
+          return;
+        }
+        skill.phase = 'strike';
+        skill.time = slime ? 2.6 : .27;
+      }
+      if (!slime && skill.phase === 'strike') {
+        for (const p of players) if (containsPlayer(skill.tiles,p)) hurt(p);
+      }
+    }
+
+    function movementScale(p) {
+      const s = run.skill;
+      return p.shield <= 0 && s?.kind === 'slime' && s.phase === 'strike' && containsPlayer(s.tiles,p) ? .6 : 1;
+    }
+
     function warnHermit(crab) {
       const x = Math.floor(crab.x), y = Math.floor(crab.y);
       let aim = null, nearest = Infinity;
@@ -297,14 +400,138 @@
       return null;
     }
 
+    function warnMapBoss(m, secondPulse = false) {
+      const origin = tileOf(m);
+      const reach = m.kind === 'gardenBoss' || m.kind === 'ruinsBoss' || m.kind === 'orchardBoss' ? 3 : 5;
+      const target = secondPulse ? players.find(p=>p.alive && p.id === m.lastTarget) || markPlayer(origin,Infinity) :
+        markPlayer(origin,reach,m.lastTarget);
+      if (!target) return false;
+      const aim = tileOf(target), dx = aim.x-origin.x, dy = aim.y-origin.y;
+      const previousDir = m.dir;
+      if (dx || dy) m.dir = Math.abs(dx)>=Math.abs(dy) ? (dx>0?'right':'left') : (dy>0?'down':'up');
+      else {
+        // At a corner the boss can share its target's tile, facing straight
+        // into the border. Fan and fire attacks still need an open lane.
+        const openLane = dir => {
+          const [sx,sy]=heading[dir];
+          return game.tiles[origin.y+sy]?.[origin.x+sx] === '.';
+        };
+        if (!openLane(m.dir)) m.dir = Object.keys(heading).find(openLane) || m.dir;
+      }
+      const [fx,fy] = heading[m.dir], cells = new Set();
+      function mark(x,y) {
+        if (game.tiles[y]?.[x] !== '.') return false;
+        cells.add(cell(x,y));
+        return true;
+      }
+      function ray(from, sx, sy, length) {
+        for (let n=1; n<=length; n++) {
+          const x=from.x+sx*n, y=from.y+sy*n;
+          if (sx && sy && game.tiles[y-sy]?.[x] !== '.' && game.tiles[y]?.[x-sx] !== '.') break;
+          if (!mark(x,y)) break;
+        }
+      }
+      switch (m.kind) {
+        case 'sakuraBoss':
+          m.landing = aim;
+          mark(aim.x,aim.y);
+          for (const [sx,sy] of steps) ray(aim,sx,sy,1);
+          break;
+        case 'harborBoss':
+          mark(aim.x,aim.y);
+          ray(aim,-1,0,2);
+          ray(aim,1,0,2);
+          break;
+        case 'gardenBoss':
+          for (let y=-2; y<=2; y++) for (let x=-2; x<=2; x++) {
+            if (Math.max(Math.abs(x),Math.abs(y))===2) mark(origin.x+x,origin.y+y);
+          }
+          break;
+        case 'marketBoss':
+          mark(aim.x,aim.y);
+          for (const sx of [-1,1]) for (const sy of [-1,1]) mark(aim.x+sx,aim.y+sy);
+          break;
+        case 'snowBoss':
+          for (const p of players) if (p.alive) mark(Math.floor(p.x),Math.floor(p.y));
+          if (cells.size===1) {
+            for (const [sx,sy] of [heading[target.dir],...steps]) if (mark(aim.x+sx,aim.y+sy)) break;
+          }
+          break;
+        case 'ruinsBoss':
+          mark(origin.x,origin.y);
+          for (const [sx,sy] of steps) ray(origin,sx,sy,3);
+          break;
+        case 'orchardBoss':
+          ray(origin,fx,fy,3);
+          ray(origin,fx+fy,fy+fx,3);
+          ray(origin,fx-fy,fy-fx,3);
+          if (!cells.size && !dx && !dy) mark(origin.x,origin.y);
+          break;
+        case 'lavaBoss':
+          ray(origin,fx,fy,5);
+          // If the player has ducked behind a wall since the first blast,
+          // finish the second shot along the original lane.
+          if (secondPulse && !cells.size) {
+            m.dir = previousDir;
+            ray(origin,...heading[m.dir],5);
+          }
+          if (!cells.size && !dx && !dy) mark(origin.x,origin.y);
+          break;
+      }
+      // A wall can obstruct a whole fan or fire lane. Chase to an open
+      // angle instead of previewing an attack that has no target cells.
+      if (!cells.size) return false;
+      Object.assign(m,{phase:'warn',phaseTime:secondPulse ? 1 : 1.2,lastTarget:target.id,secondPulse,
+        attackTiles:[...cells].map(k=>({x:k%width,y:Math.floor(k/width)})),target:null,moving:false});
+      return true;
+    }
+
+    function advanceMapBoss(m,dt) {
+      m.phaseTime = Math.max(0,m.phaseTime-dt);
+      if (m.phase === 'recover') {
+        const blast = waterAt(m);
+        if (blast && !m.hitThisOpening) {
+          m.hp--;
+          if (!m.hp) return blast;
+          m.hitThisOpening = true;
+          sound('ko',blast.owner);
+        }
+        if (!m.phaseTime) Object.assign(m,{phase:'stalk',phaseTime:1.25});
+      } else if (m.phase === 'stalk') {
+        if (m.phaseTime || !warnMapBoss(m)) {
+          chase(m,dt);
+          for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<.57) hurt(p);
+        }
+      } else if (m.phase === 'warn' && !m.phaseTime) {
+        if (m.landing && game.tiles[m.landing.y]?.[m.landing.x] === '.') {
+          m.x = m.landing.x+.5;
+          m.y = m.landing.y+.5;
+        }
+        m.phase='strike';
+        m.phaseTime=.32;
+      }
+      if (m.phase === 'strike') {
+        for (const p of players) if (containsPlayer(m.attackTiles,p)) hurt(p);
+        if (!m.phaseTime) {
+          if (m.kind === 'lavaBoss' && !m.secondPulse && warnMapBoss(m,true)) return null;
+          Object.assign(m,{phase:'recover',phaseTime:3.8,attackTiles:[],hitThisOpening:false});
+        }
+      }
+      return null;
+    }
+
     function tideWarning(dragon, secondPulse = false) {
       const living = players.filter(p=>p.alive);
       if (!living.length) return;
       if (!secondPulse) {
-        const pattern = dragon.hp > 4 ? ['cross','ring'] : ['undertow','cross','ring'];
+        const pattern = dragon.hp > 4 ? ['cross','ring'] : ['undertow','cross','ring','frostPincer'];
         dragon.attack = pattern[dragon.cycle % pattern.length];
-        const sources = dragon.attack === 'ring' ? [dragon] : dragon.attack === 'undertow' ? living : [living[dragon.cycle % living.length]];
-        dragon.anchors = sources.map(p=>({x:Math.floor(p.x),y:Math.floor(p.y)}));
+        if (dragon.attack === 'cross' || dragon.attack === 'frostPincer') {
+          const last = dragon.lastTarget ||= {};
+          const target = markPlayer(tileOf(dragon),Infinity,last[dragon.attack]);
+          last[dragon.attack] = target.id;
+          dragon.anchors = [tileOf(target)];
+        } else dragon.anchors = (dragon.attack === 'ring' ? [dragon] : living).map(tileOf);
         dragon.cycle++;
       }
       const cells = new Set();
@@ -319,6 +546,9 @@
           for (let dy=-radius; dy<=radius; dy++) for (let dx=-radius; dx<=radius; dx++) {
             if (Math.max(Math.abs(dx),Math.abs(dy)) === radius) mark(x+dx,y+dy);
           }
+        } else if (dragon.attack === 'frostPincer') {
+          if (secondPulse) for (const tile of pincerTiles({x,y})) mark(tile.x,tile.y);
+          else mark(x,y);
         } else {
           const diagonal = dragon.attack === 'undertow' && !secondPulse;
           const rays = diagonal ? [[1,1],[1,-1],[-1,1],[-1,-1]] : steps;
@@ -356,10 +586,10 @@
       }
       if (m.phase === 'strike') {
         for (const p of players) {
-          if (m.attackTiles.some(tile=>tile.x===Math.floor(p.x) && tile.y===Math.floor(p.y))) hurt(p);
+          if (containsPlayer(m.attackTiles,p)) hurt(p);
         }
         if (!m.phaseTime) {
-          if (!m.secondPulse && (m.attack === 'undertow' || m.attack === 'ring')) tideWarning(m,true);
+          if (!m.secondPulse && m.attack !== 'cross') tideWarning(m,true);
           else Object.assign(m,{phase:'recover',phaseTime:1.1,attackTiles:[],anchors:[]});
         }
       }
@@ -367,6 +597,10 @@
     }
 
     function defeat(m, blast) {
+      if (run.skill?.sourceId === m.id && (run.skill.kind !== 'slime' || run.skill.phase === 'warn')) {
+        run.skill = null;
+        run.skillCooldown = 3;
+      }
       const x = Math.floor(m.x), y = Math.floor(m.y);
       run.waveKills++;
       run.kills++;
@@ -381,6 +615,12 @@
       sound('ko',attacker?.id);
     }
 
+    function placeAtEntry(p) {
+      p.x = (run.final ? 8 : 1) + p.id*2 + .5;
+      p.y = run.final ? 11.5 : 1.5;
+      Object.assign(p,{target:null,push:null,dir:'down',moving:false,immune:2.5});
+    }
+
     function nextWave() {
       if (legacy) {
         run.wave++;
@@ -393,16 +633,16 @@
         }
         run.waveTarget = run.final ? 1 : stageSize(game.map);
         delete run.bossId;
+        run.skill = null;
+        run.skillCooldown = 2;
         // Movement and water share this grid by reference.
         game.tiles.splice(0,height,...makeField(random,game.map,run.final));
         for (const group of [game.bombs,game.blasts,game.pushes,game.echoes,game.items]) group.length = 0;
         lastBlockers = null;
         if (!run.final) seedItems();
         for (const p of players) {
-          p.x = (run.final ? 8 : 1) + p.id*2 + .5;
-          p.y = run.final ? 11.5 : 1.5;
+          placeAtEntry(p);
           p.hp = Math.min(maxHearts,p.hp+1);
-          Object.assign(p,{target:null,push:null,dir:'down',moving:false,immune:2.5});
         }
       }
       run.waveKills = run.spawned = 0;
@@ -421,6 +661,7 @@
 
     function update(dt) {
       routes();
+      const biomeSkill = !legacy && !run.final && skillMaps.has(game.map);
       for (let i=game.monsters.length-1; i>=0; i--) {
         const m = game.monsters[i];
         // Water remains lethal for its entire visible lifetime, including
@@ -428,10 +669,16 @@
         let blast;
         if (m.kind === 'hermit') blast = advanceHermit(m,dt);
         else if (m.kind === 'leviathan') blast = advanceDragon(m,dt);
+        else if (bosses[m.kind]) blast = advanceMapBoss(m,dt);
         else {
           if (m.shellTime > 0) m.shellTime = Math.max(0,m.shellTime-dt);
           blast = !m.shellTime && waterAt(m);
-          if (!blast) { chase(m,dt); blast = !m.shellTime && waterAt(m); }
+          if (!blast) {
+            if (biomeSkill) warnSkill(m);
+            if (run.skill?.sourceId === m.id && run.skill.kind !== 'slime') m.moving = false;
+            else chase(m,dt);
+            blast = !m.shellTime && waterAt(m);
+          }
           if (blast && m.armored) {
             m.armored = false;
             m.shellTime = .7;
@@ -444,6 +691,7 @@
         }
         if (blast) { defeat(m,blast); game.monsters.splice(i,1); }
       }
+      if (biomeSkill) advanceSkill(dt);
       if (!players.some(p=>p.alive)) {
         game.result = {outcome:'lose',winner:null};
       } else if (run.waveKills === run.waveTarget) {
@@ -471,15 +719,17 @@
     }
 
     if (fresh) {
+      run.skillCooldown = 2;
+      if (run.final) players.forEach(placeAtEntry);
       routes();
       spawn();
-      spawn();
+      if (!run.final) spawn();
       run.spawnIn = 2;
     }
-    return {update,hurt,nextWave,invalidateRoutes() { lastBlockers = null; }};
+    return {update,hurt,nextWave,movementScale,invalidateRoutes() { lastBlockers = null; }};
   }
 
-  const api = {makeField,startEncounter,maxHearts,habitats};
+  const api = {makeField,startEncounter,maxHearts,habitats,bosses};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleAdventure = api;
 })(typeof window !== 'undefined' ? window : globalThis);

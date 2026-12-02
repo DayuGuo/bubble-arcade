@@ -4,14 +4,16 @@
   const CELL_WIDTH = 72;
   const CELL_HEIGHT = 96;
   const species = ['sakura','harbor','garden','market','reef','snow','ruins','orchard','lava'];
-  let image, monsters, hermit, creatures, dragon;
+  const bossSpecies = species.filter(map => map !== 'reef').map(map => map + 'Boss');
+  let image, monsters, hermit, creatures, dragon, biomeBosses;
   const ready = Promise.all([
     window.loadBubblePNG('assets/art/actors.png'),
     window.loadBubblePNG('assets/art/monsters.png'),
     window.loadBubblePNG('assets/art/hermit.png'),
     window.loadBubblePNG('assets/art/biome-creatures.png'),
     window.loadBubblePNG('assets/art/sea-dragon.png'),
-  ]).then(sheets => { [image, monsters, hermit, creatures, dragon] = sheets; });
+    window.loadBubblePNG('assets/art/biome-bosses.png'),
+  ]).then(sheets => { [image, monsters, hermit, creatures, dragon, biomeBosses] = sheets; });
 
   const actions = Object.freeze({victory:3, place:8, trapped:9, defeat:10, rescue:11});
 
@@ -69,13 +71,29 @@
     if (m.dir === 'right') ctx.scale(-1, 1);
     ctx.rotate(beat * (preparing ? .025 : .012));
     ctx.drawImage(dragon, stage * 144, 0, 144, 144, -Math.round(w / 2), -h + 2, w, h);
-    if (stage === 2) window.BubbleObjects.wound(ctx, true, -11, -h * .43, 20);
     ctx.restore();
   }
 
   function drawMonster(ctx, monster, x, feet, time, reducedMotion) {
     if (monster.kind === 'leviathan') {
       drawDragon(ctx, monster, x, feet, time, reducedMotion);
+      return;
+    }
+    const bossSlot = bossSpecies.indexOf(monster.kind);
+    if (bossSlot >= 0) {
+      if (!biomeBosses) return;
+      const recovering = monster.phase === 'recover';
+      const row = Math.floor(bossSlot / 4) + (recovering ? 2 : 0);
+      ctx.save();
+      ctx.translate(x, feet);
+      if (monster.dir === 'right') ctx.scale(-1, 1);
+      if (!reducedMotion && !recovering) {
+        if (monster.phase === 'warn') ctx.rotate(.023 * Math.sin(monster.phaseTime * 14));
+        else if (monster.moving) ctx.rotate(.025 * Math.sin(time * 9));
+      }
+      ctx.drawImage(biomeBosses, bossSlot % 4 * 128, row * 128, 128, 128, -48, -93, 96, 96);
+      if (monster.hp < monster.maxHp) window.BubbleObjects.wound(ctx, monster.hp === 1, -9, -32, 18);
+      ctx.restore();
       return;
     }
     if (monster.kind === 'hermit') {

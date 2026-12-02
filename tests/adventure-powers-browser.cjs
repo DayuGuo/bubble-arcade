@@ -22,10 +22,14 @@ async function exercise(browser, url, duo) {
   const finishMinions = () => page.evaluate(() => {
     // Use the normal kill, reinforcement and end-of-wave logic; seed short
     // water jets under the minions to keep this focused on player interaction.
-    for(let t=0;t<1800;t++){
-      if(round.adventure.draft || round.monsters.some(m=>m.kind==='hermit'))return;
+    for(const p of round.players)p.immune=120;
+    for(let t=0;t<900 && !round.result;t++){
+      if(round.adventure.draft || round.monsters.some(m=>m.kind==='hermit')){
+        window.tick();
+        return;
+      }
       for(const m of round.monsters)round.blasts.push({x:Math.floor(m.x),y:Math.floor(m.y),owner:0,edges:0,ttl:.06});
-      window.tick();
+      round.update(.1);
     }
     throw Error('Did not reach wave reward or boss');
   });

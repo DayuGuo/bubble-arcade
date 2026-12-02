@@ -21,8 +21,18 @@
   const shadows = loadSheet('assets/art/objects-shadows.png');
   const powers = loadSheet('assets/art/adventure-powers.png');
   const tide = loadSheet('assets/art/tide-effects.png');
-  const ready = Promise.all([objects.ready, biomes.ready, water.ready, shadows.ready, powers.ready, tide.ready]);
+  const skills = loadSheet('assets/art/biome-skills.png');
+  const bossSkills = loadSheet('assets/art/boss-skills.png');
+  const ready = Promise.all([objects, biomes, water, shadows, powers, tide, skills, bossSkills].map(sheet => sheet.ready));
   const powerIds = {lure:0, echo:1, roll:2};
+  // Each warning has its impact sprite directly below it.
+  const skillFrames = {
+    pincer:[skills,0,0], feather:[skills,1,0], slime:[skills,2,0],
+    sakuraBoss:[bossSkills,0,0], harborBoss:[bossSkills,1,0],
+    gardenBoss:[bossSkills,2,0], marketBoss:[bossSkills,3,0],
+    snowBoss:[bossSkills,0,2], ruinsBoss:[bossSkills,1,2],
+    orchardBoss:[bossSkills,2,2], lavaBoss:[bossSkills,3,2],
+  };
   const facingTurns = {right:0, down:1, left:2, up:3};
 
   function tideSprite(ctx, frame, x, y, w, h) {
@@ -35,6 +45,21 @@
     ctx.save();
     ctx.globalAlpha *= active || locked || reducedMotion ? 1 : .87 + .12 * Math.cos(countdown * 8);
     tideSprite(ctx, active ? 1 : 0, x + inset, y + inset, w - inset * 2, h - inset * 2);
+    ctx.restore();
+  }
+
+  function skillTile(ctx, kind, phase, x, y, w, h, countdown, reducedMotion) {
+    if (!Object.hasOwn(skillFrames, kind)) return;
+    const [sheet,column,row] = skillFrames[kind];
+    if (!sheet.image.naturalWidth) return;
+    const warning = phase === 'warn';
+    const scale = warning ? .89 : 1;
+    const width = Math.round(w * scale);
+    const height = Math.round(h * scale * (kind === 'slime' ? (warning ? .48 : .72) : 1));
+    ctx.save();
+    if (warning) ctx.globalAlpha *= reducedMotion ? .95 : .90 + .09 * Math.cos(countdown * 8);
+    ctx.drawImage(sheet.image, column * 96, (row + (warning ? 0 : 1)) * 96, 96, 96,
+      x + Math.round((w - width) / 2), y + Math.round((h - height) * .69), width, height);
     ctx.restore();
   }
 
@@ -192,5 +217,5 @@
     ctx.restore();
   }
 
-  window.BubbleObjects = {ready, prop, item, bubble, blast, shell, actorShadow, drawPowerIcon, clawPrint, tideTile, wound};
+  window.BubbleObjects = {ready, prop, item, bubble, blast, shell, actorShadow, drawPowerIcon, clawPrint, tideTile, skillTile, wound};
 })();
