@@ -131,7 +131,10 @@ async function verify(browser, touch) {
     });
     assert.match(await page.locator('#wave-kills').innerText(), /2\s*\/\s*6/);
     await capture('wounded-dragon');
-    await page.evaluate(() => { window.hitDragon(); window.hitDragon(); });
+    await page.evaluate(() => {
+      window.hitDragon(); window.hitDragon();
+      for (let frame=0; frame<60 && !round.result; frame++) window.paintFrame();
+    });
     assert.equal(await page.locator('#overlay-title').innerText(), '冒险通关！');
     assert.deepEqual(errors,[]);
   } finally { await page.close(); }

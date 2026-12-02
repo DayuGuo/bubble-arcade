@@ -32,6 +32,12 @@ test('adventure camera follows a solo player, fits separated partners and preser
   media.matches=true;
   const phone=check(party([positions[3]]));
   assert.equal(phone.width,phone.height);
+  const [defeated] = party([positions[0]]);
+  const view = window.WorldArt.adventureView({players:party([positions[3]]),adventure:{clear:{monsters:[defeated]}}},field);
+  const x = (field.left + defeated.x * field.tileWidth - view.x) * view.scale;
+  const y = (field.top + defeated.y * field.tileHeight - view.y) * view.scale;
+  assert.ok(x >= 48 && x <= view.width - 48);
+  assert.ok(y >= 78 && y <= view.height - 24);
 });
 
 function drawScene(tile, player, pushes=[], monsters=[], effects={}, options={}) {

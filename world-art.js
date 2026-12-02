@@ -49,20 +49,35 @@
     const height = phoneSolo ? Math.min(width, field.height) : Math.round(width * field.height / field.width);
     const alive = game.players.filter(p => p.alive);
     const party = alive.length ? alive : game.players;
-    const xs = party.map(p => field.left + p.x * field.tileWidth);
-    const ys = party.map(p => field.top + p.y * field.tileHeight);
-    const minX = Math.min(...xs), maxX = Math.max(...xs);
-    const minY = Math.min(...ys), maxY = Math.max(...ys);
-    const scale = Math.max(width / field.width, height / field.height, Math.min(1,
-      width / (maxX - minX + 5 * field.tileWidth),
-      height / (maxY - minY + 4.5 * field.tileHeight)));
-    const origin = (min, max, size, extent, center) => Math.round(Math.max(0,
-      Math.min(extent - size / scale, (min + max) / 2 - size * center / scale)));
-    return {
-      width, height, scale,
-      x: origin(minX, maxX, width, field.width, .54),
-      y: origin(minY, maxY, height, field.height, .53),
-    };
+    const worldX = entity => field.left + entity.x * field.tileWidth;
+    const worldY = entity => field.top + entity.y * field.tileHeight;
+    function frame(subjects) {
+      const xs = subjects.map(worldX), ys = subjects.map(worldY);
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minY = Math.min(...ys), maxY = Math.max(...ys);
+      const scale = Math.max(width / field.width, height / field.height, Math.min(1,
+        width / (maxX - minX + 5 * field.tileWidth),
+        height / (maxY - minY + 4.5 * field.tileHeight)));
+      const origin = (min, max, size, extent, center) => Math.round(Math.max(0,
+        Math.min(extent - size / scale, (min + max) / 2 - size * center / scale)));
+      return {
+        width, height, scale,
+        x: origin(minX, maxX, width, field.width, .54),
+        y: origin(minY, maxY, height, field.height, .53),
+      };
+    }
+    const view = frame(party);
+    const defeated = game.adventure?.clear?.monsters;
+    // Widen the camera for distant chain reactions, especially on phones.
+    if (!defeated?.length) return view;
+    const containsDefeat = camera => defeated.every(m => {
+      const x = (worldX(m) - camera.x) * camera.scale;
+      const y = (worldY(m) - camera.y) * camera.scale;
+      return x >= 48 && x <= width - 48 && y >= 78 && y <= height - 24;
+    });
+    if (containsDefeat(view)) return view;
+    const expanded = frame([...party, ...defeated]);
+    return containsDefeat(expanded) ? expanded : frame(defeated);
   }
 
   // Source rectangles in the alpha atlas, followed by their world anchors.

@@ -105,6 +105,61 @@ test('overlapping cooperative splashes apply each owner’s self damage for its 
   assert.equal(game.players[0].hp,2);
 });
 
+test('the final bubble shows its splash and defeated sprite before a draft, map change or victory', () => {
+  for (const outcome of ['draft', 'next', 'win']) {
+    const game = createGame({mode:'adventure', map:outcome === 'win' ? 'leviathan' : 'sakura', seed:17, countdown:0});
+    const run = game.adventure;
+    const map = game.map;
+    if (outcome === 'next') {
+      run.wave = 4;
+      run.route[3] = map;
+    }
+    run.spawned = run.waveTarget;
+    run.waveKills = run.waveTarget - 1;
+    game.monsters.length = 1;
+    const monster = game.monsters[0];
+    Object.assign(monster, {x:5.5,y:3.5,hp:1,hitCooldown:0});
+    game.tiles[3][5] = '.';
+    game.bombs.push({x:5,y:3,owner:0,timer:.01,power:1}, {x:12,y:5,owner:0,timer:.05,power:1});
+    game.update(1);
+    assert.equal(game.monsters.length,0);
+    assert.equal(game.adventure.clear.monsters[0].id,monster.id);
+    assert.ok(game.blasts.some(b=>b.x===5 && b.y===3));
+    const elapsed = game.stats.elapsed;
+    const position = [game.players[0].x,game.players[0].y];
+    const full = run.clear.defeatLeft;
+    const waiting = () => {
+      assert.equal(game.map,map);
+      assert.equal(run.draft,undefined);
+      assert.equal(game.result,null);
+    };
+    for (let step=0; game.blasts.length && step<8; step++) {
+      waiting();
+      game.update(1,{0:{dx:1,drop:true}});
+      assert.equal(run.clear.defeatLeft,full);
+    }
+    assert.equal(game.blasts.length,0);
+    game.update(tick);
+    waiting();
+    assert.ok(run.clear.defeatLeft < full && run.clear.defeatLeft > 0);
+    assert.deepEqual([game.players[0].x,game.players[0].y],position);
+    assert.equal(game.stats.elapsed,elapsed);
+    assert.equal(game.bombs.length,1);
+    assert.equal(game.bombs[0].timer,.05-tick);
+    assert.equal(game.players[0].kos,1);
+    const resumed = createGame({snapshot:game});
+    for (let step=0; run.clear && step<10; step++) {
+      game.update(.08);
+      resumed.update(.08);
+    }
+    assert.equal(run.clear,undefined);
+    assert.deepEqual(JSON.parse(JSON.stringify(resumed)),JSON.parse(JSON.stringify(game)));
+    if (outcome === 'draft') assert.equal(run.draft.wave,1);
+    else if (outcome === 'next') assert.notEqual(game.map,map);
+    else assert.equal(game.result.outcome,'win');
+  }
+});
+
 test('a temporary bubble blockade delays reinforcement until an actual path from a player opens', () => {
   const game = create();
   game.monsters = [];

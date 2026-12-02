@@ -108,6 +108,7 @@ test('each guardian can be defeated with three timed player bubbles, including i
       assert.ok(attacker.alive,map);
     }
     assert.equal(game.monsters.length,0);
+    until(game,()=>game.adventure.draft);
     assert.equal(game.adventure.draft.wave,1);
     assert.ok(game.players.every(p=>p.alive),map);
   }

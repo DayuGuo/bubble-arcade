@@ -339,12 +339,14 @@
     const label=adventure?'冒险进度':practice?'单人练习已用时间':'本局击败数和剩余时间';
     if(scoreboard.getAttribute('aria-label')!==label)scoreboard.setAttribute('aria-label',label);
     if(adventure) {
-      const boss=game.monsters.find(m=>m.id===adventure.bossId);
+      const boss=game.monsters.find(m=>m.id===adventure.bossId) ||
+        adventure.clear?.monsters.find(m=>m.id===adventure.bossId);
       const guardian=BubbleAdventure.bosses[boss?.kind];
       const location=maps[game.map][0];
       const wave=adventure.final?'终章 · 深潮龙王':adventure.wave+'/'+adventure.totalWaves+' '+(guardian?.name || location);
       let progress;
-      if(boss?.kind==='leviathan'){
+      if(adventure.clear)progress=adventure.final?'龙王已击败':'本关完成';
+      else if(boss?.kind==='leviathan'){
         const tell=boss.phase==='recover'?'趁收招反击':boss.phase==='stalk'?'准备迎击':
           boss.attack==='frostPincer'?(boss.secondPulse?'霜羽横潮 · 上下躲':'霜羽横潮 · 离开标记'):tideTells[boss.attack];
         progress=boss.hp+'/'+boss.maxHp+' · '+tell;

@@ -72,6 +72,10 @@
     }
   }
 
+  function monsterShadowWidth(monster) {
+    return monster.kind === 'leviathan' ? 104 : monster.maxHp > 1 ? 83 : 48;
+  }
+
   function drawBoard(canvas, game, options = {}) {
     if (!game?.tiles?.length) return;
     const layout = worlds.layout(game);
@@ -190,10 +194,25 @@
       }
       const x = X(groundX), feet = Y(groundY + window.BubbleGame.PLAYER_RADIUS);
       objectsByRow.push({ y: groundY, draw: () => {
-        objects.actorShadow(ctx, 0, x, feet, monster.kind === 'leviathan' ? 104 : monster.maxHp > 1 ? 83 : 48);
+        objects.actorShadow(ctx, 0, x, feet, monsterShadowWidth(monster));
         actors.drawMonster(ctx, monster, x, feet - lift, time, options.reducedMotion);
       } });
       if (monster.maxHp > 1) healthBars.push({monster,x,feet:feet-lift});
+    }
+    const clear = game.adventure?.clear;
+    if (clear) {
+      const opacity = clear.defeatLeft / window.BubbleAdventure.clearDefeatTime;
+      const lift = options.reducedMotion ? 0 : Math.round(14 * Math.sin(Math.PI * (1 - opacity)));
+      for (const monster of clear.monsters) {
+        const x = X(monster.x), feet = Y(monster.y + window.BubbleGame.PLAYER_RADIUS);
+        objectsByRow.push({ y: monster.y, draw: () => {
+          ctx.save();
+          ctx.globalAlpha *= opacity;
+          objects.actorShadow(ctx, 0, x, feet, monsterShadowWidth(monster));
+          actors.drawMonster(ctx, monster, x, feet - lift, time, options.reducedMotion);
+          ctx.restore();
+        } });
+      }
     }
     // Paint each water cell within its exact logical footprint. Depth sorting
     // lets the feet on the next row occlude water, without crossing a blocker.

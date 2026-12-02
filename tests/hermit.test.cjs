@@ -109,6 +109,7 @@ test('solo or shared-keyboard players clear the reef by timing three real bubble
       assert.ok(game.players.every(p=>p.hp===3));
     }
     assert.equal(game.result,null);
+    for (let i=0; i<30 && game.adventure.clear; i++) game.update(step);
     assert.equal(game.adventure.draft.wave,1);
     assert.equal(game.monsters.length,0);
     assert.equal(game.adventure.kills,game.adventure.waveTarget);
@@ -143,5 +144,6 @@ test('one player can beat the full fight without repositioning the crab or reset
     waitFor(()=>crab.hp<hp);
     assert.equal(p.hp,3);
   }
+  waitFor(()=>game.adventure.draft);
   assert.equal(game.adventure.draft.wave,1);
 });

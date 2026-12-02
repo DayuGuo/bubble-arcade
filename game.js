@@ -640,6 +640,11 @@
       sound('end', outcome);
     }
 
+    function ageBlasts(dt) {
+      for (const blast of game.blasts) blast.ttl -= dt;
+      game.blasts = game.blasts.filter(blast => blast.ttl > 0);
+    }
+
     function tick(dt, inputs, first) {
       const previousElapsed = game.stats.elapsed;
       if (practice || encounter) game.stats.elapsed += dt;
@@ -649,8 +654,7 @@
         game.timeLeft = Math.max(0, game.timeLeft - dt);
         game.stats.elapsed = ROUND_TIME - game.timeLeft;
       }
-      for (const b of game.blasts) b.ttl -= dt;
-      game.blasts = game.blasts.filter(b => b.ttl > 0);
+      ageBlasts(dt);
       for (const push of game.pushes) push.ttl -= dt;
       game.pushes = game.pushes.filter(push => push.ttl > 0);
       for (const e of game.echoes || []) e.delay -= dt;
@@ -700,6 +704,14 @@
 
     function update(dt, inputs = {}) {
       if (!Number.isFinite(dt) || dt <= 0 || game.result || game.adventure?.draft) return;
+      if (game.adventure?.clear) {
+        // Show the last splash before the defeated sprites fade. Pause play
+        // during both beats and bound catch-up so stalled frames cannot skip them.
+        const elapsed = Math.min(dt,.08);
+        if (game.blasts.length) ageBlasts(elapsed);
+        else encounter.animateClear(elapsed);
+        return;
+      }
       // Substeps keep collision and one-shot bomb inputs consistent across
       // frame rates; the UI owns pausing when a tab is hidden.
       let left = dt, first = true;
@@ -710,7 +722,7 @@
         left -= opening;
         first = false;
       }
-      while (left > 0.000001 && !game.result && !game.adventure?.draft) {
+      while (left > 0.000001 && !game.result && !game.adventure?.draft && !game.adventure?.clear) {
         const step = Math.min(left, 1 / 30);
         tick(step, inputs, first);
         first = false;

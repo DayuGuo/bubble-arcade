@@ -25,6 +25,7 @@
   });
   const steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   const maxHearts = 3;
+  const clearDefeatTime = .36;
   const heading = {up:[0,-1], down:[0,1], left:[-1,0], right:[1,0]};
   const chargeRange = 6;
   const skillMaps = new Set(['harbor','snow','garden']);
@@ -659,9 +660,32 @@
       sound('rescue');
     }
 
+    function hasNextWave() {
+      return legacy ? run.wave < run.totalWaves : !run.final;
+    }
+
+    function finishWave() {
+      if (hasNextWave()) {
+        const pending = players.filter(p=>p.powers.length<3).map(p=>p.id);
+        if (pending.length && (legacy || run.wave<=3)) run.draft = {wave:run.wave,pending};
+        else nextWave();
+      } else {
+        game.result = {outcome:'win',winner:0};
+        sound('end','win');
+      }
+    }
+
+    function animateClear(dt) {
+      run.clear.defeatLeft = Math.max(0,run.clear.defeatLeft-dt);
+      if (run.clear.defeatLeft > 1e-8) return;
+      delete run.clear;
+      finishWave();
+    }
+
     function update(dt) {
       routes();
       const biomeSkill = !legacy && !run.final && skillMaps.has(game.map);
+      let defeated;
       for (let i=game.monsters.length-1; i>=0; i--) {
         const m = game.monsters[i];
         // Water remains lethal for its entire visible lifetime, including
@@ -689,27 +713,27 @@
           const reach = m.extended ? .82 : .56;
           if (!blast) for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<reach) hurt(p);
         }
-        if (blast) { defeat(m,blast); game.monsters.splice(i,1); }
+        if (blast) {
+          defeat(m,blast);
+          game.monsters.splice(i,1);
+          (defeated ||= []).push({...m,moving:false});
+        }
       }
       if (biomeSkill) advanceSkill(dt);
       if (!players.some(p=>p.alive)) {
         game.result = {outcome:'lose',winner:null};
+        sound('end','lose');
+        return;
       } else if (run.waveKills === run.waveTarget) {
-        if (legacy ? run.wave < run.totalWaves : !run.final) {
-          const pending = players.filter(p=>p.powers.length<3).map(p=>p.id);
-          if (pending.length && (legacy || run.wave<=3)) run.draft = {wave:run.wave,pending};
-          else nextWave();
+        if (hasNextWave() || run.bossId != null) {
+          if (defeated) run.clear = {monsters:defeated,defeatLeft:clearDefeatTime};
+          else finishWave();
           return;
         }
-        if (run.bossId != null) game.result = {outcome:'win',winner:0};
-        else {
-          // A checkpoint from the previous edition may have already spawned
-          // every regular monster in wave three. Give it one final boss slot.
-          run.waveTarget++;
-          run.target++;
-        }
+        // Older checkpoints can finish the last normal wave without a boss.
+        run.waveTarget++;
+        run.target++;
       }
-      if (game.result) { sound('end',game.result.outcome); return; }
       run.spawnIn = Math.max(0, run.spawnIn-dt);
       const limit = legacy ? run.wave + players.length + 1 : players.length+2;
       if (!run.spawnIn && run.spawned < run.waveTarget && game.monsters.length < limit) {
@@ -726,10 +750,10 @@
       if (!run.final) spawn();
       run.spawnIn = 2;
     }
-    return {update,hurt,nextWave,movementScale,invalidateRoutes() { lastBlockers = null; }};
+    return {update,hurt,nextWave,animateClear,movementScale,invalidateRoutes() { lastBlockers = null; }};
   }
 
-  const api = {makeField,startEncounter,maxHearts,habitats,bosses};
+  const api = {makeField,startEncounter,maxHearts,habitats,bosses,clearDefeatTime};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleAdventure = api;
 })(typeof window !== 'undefined' ? window : globalThis);
