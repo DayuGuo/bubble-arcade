@@ -75,6 +75,30 @@ test('the charge follows its preview while the player sidesteps; one actual bubb
   assert.equal(game.adventure.waveKills,game.adventure.waveTarget-1);
 });
 
+test('both reef and summoned hermits mark a shared starting tile and charge into an open lane at a corner',()=>{
+  const reef = enterBossFight().game;
+  const final = createGame({mode:'adventure',map:'leviathan',seed:7,countdown:0});
+  const [dragon] = final.monsters;
+  Object.assign(dragon,{hp:6,phase:'recover',phaseTime:10});
+  final.update(step);
+  for (const game of [reef,final]) {
+    const crab=game.monsters.find(m=>m.kind==='hermit'), [p]=game.players;
+    Object.assign(crab,{x:1.66,y:1.5,dir:'left',phase:'stalk',phaseTime:0});
+    Object.assign(p,{x:1.35,y:1.5,immune:0});
+    game.update(step);
+    assert.equal(crab.phase,'warn');
+    assert.equal(crab.dir,'down');
+    assert.deepEqual(crab.trail.slice(0,2),[{x:1,y:1},{x:1,y:2}]);
+    const stationary=createGame({snapshot:game});
+    stationary.update(1.3);
+    assert.equal(stationary.players[0].hp,2);
+    game.update(.6,{0:{dx:1}});
+    game.update(.9);
+    assert.equal(p.hp,3);
+    assert.ok(crab.y>2.5);
+  }
+});
+
 test('an open-ended charge can hit players but cannot expose the belly; a wall removed during warning cannot stun it', () => {
   for (const breaksWall of [false,true]) {
     const {game,crab} = enterBossFight();

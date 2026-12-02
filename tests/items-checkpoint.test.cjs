@@ -12,6 +12,45 @@ function give(game, seat, type) {
   game.update(frame);
 }
 
+test('an adventure needle immediately restores one missing heart and stays on the floor at three', () => {
+  const game = createGame({ mode: 'adventure', countdown: 0, seed: 19 });
+  const p = game.players[0];
+  p.hp = 1;
+  give(game, 0, 'needle');
+  assert.deepEqual([p.hp, p.needles, p.pickups.needle], [2, 0, 1]);
+  give(game, 0, 'needle');
+  give(game, 0, 'needle');
+  const onFloor = game.items.filter(item => item.x === Math.floor(p.x) && item.y === Math.floor(p.y));
+  assert.deepEqual(onFloor.map(item => item.type), ['needle']);
+  assert.deepEqual([p.hp, p.needles, p.pickups.needle, p.items, game.stats.items], [3, 0, 2, 2, 2]);
+});
+
+test('a full-health partner can leave the same needle for the wounded partner', () => {
+  const game = createGame({ mode: 'adventure', seats: [0, 1], countdown: 0, seed: 19 });
+  const [host, guest] = game.players;
+  Object.assign(guest, { x: host.x, y: host.y, hp: 2 });
+  give(game, 0, 'needle');
+  assert.deepEqual([host.hp, host.pickups.needle, guest.hp, guest.pickups.needle], [3, 0, 3, 1]);
+  assert.equal(guest.needles, 0);
+  assert.equal(game.stats.items, 0);
+});
+
+test('old adventure stock heals living players once, caps at three and preserves pickup history', () => {
+  const game = createGame({ mode: 'adventure', seats: [0, 1], countdown: 0, seed: 19 });
+  const [host, guest] = game.players;
+  Object.assign(host, { hp: 1, needles: 4, items: 6 });
+  host.pickups.needle = 4;
+  Object.assign(guest, { hp: 0, alive: false, needles: 2, items: 2 });
+  guest.pickups.needle = 2;
+  const old = snapshot(game);
+  const restored = createGame({ snapshot: old });
+  assert.deepEqual(restored.players.map(p => [p.hp, p.alive, p.needles, p.pickups.needle, p.items]),
+    [[3, true, 0, 4, 6], [0, false, 0, 2, 2]]);
+  assert.equal(old.players[0].needles, 4);
+  restored.players[0].hp = 2;
+  assert.equal(createGame({ snapshot: snapshot(restored) }).players[0].hp, 2);
+});
+
 test('spring courtyard is 13×11, with all five items placed on reachable squares', () => {
   const game = createGame();
   assert.equal(game.map, 'sakura');

@@ -48,6 +48,47 @@ test('a cleared wave freezes the entire engine until each player learns one dist
   assert.equal(typeof createGame({mode:'battle'}).choosePower,'undefined');
 });
 
+test('planting in lingering adventure water gives the new bubble its full fuse in solo and co-op', () => {
+  for (const seats of [[0],[0,1]]) {
+    const game = arena(seats), owner = game.players[0], planter = game.players.at(-1);
+    Object.assign(owner,{x:4.5,y:4.5});
+    if (planter !== owner) Object.assign(planter,{x:5.5,y:4.5});
+    game.update(step,{0:{drop:true}});
+    const fuse = game.bombs[0].timer;
+    game.update(fuse + step);
+    assert.ok(game.blasts.some(b=>b.x===Math.floor(planter.x) && b.y===4));
+    assert.equal(planter.hp,planter === owner ? 2 : 3);
+
+    game.update(step,{[planter.id]:{drop:true}});
+    assert.equal(game.bombs[0].timer,fuse);
+    game.update(fuse - .1);
+    assert.equal(game.blasts.length,0);
+    assert.equal(game.bombs.length,1);
+    assert.equal(planter.hp,planter === owner ? 2 : 3);
+    game.update(.12);
+    assert.equal(game.bombs.length,0);
+    assert.equal(planter.hp,planter === owner ? 1 : 2);
+  }
+});
+
+test('a fresh adventure wave still chains, and active battle water still ignites a new bubble', () => {
+  for (const mode of ['adventure','battle']) {
+    const game = mode === 'adventure' ? arena([0,1]) : createGame({mode,seats:[0,1],countdown:0});
+    const [p1,p2] = game.players;
+    game.tiles[1].fill('.',3,6);
+    Object.assign(p1,{x:3.5,y:1.5,shield:5});
+    Object.assign(p2,{x:4.5,y:1.5,shield:5});
+    game.update(step,{0:{drop:true}});
+    const fuse = game.bombs[0].timer;
+    game.update(mode === 'adventure' ? fuse - .1 : fuse + step);
+    game.update(step,{1:{drop:true}});
+    assert.equal(game.bombs.find(b=>b.owner===1).timer,mode === 'adventure' ? fuse : 0);
+    game.update(.15);
+    assert.equal(game.bombs.length,0);
+    assert.ok(game.blasts.some(b=>b.x===4 && b.y===2),'the second bubble produced its own burst');
+  }
+});
+
 test('echo repeats the original footprint after its warning, and can chain a newly placed water bubble', () => {
   const game = arena([0,1]), [owner,partner] = game.players;
   owner.powers.push('echo','lure');

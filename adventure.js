@@ -25,6 +25,8 @@
   });
   const steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   const maxHearts = 3;
+  const dragonHearts = 9;
+  const summonKinds = [...Object.keys(bosses),'hermit'];
   const clearDefeatTime = .36;
   const heading = {up:[0,-1], down:[0,1], left:[-1,0], right:[1,0]};
   const chargeRange = 6;
@@ -134,7 +136,6 @@
     }
 
     function spawnCell(boss) {
-      if (run.final) return cell(Math.floor(width/2),Math.floor(height/2));
       const options = [];
       for (let k = 0; k < distances.length; k++) {
         if (boss ? distances[k] < 4 || distances[k] > 8 : distances[k] < 6 || distances[k] > 14) continue;
@@ -150,7 +151,7 @@
       const stageBoss = !run.final && run.spawned === run.waveTarget - 1 && (!legacy || run.wave === run.totalWaves);
       const boss = stageBoss || run.final;
       if (boss && game.monsters.length) return false;
-      const k = spawnCell(boss);
+      const k = run.final ? cell(Math.floor(width/2),Math.floor(height/2)) : spawnCell(boss);
       if (k === null) return false;
       let kind = game.map;
       if (run.final) kind = 'leviathan';
@@ -164,7 +165,8 @@
         else monster.attackTiles = [];
         run.skill = null;
       } else if (run.final) {
-        Object.assign(monster,{hp:6,maxHp:6,phase:'stalk',phaseTime:1.8,cycle:0,attackTiles:[],hitCooldown:0});
+        Object.assign(monster,{hp:dragonHearts,maxHp:dragonHearts,phase:'stalk',phaseTime:1.8,
+          cycle:0,attackTiles:[],hitCooldown:0,summonsCalled:0});
       } else if (kind === 'ruins') {
         monster.armored = true;
       }
@@ -188,7 +190,7 @@
         case 'ruins': return m.armored ? 1.0 : 2.0;
         case 'orchard': return distance >= 0 && distance <= 3 ? 2.55 : 1.13;
         case 'lava': return t % 3.2 < .8 ? 3.05 : 1.05;
-        case 'leviathan': return m.hp <= 2 ? 1.65 : 1.1;
+        case 'leviathan': return m.hp <= m.maxHp/3 ? 1.65 : 1.1;
         default: return (m.kind === 'ember' ? 1.85 : 1.24) + run.wave * .12;
       }
     }
@@ -239,14 +241,9 @@
 
     function hurt(p) {
       if (!p.alive || p.immune > 0 || p.shield > 0) return;
-      if (p.hp === 1 && p.needles > 0) {
-        p.needles--;
-        sound('rescue',p.id);
-      } else {
-        p.hp--;
-        if (!p.hp) { eliminate(p,null); return; }
-        sound('trap',p.id);
-      }
+      p.hp--;
+      if (!p.hp) { eliminate(p,null); return; }
+      sound('trap',p.id);
       p.immune = 1.8;
       p.push = null;
     }
@@ -331,6 +328,14 @@
       return p.shield <= 0 && s?.kind === 'slime' && s.phase === 'strike' && containsPlayer(s.tiles,p) ? .6 : 1;
     }
 
+    function openDirection(x,y,facing) {
+      const open = dir => {
+        const [dx,dy] = heading[dir];
+        return game.tiles[y+dy]?.[x+dx] === '.';
+      };
+      return open(facing) ? facing : Object.keys(heading).find(open) || facing;
+    }
+
     function warnHermit(crab) {
       const x = Math.floor(crab.x), y = Math.floor(crab.y);
       let aim = null, nearest = Infinity;
@@ -340,7 +345,7 @@
         if (dx && dy) continue;
         const distance = Math.abs(dx)+Math.abs(dy);
         if (distance > chargeRange || distance >= nearest) continue;
-        const dir = dx ? (dx>0?'right':'left') : dy ? (dy>0?'down':'up') : crab.dir;
+        const dir = dx ? (dx>0?'right':'left') : dy ? (dy>0?'down':'up') : openDirection(x,y,crab.dir);
         const [sx,sy] = heading[dir];
         const trail = [];
         for (let n=1; n<=chargeRange; n++) {
@@ -348,7 +353,9 @@
           if (game.tiles[ny]?.[nx] !== '.') break;
           trail.push({x:nx,y:ny});
         }
-        if (trail.length < distance) continue;
+        if (!trail.length || trail.length < distance) continue;
+        // A player sharing the starting square can be hit on the first stride.
+        if (!distance) trail.unshift({x,y});
         aim = {dir,trail};
         nearest = distance;
       }
@@ -372,7 +379,7 @@
         return null;
       }
       if (crab.phase === 'stalk') {
-        if (crab.phaseTime || !warnHermit(crab)) chase(crab,dt);
+        if (crab.phaseTime || (crab.summoned && otherBossCasting(crab)) || !warnHermit(crab)) chase(crab,dt);
         return null;
       }
       if (crab.phase === 'warn') {
@@ -410,15 +417,7 @@
       const aim = tileOf(target), dx = aim.x-origin.x, dy = aim.y-origin.y;
       const previousDir = m.dir;
       if (dx || dy) m.dir = Math.abs(dx)>=Math.abs(dy) ? (dx>0?'right':'left') : (dy>0?'down':'up');
-      else {
-        // At a corner the boss can share its target's tile, facing straight
-        // into the border. Fan and fire attacks still need an open lane.
-        const openLane = dir => {
-          const [sx,sy]=heading[dir];
-          return game.tiles[origin.y+sy]?.[origin.x+sx] === '.';
-        };
-        if (!openLane(m.dir)) m.dir = Object.keys(heading).find(openLane) || m.dir;
-      }
+      else m.dir = openDirection(origin.x,origin.y,m.dir);
       const [fx,fy] = heading[m.dir], cells = new Set();
       function mark(x,y) {
         if (game.tiles[y]?.[x] !== '.') return false;
@@ -499,7 +498,7 @@
         }
         if (!m.phaseTime) Object.assign(m,{phase:'stalk',phaseTime:1.25});
       } else if (m.phase === 'stalk') {
-        if (m.phaseTime || !warnMapBoss(m)) {
+        if (m.phaseTime || (m.summoned && otherBossCasting(m)) || !warnMapBoss(m)) {
           chase(m,dt);
           for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<.57) hurt(p);
         }
@@ -521,12 +520,37 @@
       return null;
     }
 
+    function otherBossCasting(caster) {
+      return game.monsters.some(m=>m !== caster && (m.phase === 'warn' || m.phase === 'strike' || m.phase === 'charge'));
+    }
+
+    function callGuardian(dragon) {
+      // A six-heart dragon from an older checkpoint finishes its existing fight.
+      if (dragon.summonsCalled == null || dragon.summonsCalled >= 2) return;
+      const threshold = dragon.summonsCalled === 0 ? 6 : 3;
+      if (dragon.hp > threshold || game.monsters.some(m=>m.summoned)) return;
+      const k = spawnCell(true);
+      if (k === null) return;
+      const choices = summonKinds.filter(kind=>kind !== dragon.lastSummonKind);
+      const kind = choices[Math.floor(random()*choices.length)];
+      const guardian = {kind,summoned:true,id:run.nextId++,hp:1,maxHp:1,
+        x:k%width+.5,y:Math.floor(k/width)+.5,dir:'down',moving:false,target:null,
+        phase:'stalk',phaseTime:1.25};
+      if (kind === 'hermit') guardian.trail = [];
+      else guardian.attackTiles = [];
+      game.monsters.push(guardian);
+      dragon.lastSummonKind = kind;
+      dragon.summonsCalled++;
+    }
+
     function tideWarning(dragon, secondPulse = false) {
       const living = players.filter(p=>p.alive);
       if (!living.length) return;
       if (!secondPulse) {
-        const pattern = dragon.hp > 4 ? ['cross','ring'] : ['undertow','cross','ring','frostPincer'];
+        const pattern = dragon.hp > dragon.maxHp*2/3 ? ['cross','ring'] : ['undertow','cross','ring','frostPincer'];
         dragon.attack = pattern[dragon.cycle % pattern.length];
+        // Lock both rings' direction now, even if a hit changes phase mid-attack.
+        dragon.inwardRing = dragon.attack === 'ring' && dragon.maxHp === dragonHearts && dragon.hp <= dragon.maxHp/3;
         if (dragon.attack === 'cross' || dragon.attack === 'frostPincer') {
           const last = dragon.lastTarget ||= {};
           const target = markPlayer(tileOf(dragon),Infinity,last[dragon.attack]);
@@ -543,7 +567,7 @@
       }
       for (const {x,y} of dragon.anchors) {
         if (dragon.attack === 'ring') {
-          const radius = secondPulse ? 3 : 2;
+          const radius = Boolean(dragon.inwardRing) !== secondPulse ? 3 : 2;
           for (let dy=-radius; dy<=radius; dy++) for (let dx=-radius; dx<=radius; dx++) {
             if (Math.max(Math.abs(dx),Math.abs(dy)) === radius) mark(x+dx,y+dy);
           }
@@ -554,12 +578,14 @@
           const diagonal = dragon.attack === 'undertow' && !secondPulse;
           const rays = diagonal ? [[1,1],[1,-1],[-1,1],[-1,-1]] : steps;
           mark(x,y);
-          for (const [dx,dy] of rays) for (let n=1; n<=(diagonal ? 2 : 3); n++) {
+          const extended = dragon.maxHp === dragonHearts && dragon.hp <= dragon.maxHp*2/3;
+          const length = (diagonal ? 2 : 3) + (extended ? 1 : 0);
+          for (const [dx,dy] of rays) for (let n=1; n<=length; n++) {
             if (!mark(x+dx*n,y+dy*n)) break;
           }
         }
       }
-      Object.assign(dragon,{phase:'warn',phaseTime:dragon.hp <= 2 ? .85 : 1.25,
+      Object.assign(dragon,{phase:'warn',phaseTime:dragon.hp <= dragon.maxHp/3 ? .85 : 1.25,
         secondPulse,attackTiles:[...cells].map(k=>({x:k%width,y:Math.floor(k/width)})),moving:false,target:null});
     }
 
@@ -572,9 +598,10 @@
         m.hitCooldown = .7;
         sound('ko',blast.owner);
       }
+      callGuardian(m);
       m.phaseTime = Math.max(0,m.phaseTime-dt);
       if (m.phase === 'stalk') {
-        if (!m.phaseTime) tideWarning(m);
+        if (!m.phaseTime && !otherBossCasting(m)) tideWarning(m);
         else {
           chase(m,dt);
           for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<.62) hurt(p);
@@ -583,7 +610,7 @@
         if (!m.phaseTime) { m.phase='strike'; m.phaseTime=.4; }
       } else if (m.phase === 'recover' && !m.phaseTime) {
         m.phase = 'stalk';
-        m.phaseTime = m.hp <= 2 ? 1.1 : 1.75;
+        m.phaseTime = m.hp <= m.maxHp/3 ? 1.1 : 1.75;
       }
       if (m.phase === 'strike') {
         for (const p of players) {
@@ -598,6 +625,14 @@
     }
 
     function defeat(m, blast) {
+      const attacker = players.find(p=>p.id === blast.owner);
+      if (attacker) {
+        attacker.kos++;
+        if (attacker.id === 0) game.stats.kos++;
+      }
+      sound('ko',attacker?.id);
+      // A guardian is part of the dragon encounter, outside stage targets and loot.
+      if (m.summoned) return;
       if (run.skill?.sourceId === m.id && (run.skill.kind !== 'slime' || run.skill.phase === 'warn')) {
         run.skill = null;
         run.skillCooldown = 3;
@@ -605,15 +640,9 @@
       const x = Math.floor(m.x), y = Math.floor(m.y);
       run.waveKills++;
       run.kills++;
-      const attacker = players.find(p=>p.id === blast.owner);
-      if (attacker) {
-        attacker.kos++;
-        if (attacker.id === 0) game.stats.kos++;
-      }
       if (!game.items.some(i => i.x === x && i.y === y) && random() < .35) {
         game.items.push({x,y,type:loot[Math.floor(random()*loot.length)]});
       }
-      sound('ko',attacker?.id);
     }
 
     function placeAtEntry(p) {
@@ -691,7 +720,11 @@
         // Water remains lethal for its entire visible lifetime, including
         // a monster that enters an already bursting lane on this step.
         let blast;
-        if (m.kind === 'hermit') blast = advanceHermit(m,dt);
+        if (m.summoned) {
+          const advanceGuardian = m.kind === 'hermit' ? advanceHermit : advanceMapBoss;
+          blast = waterAt(m) || advanceGuardian(m,dt) || waterAt(m);
+          if (blast) m.hp = 0;
+        } else if (m.kind === 'hermit') blast = advanceHermit(m,dt);
         else if (m.kind === 'leviathan') blast = advanceDragon(m,dt);
         else if (bosses[m.kind]) blast = advanceMapBoss(m,dt);
         else {
@@ -716,7 +749,11 @@
         if (blast) {
           defeat(m,blast);
           game.monsters.splice(i,1);
-          (defeated ||= []).push({...m,moving:false});
+          if (!m.summoned) (defeated ||= []).push({...m,moving:false});
+          if (m.kind === 'leviathan') {
+            game.monsters.length = 0;
+            break;
+          }
         }
       }
       if (biomeSkill) advanceSkill(dt);
@@ -753,7 +790,7 @@
     return {update,hurt,nextWave,animateClear,movementScale,invalidateRoutes() { lastBlockers = null; }};
   }
 
-  const api = {makeField,startEncounter,maxHearts,habitats,bosses,clearDefeatTime};
+  const api = {makeField,startEncounter,maxHearts,dragonHearts,habitats,bosses,clearDefeatTime};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleAdventure = api;
 })(typeof window !== 'undefined' ? window : globalThis);

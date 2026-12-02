@@ -22,7 +22,7 @@ function enterFinal(seats=[0]) {
   assert.equal(game.bombs.length+game.echoes.length+game.blasts.length,0);
   const boss = game.monsters[0];
   assert.equal(boss.kind,'leviathan');
-  assert.equal(boss.hp,6);
+  assert.equal(boss.hp,9);
   return {game,boss};
 }
 
@@ -81,11 +81,11 @@ test('ring tide expands outwards; a wounded dragon marks both partners and warns
   assert.notDeepEqual(boss.attackTiles,first);
 });
 
-test('one player can defeat all six dragon hearts with normal movement and bubbles', () => {
+test('one player can defeat all nine dragon hearts with normal movement and bubbles', () => {
   const practice = createGame({mode:'adventure',map:'leviathan',countdown:0,seed:23});
   for (const [game,corners,period,offset] of [
-    [enterFinal().game,[[8.5,5.5],[12.5,5.5],[12.5,9.5],[8.5,9.5]],75,24],
-    [practice,[[8.5,9.5],[13.5,9.5],[13.5,7.5],[8.5,7.5]],56,33],
+    [enterFinal().game,[[8.5,5.5],[12.5,5.5],[12.5,9.5],[8.5,9.5]],72,30],
+    [practice,[[8.5,8.5],[13.5,8.5],[13.5,4.5],[8.5,4.5]],75,57],
   ]) {
     const [boss] = game.monsters, [p] = game.players;
     const hpSeen=new Set([boss.hp]);
@@ -97,7 +97,8 @@ test('one player can defeat all six dragon hearts with normal movement and bubbl
       game.update(tick,[{dx:horizontal?Math.sign(dx):0,dy:horizontal?0:Math.sign(dy),drop:frame%period===offset}]);
       hpSeen.add(boss.hp);
     }
-    assert.deepEqual([...hpSeen],[6,5,4,3,2,1,0]);
+    assert.deepEqual([...hpSeen],[9,8,7,6,5,4,3,2,1,0]);
+    assert.equal(boss.summonsCalled,2);
     assert.deepEqual(game.result,{outcome:'win',winner:0});
     assert(p.alive);
   }
@@ -170,4 +171,146 @@ test('individual boss moves alternate between living partners across full attack
   assert.deepEqual(targets('frostPincer',2),[8,10]);
   game.players[0].alive=false;
   assert.deepEqual(targets('frostPincer',1),[10]);
+});
+
+function splashMonster(game, monster) {
+  game.blasts.push({x:Math.floor(monster.x),y:Math.floor(monster.y),owner:0,ttl:.1});
+  game.update(tick);
+}
+
+test('the dragon calls two different one-hit guardians at six and three hearts, one at a time across a checkpoint',()=>{
+  const game = createGame({mode:'adventure',map:'leviathan',seed:7,countdown:0});
+  const [dragon] = game.monsters;
+  game.players[0].shield=90;
+  function hitDragon() {
+    until(game,()=>dragon.hitCooldown===0);
+    splashMonster(game,dragon);
+  }
+  for (let i=0; i<2; i++) hitDragon();
+  assert.equal(game.monsters.length,1);
+  hitDragon();
+  const first = game.monsters[1];
+  assert.equal(dragon.hp,6);
+  assert.equal(dragon.summonsCalled,1);
+  assert.ok(first.summoned);
+  assert.equal(first.hp,1);
+  assert.equal(first.maxHp,1);
+  for (let i=0; i<3; i++) hitDragon();
+  assert.equal(dragon.hp,3);
+  assert.deepEqual(game.monsters,[dragon,first]);
+  const restored = createGame({snapshot:snapshot(game)});
+  for (const live of [game,restored]) {
+    const [king,guardian] = live.monsters;
+    splashMonster(live,guardian);
+    const second = live.monsters[1];
+    assert.ok(second && second.id !== guardian.id && second.kind !== guardian.kind);
+    assert.equal(guardian.hp,0);
+    assert.equal(king.summonsCalled,2);
+    assert.equal(live.adventure.kills,0);
+    assert.deepEqual([live.players[0].kos,live.stats.kos],[1,1]);
+    assert.equal(live.adventure.waveKills,0);
+    assert.equal(live.adventure.spawned,1);
+    assert.equal(live.items.length,0);
+  }
+  assert.deepEqual(snapshot(restored),snapshot(game));
+  for (let i=0; i<3; i++) hitDragon();
+  assert.equal(game.monsters.length,0);
+  assert.deepEqual(game.adventure.clear.monsters.map(m=>m.kind),['leviathan']);
+  until(game,()=>game.result);
+  assert.equal(game.adventure.kills,1);
+  assert.deepEqual([game.players[0].kos,game.stats.kos],[2,2]);
+  assert.equal(game.result.outcome,'win');
+});
+
+test('all nine map bosses can return and are vulnerable even during a locked attack',()=>{
+  const kinds = new Set();
+  for (const seed of [1,2,4,6,7,10,13,15,42]) {
+    const game = createGame({mode:'adventure',map:'leviathan',seed,countdown:0});
+    const [dragon] = game.monsters;
+    dragon.hp=6;
+    game.update(tick);
+    const guardian = game.monsters[1];
+    kinds.add(guardian.kind);
+    assert.ok(Math.abs(guardian.x-game.players[0].x)+Math.abs(guardian.y-game.players[0].y)>=4);
+    guardian.phase=guardian.kind==='hermit'?'charge':'strike';
+    splashMonster(game,guardian);
+    assert.deepEqual(game.monsters,[dragon]);
+    assert.equal(guardian.hp,0);
+    assert.equal(game.adventure.waveKills,0);
+    assert.equal(game.adventure.clear,undefined);
+  }
+  assert.deepEqual(kinds,new Set([...mapIds.filter(map=>map!=='reef').map(map=>map+'Boss'),'hermit']));
+});
+
+test('a summoned crab finishes its visible charge before the dragon can mark another attack',()=>{
+  const game = createGame({mode:'adventure',map:'leviathan',seed:7,countdown:0});
+  const [dragon] = game.monsters, [p] = game.players;
+  dragon.hp=6;
+  game.update(tick);
+  const crab = game.monsters[1];
+  assert.equal(crab.kind,'hermit');
+  Object.assign(crab,{x:7.5,y:7.5,phaseTime:0});
+  Object.assign(p,{x:9.5,y:7.5,shield:90});
+  Object.assign(dragon,{phase:'warn',phaseTime:.15,attack:'cross',attackTiles:[{x:1,y:1}]});
+  until(game,()=>dragon.phase==='recover');
+  assert.equal(crab.phase,'stalk');
+  until(game,()=>crab.phase==='warn');
+  Object.assign(dragon,{phase:'stalk',phaseTime:0});
+  until(game,()=>crab.phase==='charge');
+  assert.equal(dragon.phase,'stalk');
+  for (let frame=0; frame<90 && crab.phase==='charge'; frame++) {
+    assert.equal(dragon.phase,'stalk');
+    game.update(tick);
+  }
+  assert.notEqual(crab.phase,'charge');
+  assert.equal(dragon.phase,'warn');
+});
+
+test('the cross gains one tile of reach at six hearts while keeping an open diagonal escape',()=>{
+  for (const [hp,cycle,range] of [[9,0,3],[6,1,4]]) {
+    const {game,boss} = enterFinal();
+    Object.assign(game.players[0],{x:8.5,y:7.5});
+    Object.assign(boss,{hp,cycle,phaseTime:0});
+    game.update(tick);
+    assert.equal(boss.attack,'cross');
+    assert.equal(boss.attackTiles.length,1+4*range);
+    for (const {x,y} of boss.attackTiles) {
+      assert.ok(x===8 || y===7);
+      assert.ok(Math.abs(x-8)+Math.abs(y-7)<=range);
+    }
+  }
+});
+
+test('a critical ring contracts, and a phase change cannot reverse a ring already in flight',()=>{
+  for (const [initialHp,firstRadius] of [[4,2],[3,3]]) {
+    const {game,boss}=enterFinal();
+    Object.assign(boss,{hp:initialHp,cycle:2,phaseTime:0,summonsCalled:2});
+    game.update(tick);
+    assert.equal(boss.attack,'ring');
+    const {x,y}=boss.anchors[0];
+    const radii=()=>[...new Set(boss.attackTiles.map(t=>Math.max(Math.abs(t.x-x),Math.abs(t.y-y))))];
+    assert.deepEqual(radii(),[firstRadius]);
+    boss.hp=2;
+    until(game,()=>boss.secondPulse);
+    assert.deepEqual(radii(),[5-firstRadius]);
+  }
+});
+
+test('an in-flight six-heart checkpoint preserves its warning and remaining fight',()=>{
+  const {game,boss}=enterFinal();
+  Object.assign(boss,{hp:2,maxHp:6,cycle:1,phaseTime:0});
+  delete boss.summonsCalled;
+  game.update(tick);
+  const saved=snapshot(game);
+  delete saved.monsters[0].inwardRing;
+  const restored=createGame({snapshot:saved}), [king]=restored.monsters;
+  assert.equal(king.hp,2);
+  assert.deepEqual(king.attackTiles,boss.attackTiles);
+  until(restored,()=>king.secondPulse);
+  assert.equal(restored.monsters.length,1);
+  splashMonster(restored,king);
+  until(restored,()=>king.hitCooldown===0);
+  splashMonster(restored,king);
+  until(restored,()=>restored.result);
+  assert.equal(restored.result.outcome,'win');
 });

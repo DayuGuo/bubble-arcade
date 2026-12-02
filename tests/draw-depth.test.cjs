@@ -118,6 +118,14 @@ test('echo lanes and crab tracks paint the affected tiles under actors, and omit
   ]);
   m.phase='stunned';
   assert.ok(!drawScene('.',{},[],[m]).some(r=>r.name==='track'));
+
+  // With both characters in the starting tile, its warning must remain
+  // visible even when the crab is already past that tile's midpoint.
+  Object.assign(m,{phase:'warn',x:2.8});
+  const warning=drawScene('.',{x:2.6,y:3.5},[],[m]);
+  const start=warning.findIndex(r=>r.name==='track' && r.x===240 && r.y===236);
+  assert.ok(start>warning.findIndex(r=>r.name==='monster'));
+  assert.ok(start>warning.findIndex(r=>r.name==='actor'));
 });
 
 test('overlapping echoes paint one faint water silhouette and give way to a live blast',()=>{
@@ -152,6 +160,13 @@ test('dragon danger markers match the locked tiles and its health gauge stays ab
     assert.ok(marks.findIndex(mark=>mark.name==='gauge')>marks.findIndex(mark=>mark.name==='stone'));
     assert.equal(marks.find(mark=>mark.color==='#e5485e').w,24);
   }
+});
+
+test('one-heart summoned guardians have a smaller, unsegmented health bar',()=>{
+  const guardian={kind:'snowBoss',x:3.5,y:3.5,phase:'stalk',hp:1,maxHp:1,summoned:true};
+  const gauges=drawScene('.',{},[],[guardian]).filter(mark=>mark.name==='gauge');
+  assert.equal(gauges.find(mark=>mark.color==='#e97367').w,32);
+  assert.ok(!gauges.some(mark=>mark.color==='#493440'));
 });
 
 test('stage and dragon skills paint each locked tile at foot level, including under the targeted player',()=>{

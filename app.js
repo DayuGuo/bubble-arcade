@@ -45,7 +45,7 @@
     power: ['炸弹', '拾取后，水柱向四个方向各延伸 1 格，最远 8 格。'],
     speed: ['跑鞋', '提高本局的基础移动速度。'],
     shield: ['盾牌', '保护 6 秒，抵挡水柱和冒险中的怪物。'],
-    needle: ['自救针', '对战受困时按放泡键脱身。冒险中会自动消耗，保住最后一颗心。'],
+    needle: ['自救针', '对战中受困时按放泡键脱身。冒险中拾取立即回复一颗心，上限三颗。满血时留在地上。'],
   };
   const emoticons = {wave:'你好', heart:'比心', cheer:'加油', gg:'好局'};
   const powerGuide = {
@@ -77,8 +77,12 @@
   function duoKeyHint() {
     return 'P1 · WASD + '+dropKeyLabel(sharedActions[0])+'　P2 · 方向键 + '+dropKeyLabel(sharedActions[1]);
   }
+  function bubbleKeyHint() {
+    return game.adventure?'放水泡':'放水泡或用自救针';
+  }
   function duoInstructions() {
-    return 'P1 用 WASD 移动、'+dropKeyLabel(sharedActions[0])+' 放泡或自救。P2 用方向键移动、'+dropKeyLabel(sharedActions[1])+' 放泡或自救。';
+    const action=' '+bubbleKeyHint()+'。';
+    return 'P1 用 WASD 移动、'+dropKeyLabel(sharedActions[0])+action+'P2 用方向键移动、'+dropKeyLabel(sharedActions[1])+action;
   }
   const pressed = new Map();
   const drops = new Set();
@@ -326,7 +330,7 @@
     $('abilities').textContent='水泡容量 '+p.capacity+' · 射程 '+p.power+' · 速度 Lv.'+(1+Math.round((p.speed-3.55)/.42));
     const active=[];
     if(shield)active.push('护盾 '+shield+' 秒');
-    if(p.needles)active.push('可用自救针 ×'+p.needles);
+    if(!game.adventure && p.needles)active.push('可用自救针 ×'+p.needles);
     for(const power of p.powers || [])active.push(powerGuide[power][0]);
     $('effect-state').hidden=!active.length;$('effect-state').textContent=active.join(' · ');
   }
@@ -347,8 +351,18 @@
       let progress;
       if(adventure.clear)progress=adventure.final?'龙王已击败':'本关完成';
       else if(boss?.kind==='leviathan'){
-        const tell=boss.phase==='recover'?'趁收招反击':boss.phase==='stalk'?'准备迎击':
-          boss.attack==='frostPincer'?(boss.secondPulse?'霜羽横潮 · 上下躲':'霜羽横潮 · 离开标记'):tideTells[boss.attack];
+        const ally=game.monsters.find(m=>m.summoned);
+        const summoned=BubbleAdventure.bosses[ally?.kind];
+        let tell;
+        if(boss.phase==='warn' || boss.phase==='strike'){
+          if(boss.attack==='frostPincer')tell=boss.secondPulse?'霜羽横潮 · 上下躲':'霜羽横潮 · 离开标记';
+          else if(boss.attack==='ring' && boss.inwardRing)tell='环潮内收';
+          else tell=tideTells[boss.attack];
+        }else if(summoned){
+          tell=ally.phase==='warn' || ally.phase==='strike'?summoned.hint:summoned.name+' · 一击可破';
+        }else if(ally?.kind==='hermit'){
+          tell=ally.phase==='warn' || ally.phase==='charge'?'避开冲锋爪印':'寄居蟹 · 一击可破';
+        }else tell=boss.phase==='recover'?'趁收招反击':'准备迎击';
         progress=boss.hp+'/'+boss.maxHp+' · '+tell;
       }else if(guardian){
         const tell=boss.phase==='recover'?'破绽 · 放泡反击':boss.phase==='stalk'?guardian.attack:guardian.hint;
@@ -458,7 +472,7 @@
   }
   function changePhase(value) {
     clearInput(); phase=value;document.body.dataset.phase=phase;updateRoundIntro();syncMusic();
-    $('board').setAttribute('aria-label',sharedKeyboard()?'本地双人场地。'+duoInstructions():'游戏场地，方向键移动，空格放水泡或用自救针。');
+    $('board').setAttribute('aria-label',sharedKeyboard()?'本地双人场地。'+duoInstructions():'游戏场地，方向键移动，空格'+bubbleKeyHint()+'。');
     const adventure=game.adventure, practice=!adventure && game.timeLeft===null;
     const activity=adventure?'冒险':practice?'练习':'对战';
     $('field-pause').hidden=phase!=='playing';
@@ -481,7 +495,8 @@
       } else if(adventure) {
         title=outcome==='win'?'冒险通关！':'冒险结束';
         const stage=adventure.final?'最终决战':'第 '+adventure.wave+' 关 · '+maps[game.map][0];
-        summary=stage+' · 共击退 '+adventure.kills+' 只怪物';
+        const kills=game.players.reduce((total,player)=>total+player.kos,0);
+        summary=stage+' · 共击退 '+kills+' 只怪物';
       } else if(practice) {
         title='练习结束';
         summary='用时 '+Math.ceil(game.stats.elapsed)+' 秒 · 拾取 '+own.items+' 件 · 破坏 '+own.crates+' 个障碍';
@@ -534,7 +549,7 @@
     event.currentTarget.focus({preventScroll:true});
     $('guide-keys').textContent=sharedKeyboard()
       ? duoInstructions()+'Esc 暂停或继续。'
-      : '用方向键或 WASD 移动，空格放泡或用自救针，Esc 暂停。触屏用左侧十字键移动，右手同时放泡。';
+      : '用方向键或 WASD 移动，空格'+bubbleKeyHint()+'，Esc 暂停。触屏用左侧十字键移动，右手同时放泡。';
     openPanel('guide-dialog');
   }
 

@@ -62,7 +62,7 @@
 
   function drawDragon(ctx, m, x, feet, time, reducedMotion) {
     if (!dragon) return;
-    const stage = m.hp <= 2 ? 2 : m.hp < m.maxHp ? 1 : 0;
+    const stage = m.hp <= m.maxHp / 3 ? 2 : m.hp < m.maxHp ? 1 : 0;
     const preparing = m.phase === 'warn', striking = m.phase === 'strike';
     const beat = reducedMotion ? 0 : Math.sin(time * (preparing ? 14 : m.moving ? 8 : 3));
     const w = 125 + (preparing ? 4 : 0), h = 117 + (striking ? 5 : preparing ? -4 : 0);
@@ -86,6 +86,7 @@
       const row = Math.floor(bossSlot / 4) + (recovering ? 2 : 0);
       ctx.save();
       ctx.translate(x, feet);
+      if (monster.summoned) ctx.scale(.8, .8);
       if (monster.dir === 'right') ctx.scale(-1, 1);
       if (!reducedMotion && !recovering) {
         if (monster.phase === 'warn') ctx.rotate(.023 * Math.sin(monster.phaseTime * 14));
@@ -106,6 +107,7 @@
         monster.moving ? Math.sin(time * (monster.phase === 'charge' ? 26 : 13)) : 0;
       ctx.save();
       ctx.translate(x, feet);
+      if (monster.summoned) ctx.scale(.8, .8);
       if (monster.dir === 'left') ctx.scale(-1, 1);
       ctx.rotate(.035 * beat);
       ctx.drawImage(hermit, frame * 96, 0, 96, 96, -48, -93, 96, 96);

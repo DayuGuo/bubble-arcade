@@ -49,6 +49,19 @@ async function play(browser, url, pair, touch) {
     assert.equal(await hearts.count(), pair ? 6 : 3);
     assert.equal(await page.locator('#roster .life-hearts .empty').count(), 0);
     await advance(93);
+    // Drop a needle under a wounded player. Check both the visible hearts
+    // and the pickup counter, then continue through the normal input path.
+    const picker=pair ? 1 : 0;
+    await page.evaluate(id => { round.players[id].hp=2; }, picker);
+    await advance(1);
+    assert.equal(await page.locator('#roster .life-hearts .empty').count(), 1);
+    await page.evaluate(id => {
+      const p=round.players[id];
+      round.items.unshift({x:Math.floor(p.x),y:Math.floor(p.y),type:'needle'});
+    }, picker);
+    await advance(1);
+    assert.equal(await page.locator('#roster .life-hearts .empty').count(), 0);
+    assert.equal(await page.locator('.pickup-row[data-seat="'+picker+'"] [data-item="needle"]').getAttribute('data-count'), '1');
     const start = await page.evaluate(() => round.players.map(p => [p.x,p.y]));
     if (pair) {
       await page.keyboard.down('KeyS');

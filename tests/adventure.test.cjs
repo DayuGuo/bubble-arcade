@@ -32,7 +32,7 @@ test('expeditions start together with three hearts and a connected seeded field 
   assert.equal(create().players.length, 1);
 });
 
-test('monsters pursue the player, deal one heart per hit and respect grace, shield and a last-heart needle', () => {
+test('monsters pursue the player, deal one heart per hit and respect grace and shields', () => {
   const game = create();
   const p = game.players[0], m = game.monsters[0], start = [m.x,m.y];
   game.update(.4);
@@ -49,12 +49,6 @@ test('monsters pursue the player, deal one heart per hit and respect grace, shie
   p.shield = 0;
   game.update(tick);
   assert.equal(p.hp,1);
-  p.immune = 0;
-  p.needles = 1;
-  game.update(tick);
-  assert.equal(p.hp,1);
-  assert.equal(p.needles,0);
-  assert.equal(p.alive,true);
   p.immune = 0;
   game.update(tick);
   assert.equal(p.hp,0);
@@ -216,11 +210,17 @@ test('each route visits all nine habitats once, revives a partner and gates vict
         game.players[0].shield = 180;
       }
       for (const m of game.monsters) {
-        encountered.add(m.id);
-        kinds.add(m.kind);
+        if (!m.summoned) {
+          encountered.add(m.id);
+          kinds.add(m.kind);
+        }
         if (m.kind === 'leviathan') {
           assert.equal(maps.size,9);
           assert.equal(game.adventure.final,true);
+        } else if (m.summoned) {
+          assert.ok(game.adventure.final);
+          assert.equal(m.maxHp,1);
+          assert.ok(kinds.has(m.kind));
         } else if (m.kind === 'hermit') {
           assert.equal(game.map,'reef');
           Object.assign(m,{phase:'stunned',phaseTime:.5,hitThisCrash:false});

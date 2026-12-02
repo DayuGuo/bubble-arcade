@@ -68,7 +68,7 @@ async function run() {
         dialogRound.players.length,dialogRound.monsters.map(m=>m.kind)
       ]),['reef',true,true,players,['leviathan']]);
       assert.match(await page.locator('#wave-number').innerText(),/深潮龙王/);
-      assert.match(await page.locator('#wave-kills').innerText(),/6\/6/);
+      assert.match(await page.locator('#wave-kills').innerText(),/9\/9/);
     }
     await assertDragon(host,2);
     await host.waitForFunction(()=>dialogRound.stats.elapsed>.5);

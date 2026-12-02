@@ -2085,9 +2085,9 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         <p>自由混战和组队对战开局满 30 秒（倒计时 1:30）时，音乐切换，第一批空投落地。此后每 5 秒空投一批水泡和道具，每批 3 至 4 件。金框道具可以捡，落下的蓝色水泡会沿十字方向爆开。单人练习在第 60 秒开始空投，之后每 10 秒一批。</p>
         <h3>冒险模式</h3>
         <p>选一张地图开始冒险。每关清完小怪，该地图的首领就会单独登场。躲开地上的预警，趁它收招时放泡反击。打赢九位地图首领后迎战龙王，也可以在选图时点「深潮龙王」直接挑战。</p>
-        <p>每人带三颗心，碰到怪物或自己的水柱会受伤。可以安全穿过队友的水柱。倒下后，队友过关就能让你带一颗心归队。</p>
+        <p>每人带三颗心，碰到怪物或自己的水柱会受伤。可以安全穿过队友的水柱。受伤时拾取粉色自救针，立刻回复一颗心。满血时针会留在地上。倒下后，队友过关就能让你带一颗心归队。</p>
         <p>前三关结束后，每人各选一种水泡能力。看到锚壳蟹亮出双钳，往上或下躲。雪鸮落羽瞄准脚下，看准标记走开。薄荷蜗牛的黏液会让你慢下来。珊瑚浅滩的花盆寄居蟹沿爪印冲锋，引它撞墙后用水柱击中软腹。</p>
-        <p>龙王剩四格血时会使出「霜羽横潮」。先离开落羽标记，再躲开横扫，趁它收招时放泡反击。</p>
+        <p>深潮龙王有九格血，打到六格和三格时会各召唤一位地图首领。召唤物只需一道水柱就能击散。看见「霜羽横潮」就离开落羽标记，上下移动躲开横扫。最后三格血时，环潮会从外向内收。</p>
       </div>
     </dialog>
     <dialog id="pref-dialog" aria-labelledby="pref-title">
@@ -2157,6 +2157,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   });
   const steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   const maxHearts = 3;
+  const dragonHearts = 9;
+  const summonKinds = [...Object.keys(bosses),'hermit'];
   const clearDefeatTime = .36;
   const heading = {up:[0,-1], down:[0,1], left:[-1,0], right:[1,0]};
   const chargeRange = 6;
@@ -2266,7 +2268,6 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     }
 
     function spawnCell(boss) {
-      if (run.final) return cell(Math.floor(width/2),Math.floor(height/2));
       const options = [];
       for (let k = 0; k < distances.length; k++) {
         if (boss ? distances[k] < 4 || distances[k] > 8 : distances[k] < 6 || distances[k] > 14) continue;
@@ -2282,7 +2283,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       const stageBoss = !run.final && run.spawned === run.waveTarget - 1 && (!legacy || run.wave === run.totalWaves);
       const boss = stageBoss || run.final;
       if (boss && game.monsters.length) return false;
-      const k = spawnCell(boss);
+      const k = run.final ? cell(Math.floor(width/2),Math.floor(height/2)) : spawnCell(boss);
       if (k === null) return false;
       let kind = game.map;
       if (run.final) kind = 'leviathan';
@@ -2296,7 +2297,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         else monster.attackTiles = [];
         run.skill = null;
       } else if (run.final) {
-        Object.assign(monster,{hp:6,maxHp:6,phase:'stalk',phaseTime:1.8,cycle:0,attackTiles:[],hitCooldown:0});
+        Object.assign(monster,{hp:dragonHearts,maxHp:dragonHearts,phase:'stalk',phaseTime:1.8,
+          cycle:0,attackTiles:[],hitCooldown:0,summonsCalled:0});
       } else if (kind === 'ruins') {
         monster.armored = true;
       }
@@ -2320,7 +2322,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         case 'ruins': return m.armored ? 1.0 : 2.0;
         case 'orchard': return distance >= 0 && distance <= 3 ? 2.55 : 1.13;
         case 'lava': return t % 3.2 < .8 ? 3.05 : 1.05;
-        case 'leviathan': return m.hp <= 2 ? 1.65 : 1.1;
+        case 'leviathan': return m.hp <= m.maxHp/3 ? 1.65 : 1.1;
         default: return (m.kind === 'ember' ? 1.85 : 1.24) + run.wave * .12;
       }
     }
@@ -2371,14 +2373,9 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
 
     function hurt(p) {
       if (!p.alive || p.immune > 0 || p.shield > 0) return;
-      if (p.hp === 1 && p.needles > 0) {
-        p.needles--;
-        sound('rescue',p.id);
-      } else {
-        p.hp--;
-        if (!p.hp) { eliminate(p,null); return; }
-        sound('trap',p.id);
-      }
+      p.hp--;
+      if (!p.hp) { eliminate(p,null); return; }
+      sound('trap',p.id);
       p.immune = 1.8;
       p.push = null;
     }
@@ -2463,6 +2460,14 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       return p.shield <= 0 && s?.kind === 'slime' && s.phase === 'strike' && containsPlayer(s.tiles,p) ? .6 : 1;
     }
 
+    function openDirection(x,y,facing) {
+      const open = dir => {
+        const [dx,dy] = heading[dir];
+        return game.tiles[y+dy]?.[x+dx] === '.';
+      };
+      return open(facing) ? facing : Object.keys(heading).find(open) || facing;
+    }
+
     function warnHermit(crab) {
       const x = Math.floor(crab.x), y = Math.floor(crab.y);
       let aim = null, nearest = Infinity;
@@ -2472,7 +2477,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         if (dx && dy) continue;
         const distance = Math.abs(dx)+Math.abs(dy);
         if (distance > chargeRange || distance >= nearest) continue;
-        const dir = dx ? (dx>0?'right':'left') : dy ? (dy>0?'down':'up') : crab.dir;
+        const dir = dx ? (dx>0?'right':'left') : dy ? (dy>0?'down':'up') : openDirection(x,y,crab.dir);
         const [sx,sy] = heading[dir];
         const trail = [];
         for (let n=1; n<=chargeRange; n++) {
@@ -2480,7 +2485,9 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
           if (game.tiles[ny]?.[nx] !== '.') break;
           trail.push({x:nx,y:ny});
         }
-        if (trail.length < distance) continue;
+        if (!trail.length || trail.length < distance) continue;
+        // A player sharing the starting square can be hit on the first stride.
+        if (!distance) trail.unshift({x,y});
         aim = {dir,trail};
         nearest = distance;
       }
@@ -2504,7 +2511,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         return null;
       }
       if (crab.phase === 'stalk') {
-        if (crab.phaseTime || !warnHermit(crab)) chase(crab,dt);
+        if (crab.phaseTime || (crab.summoned && otherBossCasting(crab)) || !warnHermit(crab)) chase(crab,dt);
         return null;
       }
       if (crab.phase === 'warn') {
@@ -2542,15 +2549,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       const aim = tileOf(target), dx = aim.x-origin.x, dy = aim.y-origin.y;
       const previousDir = m.dir;
       if (dx || dy) m.dir = Math.abs(dx)>=Math.abs(dy) ? (dx>0?'right':'left') : (dy>0?'down':'up');
-      else {
-        // At a corner the boss can share its target's tile, facing straight
-        // into the border. Fan and fire attacks still need an open lane.
-        const openLane = dir => {
-          const [sx,sy]=heading[dir];
-          return game.tiles[origin.y+sy]?.[origin.x+sx] === '.';
-        };
-        if (!openLane(m.dir)) m.dir = Object.keys(heading).find(openLane) || m.dir;
-      }
+      else m.dir = openDirection(origin.x,origin.y,m.dir);
       const [fx,fy] = heading[m.dir], cells = new Set();
       function mark(x,y) {
         if (game.tiles[y]?.[x] !== '.') return false;
@@ -2631,7 +2630,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         }
         if (!m.phaseTime) Object.assign(m,{phase:'stalk',phaseTime:1.25});
       } else if (m.phase === 'stalk') {
-        if (m.phaseTime || !warnMapBoss(m)) {
+        if (m.phaseTime || (m.summoned && otherBossCasting(m)) || !warnMapBoss(m)) {
           chase(m,dt);
           for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<.57) hurt(p);
         }
@@ -2653,12 +2652,37 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       return null;
     }
 
+    function otherBossCasting(caster) {
+      return game.monsters.some(m=>m !== caster && (m.phase === 'warn' || m.phase === 'strike' || m.phase === 'charge'));
+    }
+
+    function callGuardian(dragon) {
+      // A six-heart dragon from an older checkpoint finishes its existing fight.
+      if (dragon.summonsCalled == null || dragon.summonsCalled >= 2) return;
+      const threshold = dragon.summonsCalled === 0 ? 6 : 3;
+      if (dragon.hp > threshold || game.monsters.some(m=>m.summoned)) return;
+      const k = spawnCell(true);
+      if (k === null) return;
+      const choices = summonKinds.filter(kind=>kind !== dragon.lastSummonKind);
+      const kind = choices[Math.floor(random()*choices.length)];
+      const guardian = {kind,summoned:true,id:run.nextId++,hp:1,maxHp:1,
+        x:k%width+.5,y:Math.floor(k/width)+.5,dir:'down',moving:false,target:null,
+        phase:'stalk',phaseTime:1.25};
+      if (kind === 'hermit') guardian.trail = [];
+      else guardian.attackTiles = [];
+      game.monsters.push(guardian);
+      dragon.lastSummonKind = kind;
+      dragon.summonsCalled++;
+    }
+
     function tideWarning(dragon, secondPulse = false) {
       const living = players.filter(p=>p.alive);
       if (!living.length) return;
       if (!secondPulse) {
-        const pattern = dragon.hp > 4 ? ['cross','ring'] : ['undertow','cross','ring','frostPincer'];
+        const pattern = dragon.hp > dragon.maxHp*2/3 ? ['cross','ring'] : ['undertow','cross','ring','frostPincer'];
         dragon.attack = pattern[dragon.cycle % pattern.length];
+        // Lock both rings' direction now, even if a hit changes phase mid-attack.
+        dragon.inwardRing = dragon.attack === 'ring' && dragon.maxHp === dragonHearts && dragon.hp <= dragon.maxHp/3;
         if (dragon.attack === 'cross' || dragon.attack === 'frostPincer') {
           const last = dragon.lastTarget ||= {};
           const target = markPlayer(tileOf(dragon),Infinity,last[dragon.attack]);
@@ -2675,7 +2699,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       }
       for (const {x,y} of dragon.anchors) {
         if (dragon.attack === 'ring') {
-          const radius = secondPulse ? 3 : 2;
+          const radius = Boolean(dragon.inwardRing) !== secondPulse ? 3 : 2;
           for (let dy=-radius; dy<=radius; dy++) for (let dx=-radius; dx<=radius; dx++) {
             if (Math.max(Math.abs(dx),Math.abs(dy)) === radius) mark(x+dx,y+dy);
           }
@@ -2686,12 +2710,14 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
           const diagonal = dragon.attack === 'undertow' && !secondPulse;
           const rays = diagonal ? [[1,1],[1,-1],[-1,1],[-1,-1]] : steps;
           mark(x,y);
-          for (const [dx,dy] of rays) for (let n=1; n<=(diagonal ? 2 : 3); n++) {
+          const extended = dragon.maxHp === dragonHearts && dragon.hp <= dragon.maxHp*2/3;
+          const length = (diagonal ? 2 : 3) + (extended ? 1 : 0);
+          for (const [dx,dy] of rays) for (let n=1; n<=length; n++) {
             if (!mark(x+dx*n,y+dy*n)) break;
           }
         }
       }
-      Object.assign(dragon,{phase:'warn',phaseTime:dragon.hp <= 2 ? .85 : 1.25,
+      Object.assign(dragon,{phase:'warn',phaseTime:dragon.hp <= dragon.maxHp/3 ? .85 : 1.25,
         secondPulse,attackTiles:[...cells].map(k=>({x:k%width,y:Math.floor(k/width)})),moving:false,target:null});
     }
 
@@ -2704,9 +2730,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         m.hitCooldown = .7;
         sound('ko',blast.owner);
       }
+      callGuardian(m);
       m.phaseTime = Math.max(0,m.phaseTime-dt);
       if (m.phase === 'stalk') {
-        if (!m.phaseTime) tideWarning(m);
+        if (!m.phaseTime && !otherBossCasting(m)) tideWarning(m);
         else {
           chase(m,dt);
           for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<.62) hurt(p);
@@ -2715,7 +2742,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         if (!m.phaseTime) { m.phase='strike'; m.phaseTime=.4; }
       } else if (m.phase === 'recover' && !m.phaseTime) {
         m.phase = 'stalk';
-        m.phaseTime = m.hp <= 2 ? 1.1 : 1.75;
+        m.phaseTime = m.hp <= m.maxHp/3 ? 1.1 : 1.75;
       }
       if (m.phase === 'strike') {
         for (const p of players) {
@@ -2730,6 +2757,14 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     }
 
     function defeat(m, blast) {
+      const attacker = players.find(p=>p.id === blast.owner);
+      if (attacker) {
+        attacker.kos++;
+        if (attacker.id === 0) game.stats.kos++;
+      }
+      sound('ko',attacker?.id);
+      // A guardian is part of the dragon encounter, outside stage targets and loot.
+      if (m.summoned) return;
       if (run.skill?.sourceId === m.id && (run.skill.kind !== 'slime' || run.skill.phase === 'warn')) {
         run.skill = null;
         run.skillCooldown = 3;
@@ -2737,15 +2772,9 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       const x = Math.floor(m.x), y = Math.floor(m.y);
       run.waveKills++;
       run.kills++;
-      const attacker = players.find(p=>p.id === blast.owner);
-      if (attacker) {
-        attacker.kos++;
-        if (attacker.id === 0) game.stats.kos++;
-      }
       if (!game.items.some(i => i.x === x && i.y === y) && random() < .35) {
         game.items.push({x,y,type:loot[Math.floor(random()*loot.length)]});
       }
-      sound('ko',attacker?.id);
     }
 
     function placeAtEntry(p) {
@@ -2823,7 +2852,11 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         // Water remains lethal for its entire visible lifetime, including
         // a monster that enters an already bursting lane on this step.
         let blast;
-        if (m.kind === 'hermit') blast = advanceHermit(m,dt);
+        if (m.summoned) {
+          const advanceGuardian = m.kind === 'hermit' ? advanceHermit : advanceMapBoss;
+          blast = waterAt(m) || advanceGuardian(m,dt) || waterAt(m);
+          if (blast) m.hp = 0;
+        } else if (m.kind === 'hermit') blast = advanceHermit(m,dt);
         else if (m.kind === 'leviathan') blast = advanceDragon(m,dt);
         else if (bosses[m.kind]) blast = advanceMapBoss(m,dt);
         else {
@@ -2848,7 +2881,11 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         if (blast) {
           defeat(m,blast);
           game.monsters.splice(i,1);
-          (defeated ||= []).push({...m,moving:false});
+          if (!m.summoned) (defeated ||= []).push({...m,moving:false});
+          if (m.kind === 'leviathan') {
+            game.monsters.length = 0;
+            break;
+          }
         }
       }
       if (biomeSkill) advanceSkill(dt);
@@ -2885,7 +2922,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     return {update,hurt,nextWave,animateClear,movementScale,invalidateRoutes() { lastBlockers = null; }};
   }
 
-  const api = {makeField,startEncounter,maxHearts,habitats,bosses,clearDefeatTime};
+  const api = {makeField,startEncounter,maxHearts,dragonHearts,habitats,bosses,clearDefeatTime};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleAdventure = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -3027,6 +3064,11 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     const players = seats.map((id, index) => {
       const [x, y] = corners[id];
       const previous = saved?.players[index];
+      // Older expeditions stocked needles for lethal hits. Redeem them once on restore.
+      if (adventure && previous?.needles > 0) {
+        if (previous.alive) previous.hp = Math.min(adventure.maxHearts, previous.hp + previous.needles);
+        previous.needles = 0;
+      }
       return {
         id, x: x + 0.5, y: y + 0.5, dir: 'down',
         team: freeForAll ? id : Math.floor(id / 2),
@@ -3086,8 +3128,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       const { x, y } = at(p);
       if (p.trapped || !p.alive || bombBlocks(x, y) ||
           game.bombs.filter(b => b.owner === p.id).length >= p.capacity) return false;
-      const inSplash = game.blasts.some(b => b.x === x && b.y === y);
-      const bomb = { x, y, owner:p.id, power:p.power, timer:inSplash ? 0 : FUSE };
+      // Adventure chains bubbles when a wave arrives. Its lingering water can
+      // still hurt players, but it has already passed a newly planted bubble.
+      const instant = !encounter && game.blasts.some(b => b.x === x && b.y === y);
+      const bomb = { x, y, owner:p.id, power:p.power, timer:instant ? 0 : FUSE };
       for (const power of p.powers || []) bomb[power] = true;
       game.bombs.push(bomb);
       p.action = 'place';
@@ -3463,7 +3507,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         case 'power': p.power = Math.min(8, p.power + 1); break;
         case 'speed': p.speed = Math.min(5.6, p.speed + 0.42); break;
         case 'shield': p.shield = SHIELD_TIME; break;
-        case 'needle': p.needles++; break;
+        case 'needle':
+          if (encounter) p.hp = Math.min(p.maxHp, p.hp + 1);
+          else p.needles++;
+          break;
         default: return;
       }
       p.pickups[type]++;
@@ -3505,7 +3552,9 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
           }
         } else {
           const pos = at(p);
-          const index = game.items.findIndex(item => item.x === pos.x && item.y === pos.y);
+          const leaveNeedle = encounter && p.hp >= p.maxHp;
+          const index = game.items.findIndex(item => item.x === pos.x && item.y === pos.y &&
+            !(leaveNeedle && item.type === 'needle'));
           if (index < 0) continue;
           const { type } = game.items.splice(index, 1)[0];
           collect(p, type);
@@ -3976,7 +4025,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
 
   function drawDragon(ctx, m, x, feet, time, reducedMotion) {
     if (!dragon) return;
-    const stage = m.hp <= 2 ? 2 : m.hp < m.maxHp ? 1 : 0;
+    const stage = m.hp <= m.maxHp / 3 ? 2 : m.hp < m.maxHp ? 1 : 0;
     const preparing = m.phase === 'warn', striking = m.phase === 'strike';
     const beat = reducedMotion ? 0 : Math.sin(time * (preparing ? 14 : m.moving ? 8 : 3));
     const w = 125 + (preparing ? 4 : 0), h = 117 + (striking ? 5 : preparing ? -4 : 0);
@@ -4000,6 +4049,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       const row = Math.floor(bossSlot / 4) + (recovering ? 2 : 0);
       ctx.save();
       ctx.translate(x, feet);
+      if (monster.summoned) ctx.scale(.8, .8);
       if (monster.dir === 'right') ctx.scale(-1, 1);
       if (!reducedMotion && !recovering) {
         if (monster.phase === 'warn') ctx.rotate(.023 * Math.sin(monster.phaseTime * 14));
@@ -4020,6 +4070,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         monster.moving ? Math.sin(time * (monster.phase === 'charge' ? 26 : 13)) : 0;
       ctx.save();
       ctx.translate(x, feet);
+      if (monster.summoned) ctx.scale(.8, .8);
       if (monster.dir === 'left') ctx.scale(-1, 1);
       ctx.rotate(.035 * beat);
       ctx.drawImage(hermit, frame * 96, 0, 96, 96, -48, -93, 96, 96);
@@ -4348,8 +4399,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
 
   function bossHealth(ctx, boss, center, feet) {
     const dragon = boss.kind === 'leviathan';
-    const width = dragon ? 72 : 50, height = 5;
-    const x = Math.round(center - width / 2), y = feet - (dragon ? 125 : 99);
+    const width = dragon ? 72 : boss.summoned ? 32 : 50, height = 5;
+    const x = Math.round(center - width / 2), y = feet - (dragon ? 125 : boss.summoned ? 80 : 99);
     const health = Math.max(0, Math.min(1, boss.hp / boss.maxHp));
     const fill = Math.round(width * health);
     ctx.fillStyle = '#302838';
@@ -4368,7 +4419,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   }
 
   function monsterShadowWidth(monster) {
-    return monster.kind === 'leviathan' ? 104 : monster.maxHp > 1 ? 83 : 48;
+    return monster.kind === 'leviathan' ? 104 : monster.summoned ? 66 : monster.maxHp > 1 ? 83 : 48;
   }
 
   function drawBoard(canvas, game, options = {}) {
@@ -4443,7 +4494,11 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       for (const cell of m.trail) {
         const dx = cell.x + .5 - m.x, dy = cell.y + .5 - m.y;
         const ahead = m.dir === 'right' ? dx : m.dir === 'left' ? -dx : m.dir === 'up' ? -dy : dy;
-        if (ahead > 0) objects.clawPrint(ctx, m.dir, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion);
+        const start = m.phase === 'warn' && cell.x === Math.floor(m.x) && cell.y === Math.floor(m.y);
+        if (!start && ahead <= 0) continue;
+        const draw = () => objects.clawPrint(ctx, m.dir, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion);
+        if (start) objectsByRow.push({y:cell.y+1,draw});
+        else draw();
       }
     }
     const firstX = view ? Math.max(1, Math.floor((view.x - left) / tw) - 1) : 1;
@@ -4492,7 +4547,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         objects.actorShadow(ctx, 0, x, feet, monsterShadowWidth(monster));
         actors.drawMonster(ctx, monster, x, feet - lift, time, options.reducedMotion);
       } });
-      if (monster.maxHp > 1) healthBars.push({monster,x,feet:feet-lift});
+      if (monster.maxHp > 1 || monster.summoned) healthBars.push({monster,x,feet:feet-lift});
     }
     const clear = game.adventure?.clear;
     if (clear) {
@@ -4539,9 +4594,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     worlds.drawMapThumb(canvas, key);
     if (!canvas || key !== 'leviathan') return;
     const ctx = canvas.getContext('2d'), scale = canvas.height / 120;
+    const hp = window.BubbleAdventure.dragonHearts;
     ctx.save();
     ctx.scale(scale, scale);
-    actors.drawMonster(ctx, {kind:'leviathan', hp:6, maxHp:6}, canvas.width / (2 * scale), 117, 0, true);
+    actors.drawMonster(ctx, {kind:'leviathan', hp, maxHp:hp}, canvas.width / (2 * scale), 117, 0, true);
     ctx.restore();
   }
 
@@ -4673,7 +4729,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     power: ['炸弹', '拾取后，水柱向四个方向各延伸 1 格，最远 8 格。'],
     speed: ['跑鞋', '提高本局的基础移动速度。'],
     shield: ['盾牌', '保护 6 秒，抵挡水柱和冒险中的怪物。'],
-    needle: ['自救针', '对战受困时按放泡键脱身。冒险中会自动消耗，保住最后一颗心。'],
+    needle: ['自救针', '对战中受困时按放泡键脱身。冒险中拾取立即回复一颗心，上限三颗。满血时留在地上。'],
   };
   const emoticons = {wave:'你好', heart:'比心', cheer:'加油', gg:'好局'};
   const powerGuide = {
@@ -4705,8 +4761,12 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   function duoKeyHint() {
     return 'P1 · WASD + '+dropKeyLabel(sharedActions[0])+'　P2 · 方向键 + '+dropKeyLabel(sharedActions[1]);
   }
+  function bubbleKeyHint() {
+    return game.adventure?'放水泡':'放水泡或用自救针';
+  }
   function duoInstructions() {
-    return 'P1 用 WASD 移动、'+dropKeyLabel(sharedActions[0])+' 放泡或自救。P2 用方向键移动、'+dropKeyLabel(sharedActions[1])+' 放泡或自救。';
+    const action=' '+bubbleKeyHint()+'。';
+    return 'P1 用 WASD 移动、'+dropKeyLabel(sharedActions[0])+action+'P2 用方向键移动、'+dropKeyLabel(sharedActions[1])+action;
   }
   const pressed = new Map();
   const drops = new Set();
@@ -4954,7 +5014,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     $('abilities').textContent='水泡容量 '+p.capacity+' · 射程 '+p.power+' · 速度 Lv.'+(1+Math.round((p.speed-3.55)/.42));
     const active=[];
     if(shield)active.push('护盾 '+shield+' 秒');
-    if(p.needles)active.push('可用自救针 ×'+p.needles);
+    if(!game.adventure && p.needles)active.push('可用自救针 ×'+p.needles);
     for(const power of p.powers || [])active.push(powerGuide[power][0]);
     $('effect-state').hidden=!active.length;$('effect-state').textContent=active.join(' · ');
   }
@@ -4975,8 +5035,18 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
       let progress;
       if(adventure.clear)progress=adventure.final?'龙王已击败':'本关完成';
       else if(boss?.kind==='leviathan'){
-        const tell=boss.phase==='recover'?'趁收招反击':boss.phase==='stalk'?'准备迎击':
-          boss.attack==='frostPincer'?(boss.secondPulse?'霜羽横潮 · 上下躲':'霜羽横潮 · 离开标记'):tideTells[boss.attack];
+        const ally=game.monsters.find(m=>m.summoned);
+        const summoned=BubbleAdventure.bosses[ally?.kind];
+        let tell;
+        if(boss.phase==='warn' || boss.phase==='strike'){
+          if(boss.attack==='frostPincer')tell=boss.secondPulse?'霜羽横潮 · 上下躲':'霜羽横潮 · 离开标记';
+          else if(boss.attack==='ring' && boss.inwardRing)tell='环潮内收';
+          else tell=tideTells[boss.attack];
+        }else if(summoned){
+          tell=ally.phase==='warn' || ally.phase==='strike'?summoned.hint:summoned.name+' · 一击可破';
+        }else if(ally?.kind==='hermit'){
+          tell=ally.phase==='warn' || ally.phase==='charge'?'避开冲锋爪印':'寄居蟹 · 一击可破';
+        }else tell=boss.phase==='recover'?'趁收招反击':'准备迎击';
         progress=boss.hp+'/'+boss.maxHp+' · '+tell;
       }else if(guardian){
         const tell=boss.phase==='recover'?'破绽 · 放泡反击':boss.phase==='stalk'?guardian.attack:guardian.hint;
@@ -5086,7 +5156,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
   function changePhase(value) {
     clearInput(); phase=value;document.body.dataset.phase=phase;updateRoundIntro();syncMusic();
-    $('board').setAttribute('aria-label',sharedKeyboard()?'本地双人场地。'+duoInstructions():'游戏场地，方向键移动，空格放水泡或用自救针。');
+    $('board').setAttribute('aria-label',sharedKeyboard()?'本地双人场地。'+duoInstructions():'游戏场地，方向键移动，空格'+bubbleKeyHint()+'。');
     const adventure=game.adventure, practice=!adventure && game.timeLeft===null;
     const activity=adventure?'冒险':practice?'练习':'对战';
     $('field-pause').hidden=phase!=='playing';
@@ -5109,7 +5179,8 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
       } else if(adventure) {
         title=outcome==='win'?'冒险通关！':'冒险结束';
         const stage=adventure.final?'最终决战':'第 '+adventure.wave+' 关 · '+maps[game.map][0];
-        summary=stage+' · 共击退 '+adventure.kills+' 只怪物';
+        const kills=game.players.reduce((total,player)=>total+player.kos,0);
+        summary=stage+' · 共击退 '+kills+' 只怪物';
       } else if(practice) {
         title='练习结束';
         summary='用时 '+Math.ceil(game.stats.elapsed)+' 秒 · 拾取 '+own.items+' 件 · 破坏 '+own.crates+' 个障碍';
@@ -5162,7 +5233,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     event.currentTarget.focus({preventScroll:true});
     $('guide-keys').textContent=sharedKeyboard()
       ? duoInstructions()+'Esc 暂停或继续。'
-      : '用方向键或 WASD 移动，空格放泡或用自救针，Esc 暂停。触屏用左侧十字键移动，右手同时放泡。';
+      : '用方向键或 WASD 移动，空格'+bubbleKeyHint()+'，Esc 暂停。触屏用左侧十字键移动，右手同时放泡。';
     openPanel('guide-dialog');
   }
 

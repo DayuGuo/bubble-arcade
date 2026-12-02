@@ -92,14 +92,14 @@ async function verify(browser, touch) {
     }
 
     assert.match(await page.locator('#wave-number').innerText(), /深潮龙王/);
-    assert.match(await page.locator('#wave-kills').innerText(), /6\s*\/\s*6/);
+    assert.match(await page.locator('#wave-kills').innerText(), /9\s*\/\s*9/);
     // Keep the test party alive while watching several full attack cycles.
     // Each hit is resolved by the normal water collision and boss cooldown.
     await page.evaluate(() => {
       for (const p of round.players) p.immune=120;
       window.watchTide = (attack, second = false) => {
         for (let i=0; i<1000; i++) {
-          const boss = round.monsters[0];
+          const boss = round.monsters.find(m=>m.id===round.adventure.bossId);
           if (boss?.phase === 'warn' && boss.attack === attack && boss.secondPulse === second && boss.attackTiles.length) {
             window.paintFrame(); return;
           }
@@ -107,11 +107,11 @@ async function verify(browser, touch) {
         }
         throw Error('Missing tide warning ' + attack);
       };
-      window.hitDragon = () => {
-        const m = round.monsters[0];
-        round.blasts.push({x:Math.floor(m.x),y:Math.floor(m.y),owner:0,edges:0,ttl:.08});
+      window.hit = (m, owner=0) => {
+        round.blasts.push({x:Math.floor(m.x),y:Math.floor(m.y),owner,edges:0,ttl:.08});
         round.update(.8); window.paintFrame();
       };
+      window.hitDragon = () => window.hit(round.monsters.find(m=>m.id===round.adventure.bossId));
       window.dodgeTide = () => {
         // Step out after the warning locks. The tide stays at the original tiles.
         round.update(.35, {0:{dx:-1},1:{dx:1}});
@@ -122,20 +122,34 @@ async function verify(browser, touch) {
       window.dodgeTide();
     });
     await capture('dragon');
-    await page.evaluate(() => { window.watchTide('ring',true); window.hitDragon(); window.hitDragon(); });
-    assert.match(await page.locator('#wave-kills').innerText(), /4\s*\/\s*6/);
-    await page.evaluate(() => {
-      window.watchTide('undertow'); window.hitDragon(); window.hitDragon();
+    const firstAlly = await page.evaluate(() => {
+      window.watchTide('ring',true);
+      for(let n=0;n<3;n++)window.hitDragon();
+      return round.monsters.find(m=>m.summoned);
+    });
+    assert.equal(firstAlly.hp,1);
+    assert.match(await page.locator('#wave-kills').innerText(), /6\s*\/\s*9/);
+    await capture('dragon-reinforcement');
+    const secondAlly = await page.evaluate(() => {
+      window.hit(round.monsters.find(m=>m.summoned),round.players.at(-1).id);
+      if (round.monsters.some(m=>m.summoned) || round.adventure.waveKills) throw Error('Summon counted towards victory');
       window.watchTide('undertow',true);
       window.dodgeTide();
+      for(let n=0;n<3;n++)window.hitDragon();
+      return round.monsters.find(m=>m.summoned);
     });
-    assert.match(await page.locator('#wave-kills').innerText(), /2\s*\/\s*6/);
+    assert.notEqual(secondAlly.kind, firstAlly.kind);
+    assert.equal(secondAlly.maxHp,1);
+    assert.match(await page.locator('#wave-kills').innerText(), /3\s*\/\s*9/);
     await capture('wounded-dragon');
     await page.evaluate(() => {
-      window.hitDragon(); window.hitDragon();
+      for(let n=0;n<3;n++)window.hitDragon();
       for (let frame=0; frame<60 && !round.result; frame++) window.paintFrame();
     });
     assert.equal(await page.locator('#overlay-title').innerText(), '冒险通关！');
+    const totals=await page.evaluate(()=>({targets:round.adventure.kills,partner:round.players[1]?.kos}));
+    if(!touch)assert.equal(totals.partner,1);
+    assert.equal(await page.locator('#overlay-text').innerText(),'最终决战 · 共击退 '+(totals.targets+1)+' 只怪物');
     assert.deepEqual(errors,[]);
   } finally { await page.close(); }
 }

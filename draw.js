@@ -53,8 +53,8 @@
 
   function bossHealth(ctx, boss, center, feet) {
     const dragon = boss.kind === 'leviathan';
-    const width = dragon ? 72 : 50, height = 5;
-    const x = Math.round(center - width / 2), y = feet - (dragon ? 125 : 99);
+    const width = dragon ? 72 : boss.summoned ? 32 : 50, height = 5;
+    const x = Math.round(center - width / 2), y = feet - (dragon ? 125 : boss.summoned ? 80 : 99);
     const health = Math.max(0, Math.min(1, boss.hp / boss.maxHp));
     const fill = Math.round(width * health);
     ctx.fillStyle = '#302838';
@@ -73,7 +73,7 @@
   }
 
   function monsterShadowWidth(monster) {
-    return monster.kind === 'leviathan' ? 104 : monster.maxHp > 1 ? 83 : 48;
+    return monster.kind === 'leviathan' ? 104 : monster.summoned ? 66 : monster.maxHp > 1 ? 83 : 48;
   }
 
   function drawBoard(canvas, game, options = {}) {
@@ -148,7 +148,11 @@
       for (const cell of m.trail) {
         const dx = cell.x + .5 - m.x, dy = cell.y + .5 - m.y;
         const ahead = m.dir === 'right' ? dx : m.dir === 'left' ? -dx : m.dir === 'up' ? -dy : dy;
-        if (ahead > 0) objects.clawPrint(ctx, m.dir, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion);
+        const start = m.phase === 'warn' && cell.x === Math.floor(m.x) && cell.y === Math.floor(m.y);
+        if (!start && ahead <= 0) continue;
+        const draw = () => objects.clawPrint(ctx, m.dir, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion);
+        if (start) objectsByRow.push({y:cell.y+1,draw});
+        else draw();
       }
     }
     const firstX = view ? Math.max(1, Math.floor((view.x - left) / tw) - 1) : 1;
@@ -197,7 +201,7 @@
         objects.actorShadow(ctx, 0, x, feet, monsterShadowWidth(monster));
         actors.drawMonster(ctx, monster, x, feet - lift, time, options.reducedMotion);
       } });
-      if (monster.maxHp > 1) healthBars.push({monster,x,feet:feet-lift});
+      if (monster.maxHp > 1 || monster.summoned) healthBars.push({monster,x,feet:feet-lift});
     }
     const clear = game.adventure?.clear;
     if (clear) {
@@ -244,9 +248,10 @@
     worlds.drawMapThumb(canvas, key);
     if (!canvas || key !== 'leviathan') return;
     const ctx = canvas.getContext('2d'), scale = canvas.height / 120;
+    const hp = window.BubbleAdventure.dragonHearts;
     ctx.save();
     ctx.scale(scale, scale);
-    actors.drawMonster(ctx, {kind:'leviathan', hp:6, maxHp:6}, canvas.width / (2 * scale), 117, 0, true);
+    actors.drawMonster(ctx, {kind:'leviathan', hp, maxHp:hp}, canvas.width / (2 * scale), 117, 0, true);
     ctx.restore();
   }
 

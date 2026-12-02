@@ -133,6 +133,11 @@
     const players = seats.map((id, index) => {
       const [x, y] = corners[id];
       const previous = saved?.players[index];
+      // Older expeditions stocked needles for lethal hits. Redeem them once on restore.
+      if (adventure && previous?.needles > 0) {
+        if (previous.alive) previous.hp = Math.min(adventure.maxHearts, previous.hp + previous.needles);
+        previous.needles = 0;
+      }
       return {
         id, x: x + 0.5, y: y + 0.5, dir: 'down',
         team: freeForAll ? id : Math.floor(id / 2),
@@ -192,8 +197,10 @@
       const { x, y } = at(p);
       if (p.trapped || !p.alive || bombBlocks(x, y) ||
           game.bombs.filter(b => b.owner === p.id).length >= p.capacity) return false;
-      const inSplash = game.blasts.some(b => b.x === x && b.y === y);
-      const bomb = { x, y, owner:p.id, power:p.power, timer:inSplash ? 0 : FUSE };
+      // Adventure chains bubbles when a wave arrives. Its lingering water can
+      // still hurt players, but it has already passed a newly planted bubble.
+      const instant = !encounter && game.blasts.some(b => b.x === x && b.y === y);
+      const bomb = { x, y, owner:p.id, power:p.power, timer:instant ? 0 : FUSE };
       for (const power of p.powers || []) bomb[power] = true;
       game.bombs.push(bomb);
       p.action = 'place';
@@ -569,7 +576,10 @@
         case 'power': p.power = Math.min(8, p.power + 1); break;
         case 'speed': p.speed = Math.min(5.6, p.speed + 0.42); break;
         case 'shield': p.shield = SHIELD_TIME; break;
-        case 'needle': p.needles++; break;
+        case 'needle':
+          if (encounter) p.hp = Math.min(p.maxHp, p.hp + 1);
+          else p.needles++;
+          break;
         default: return;
       }
       p.pickups[type]++;
@@ -611,7 +621,9 @@
           }
         } else {
           const pos = at(p);
-          const index = game.items.findIndex(item => item.x === pos.x && item.y === pos.y);
+          const leaveNeedle = encounter && p.hp >= p.maxHp;
+          const index = game.items.findIndex(item => item.x === pos.x && item.y === pos.y &&
+            !(leaveNeedle && item.type === 'needle'));
           if (index < 0) continue;
           const { type } = game.items.splice(index, 1)[0];
           collect(p, type);
