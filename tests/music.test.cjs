@@ -25,7 +25,8 @@ test('music follows played time, retries interrupted downloads and respects mute
     },
     async decodeAudioData(key) { return { key, duration: 42 }; },
   };
-  const music = browser.window.createBubbleMusic(context, 60);
+  const {createGame, FIRST_DROP} = require('../game.js');
+  const music = browser.window.createBubbleMusic(context, FIRST_DROP);
   async function deliver(name, ok = true) {
     const url = 'assets/music/' + name + '.mp3';
     const resolve = requests.get(url);
@@ -44,25 +45,37 @@ test('music follows played time, retries interrupted downloads and respects mute
   assert.equal(sources[0].offset, 5);
   assert.equal(sources[0].loop, true);
   assert.ok(gains[0].value > 0 && gains[0].value < 0.1);
-  music(true, 59, 65);
+  music(true, 29.99, 65);
   assert.equal(sources.length, 1);
   await deliver('rush', false); // The preload and the first transition can both hit an outage.
-  music(true, 60, 65);
+  music(true, 30 - 1e-12, 65);
   await deliver('rush', false);
   assert.ok(!sources[0].stopped);
   context.currentTime += 1;
-  music(true, 61, 65);
+  music(true, 31, 65);
   assert.equal(requests.size, 0);
   context.currentTime += 5;
-  music(true, 66, 65);
-  music(true, 66.1, 0);
+  music(true, 36, 65);
+  music(true, 36.1, 0);
   await deliver('rush');
   assert.equal(sources.length, 1);
   assert.ok(sources[0].stopped);
-  music(true, 67, 65);
+  music(true, 37, 65);
   await flush();
   assert.equal(sources[1].buffer.key, 'rush');
   assert.equal(sources[1].offset, 7);
-  music(false, 67, 65);
+  music(false, 37, 65);
   assert.ok(sources[1].stopped);
+
+  // Reuse the audio context across rounds, as the browser does.
+  for (const mode of ['battle','adventure']) {
+    const solo = createGame({mode,seats:[0]});
+    music(true, 30, 65, solo.rushAt);
+    await flush();
+    assert.equal(sources.at(-1).buffer.key, 'garden');
+    music(true, 60, 65, solo.rushAt);
+    await flush();
+    assert.equal(sources.at(-1).buffer.key, 'rush');
+    assert.equal(sources.at(-1).offset, 0);
+  }
 });

@@ -1865,6 +1865,11 @@ body[data-mode="adventure"] .board-viewport #board { max-width: 100%; }
           document.getElementById('loading-count').hidden = true;
           retry.hidden = false;
         }
+        // This parser-blocking script runs after the stylesheet. A failed CSS
+        // request can still expose an empty CSSStyleSheet in both major engines.
+        if (!getComputedStyle(document.documentElement).getPropertyValue('--paper')) {
+          failed('游戏界面样式未能载入，请重新载入。');
+        }
         splash.addEventListener('booterror', event => failed(event.detail));
         window.addEventListener('error', event => {
           if (!splash.hidden && (event.target instanceof HTMLScriptElement || event instanceof ErrorEvent)) {
@@ -2067,7 +2072,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         <p>被水柱击中后，角色会困在原地。有自救针时按放泡键脱身，队友碰到你也能救援。对手碰到或受困时间耗尽，角色就会出局。消灭其他队伍即可获胜。两分钟结束时，存活人数最多的一方获胜，并列则平局。</p>
         <h3>五种道具</h3>
         <div class="guide-items" id="guide-items"></div>
-        <p>开局满 60 秒时，音乐切换，第一批空投落地。此后每 10 秒会在空地投下 3 至 4 件物品。捡起金框道具可以强化角色，落下的蓝色水泡会沿十字方向爆开。</p>
+        <p>自由混战和组队对战开局满 30 秒（倒计时 1:30）时，音乐切换，第一批空投落地。此后每 5 秒空投一批水泡和道具，每批 3 至 4 件。金框道具可以捡，落下的蓝色水泡会沿十字方向爆开。单人练习在第 60 秒开始空投，之后每 10 秒一批。</p>
         <h3>泡泡冒险</h3>
         <p>在随机生成的大地图里，用水泡击退三波怪物。每位玩家带三颗红心出发，碰到怪物或自己的水柱会损失一颗。双人共用键盘合作，队友的水柱可以安全穿过。如果一人倒下，另一人撑过这波就能让队友带一颗心归队。</p>
         <p>前两波结束后，每人各选一种水泡能力，本局可以搭配两种。末波的花盆寄居蟹会沿爪印冲锋。引它撞墙，趁它露出肚皮时用水柱命中。</p>
@@ -2153,7 +2158,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     const distances = new Int16Array(width * height);
     const lureDistances = new Int16Array(width * height);
     const queue = new Uint16Array(width * height);
-    let routeIn = 0;
+    let firstCell, secondCell, lastBlockers;
     let haveLures = false;
 
     function spread(field, tail, limit) {
@@ -2173,15 +2178,23 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     // Spawn paths always lead to a player. Ordinary monsters also smell
     // leaves up to four passable tiles away, including around a corner.
     function routes() {
+      // Use the same paths for the same board even immediately after restoring
+      // a checkpoint. Only tile changes affect these fields, not sub-tile motion.
+      const first = playerCell(players[0]), second = playerCell(players[1]);
+      let blockers = '';
+      for (const b of game.bombs) {
+        blockers += (b.lure ? 'L' : 'B') + cell(b.x,b.y);
+        if (b.motion) blockers += ':' + cell(b.motion.fromX,b.motion.fromY) + ':' + cell(b.motion.toX,b.motion.toY);
+      }
+      for (const s of game.pushes) blockers += 'X' + cell(s.fromX,s.fromY);
+      if (first === firstCell && second === secondCell && blockers === lastBlockers) return;
+      firstCell = first;
+      secondCell = second;
+      lastBlockers = blockers;
       distances.fill(-1);
       let count = 0;
-      for (const player of players) {
-        if (!player.alive) continue;
-        const k = cell(Math.floor(player.x), Math.floor(player.y));
-        if (distances[k] === 0) continue;
-        queue[count++] = k;
-        distances[k] = 0;
-      }
+      if (first >= 0) { queue[count++] = first; distances[first] = 0; }
+      if (second >= 0 && second !== first) { queue[count++] = second; distances[second] = 0; }
       spread(distances, count, Infinity);
       count = 0;
       for (const b of game.bombs) {
@@ -2193,7 +2206,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       }
       haveLures = count > 0;
       if (haveLures) spread(lureDistances, count, 4);
-      routeIn = .2;
+    }
+
+    function playerCell(player) {
+      return player?.alive ? cell(Math.floor(player.x),Math.floor(player.y)) : -1;
     }
 
     function spawn() {
@@ -2385,7 +2401,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     }
 
     function update(dt) {
-      if ((routeIn -= dt) <= 0) routes();
+      routes();
       for (let i=game.monsters.length-1; i>=0; i--) {
         const m = game.monsters[i];
         // Water remains lethal for its entire visible lifetime, including
@@ -2417,9 +2433,6 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       if (game.result) { sound('end',game.result.outcome); return; }
       run.spawnIn = Math.max(0, run.spawnIn-dt);
       if (!run.spawnIn && run.spawned < run.waveTarget && game.monsters.length < run.wave + players.length + 1) {
-        // Verify the live route even if bubbles have closed a passage since
-        // the last movement search. A blocked spawn can retry after they pop.
-        routes();
         spawn();
         run.spawnIn = 1.9;
       }
@@ -2431,7 +2444,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       spawn();
       run.spawnIn = 2;
     }
-    return {update,hurt,nextWave};
+    return {update,hurt,nextWave,invalidateRoutes() { lastBlockers = null; }};
   }
 
   const api = {makeField,startEncounter,maxHearts};
@@ -2453,8 +2466,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   const RADIUS = 0.22;
   const PUSH_HOLD = 0.40;
   const PUSH_SLIDE = 0.18;
-  const FIRST_DROP = 60;
-  const DROP_INTERVAL = 10;
+  const FIRST_DROP = 30;
   const DIRECTIONS = [
     { x: 1, y: 0, name: 'right' },
     { x: 0, y: 1, name: 'down' },
@@ -2547,12 +2559,13 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     else if (adventure) seats = humanSeats.includes(1) ? [0,1] : [0];
     else seats = [0,1,2,3].filter(id => mode === 'teams' || id === 0 || humanSeats.includes(id) || botSeats.includes(id));
     const practice = !adventure && seats.length === 1;
+    const dropInterval = practice ? 10 : 5;
     const freeForAll = mode === 'battle';
     const game = {
       countdown: practice || options.countdown === 0 ? 0 : 3,
       timeLeft: practice || adventure ? null : ROUND_TIME, result: null, bombs: [], blasts: [], items: [], pushes: [],
       stats: { elapsed: 0, kos: 0, rescues: 0, crates: 0, items: 0 },
-      ...saved, mode, map, update,
+      ...saved, mode, map, update, rushAt: practice || adventure ? 60 : FIRST_DROP,
       randomState: (saved?.randomState ?? options.seed ?? Math.floor(Math.random() * 0x100000000)) >>> 0,
     };
     // Mulberry32 uses one serializable uint32. Every subsequent bot decision
@@ -2720,6 +2733,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         if (!isCrate(tiles[blast.y][blast.x])) continue;
         blast.broken = tiles[blast.y][blast.x];
         tiles[blast.y][blast.x] = '.';
+        encounter?.invalidateRoutes();
         if (blast.owner != null) bySeat.get(blast.owner).crates++;
         if (blast.owner === 0) game.stats.crates++;
         if (random() < 0.52) {
@@ -3083,6 +3097,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       const previousElapsed = game.stats.elapsed;
       if (practice || encounter) game.stats.elapsed += dt;
       else {
+        // Stop fuses, trap timers and movement at the actual match deadline.
+        dt = Math.min(dt, game.timeLeft);
         game.timeLeft = Math.max(0, game.timeLeft - dt);
         game.stats.elapsed = ROUND_TIME - game.timeLeft;
       }
@@ -3129,8 +3145,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       resolveContacts();
       if (encounter) { encounter.update(dt); return; }
       finishRound();
-      const landedAt = Math.floor((game.stats.elapsed + 1e-8) / DROP_INTERVAL) * DROP_INTERVAL;
-      if (!game.result && landedAt >= FIRST_DROP && previousElapsed + 1e-8 < landedAt &&
+      const landedAt = Math.floor((game.stats.elapsed + 1e-8) / dropInterval) * dropInterval;
+      if (!game.result && landedAt >= game.rushAt && previousElapsed + 1e-8 < landedAt &&
           (practice || landedAt < ROUND_TIME)) dropSupplies(landedAt);
     }
 
@@ -3185,10 +3201,15 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   };
   const systemCells = { smile: 0, volume: 1, mute: 2, gear: 3, pause: 4, expand: 5, shrink: 6 };
   let atlas, systemAtlas, countdownAtlas;
+  const controls = ['hud-panels','hud-action','hud-dpad'].map(async name => {
+    const image = await window.loadBubblePNG('assets/art/' + name + '.png');
+    document.documentElement.style.setProperty('--' + name, 'url("' + image.src + '")');
+  });
   const ready = Promise.all([
     window.loadBubblePNG('assets/art/hud-icons.png'),
     window.loadBubblePNG('assets/art/hud-system.png'),
-    window.loadBubblePNG('assets/art/hud-countdown.png')
+    window.loadBubblePNG('assets/art/hud-countdown.png'),
+    ...controls,
   ]).then(images => { [atlas, systemAtlas, countdownAtlas] = images; });
   function countdown(canvas, cue) {
     const frame = cue === 'GO!' ? 3 : 3 - Number(cue);
@@ -3213,10 +3234,6 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     }
     canvas.width = canvas.height = 32;
     canvas.getContext('2d').drawImage(systemAtlas, key * 32, 0, 32, 32, 0, 0, 32, 32);
-  }
-  for (const name of ['hud-panels','hud-action','hud-dpad']) {
-    const source=window.BubbleAssetURL('assets/art/'+name+'.png');
-    document.documentElement.style.setProperty('--'+name,'url("'+source+'")');
   }
   document.querySelector('[data-game-logo]').src = window.BubbleAssetURL('assets/art/hud-logo.png');
   window.HudArt = { ready, draw, icon, countdown };
@@ -3784,6 +3801,13 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     const time = options.reducedMotion ? 0 : options.time || 0;
     const X = x => Math.round(left + x * tw);
     const Y = y => Math.round(top + y * th);
+    for (const item of game.items) {
+      const bob = options.reducedMotion ? 0 : Math.round(Math.sin(time * 3 + item.x) * 1.4);
+      const lift = dropLift(item, game.stats.elapsed, options.reducedMotion);
+      objects.item(ctx, item.type, X(item.x + 0.5) - 23, Y(item.y + 0.5) - 26, 46, true, lift - bob);
+    }
+    // A pickup can share the exact tile the hermit will charge or an echo
+    // will hit. Keep its warning visible above the opaque badge.
     for (const echo of game.echoes || []) {
       for (const cell of echo.cells) objects.echoTrace(ctx, cell.edges, X(cell.x), Y(cell.y), tw, th);
     }
@@ -3794,11 +3818,6 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         const ahead = m.dir === 'right' ? dx : m.dir === 'left' ? -dx : m.dir === 'up' ? -dy : dy;
         if (ahead > 0) objects.clawPrint(ctx, m.dir, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion);
       }
-    }
-    for (const item of game.items) {
-      const bob = options.reducedMotion ? 0 : Math.round(Math.sin(time * 3 + item.x) * 1.4);
-      const lift = dropLift(item, game.stats.elapsed, options.reducedMotion);
-      objects.item(ctx, item.type, X(item.x + 0.5) - 23, Y(item.y + 0.5) - 26, 46, true, lift - bob);
     }
     const objectsByRow = [];
     const firstX = view ? Math.max(1, Math.floor((view.x - left) / tw) - 1) : 1;
@@ -3908,15 +3927,15 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
       active = null;
     }
 
-    return function update(playing, roundTime, volume) {
-      const track = playing && volume > 0 ? (roundTime >= firstDrop ? 'rush' : 'garden') : null;
-      elapsed = track === 'rush' ? roundTime - firstDrop : roundTime;
+    return function update(playing, roundTime, volume, rushAt = firstDrop) {
+      const track = playing && volume > 0 ? (roundTime + 1e-8 >= rushAt ? 'rush' : 'garden') : null;
+      elapsed = track === 'rush' ? roundTime - rushAt : roundTime;
       if (volume !== level) {
         level = volume;
         // The music sits below the short, louder item and water cues.
         master.gain.setTargetAtTime(0.12 * volume / 100, context.currentTime, 0.025);
       }
-      if (track === 'garden' && roundTime >= firstDrop - 10 && !preloadedRush) {
+      if (track === 'garden' && roundTime >= rushAt - 10 && !preloadedRush) {
         preloadedRush = true;
         load('rush').catch(() => buffers.delete('rush'));
       }
@@ -4075,7 +4094,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   function syncMusic() {
     const playing = phase === 'playing' && !game?.countdown && !game?.adventure?.draft && !document.hidden &&
       soundEnabled && audio?.state === 'running';
-    music?.(playing, game?.stats.elapsed || 0, soundEnabled ? volume : 0);
+    music?.(playing, game?.stats.elapsed || 0, soundEnabled ? volume : 0, game?.rushAt);
   }
 
   function playSound(event, id) {
@@ -4445,14 +4464,14 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     $('play-open').focus({preventScroll:true});
   }
   function openPanel(id) {
-    const panel=$(id), previous=document.querySelector('dialog[open]');
-    if(previous===panel)return;
+    const panel=$(id);
+    if(panel.open)return;
     clearInput();
     if(phase==='playing'){pause();resumeAfterPanels=true;}
-    if(previous)previous.close();
     panel.showModal();
   }
-  function openHelp(){
+  function openHelp(event){
+    event.currentTarget.focus({preventScroll:true});
     $('guide-keys').textContent=sharedKeyboard()
       ? duoInstructions()+'Esc 暂停或继续。'
       : '用方向键或 WASD 移动，空格放泡或用自救针，Esc 暂停。触屏用左侧十字键移动，右手同时放泡。';
@@ -4469,7 +4488,9 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     const text=document.createElement('span'), label=document.createElement('b'), hint=document.createElement('small');
     label.textContent=name;hint.textContent=description;text.append(label,hint);
     button.append(art,text);$('power-options').append(button);
-    button.addEventListener('click',()=>{
+    button.addEventListener('click',event=>{
+      // The next seat picks from the same three buttons after the first click.
+      if(event.detail>1)return;
       const seat=game.adventure?.draft?.pending[0];
       if(!game.choosePower(seat,power))return;
       playSound('item',seat);
@@ -4653,10 +4674,12 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     paint(game.stats.elapsed);
   });
   const closeEmotes=()=>{$('emote-menu').hidden=true;$('emote-toggle').setAttribute('aria-expanded','false');};
+  const focusAfterEmotes=()=>$(phase==='playing'?'board':'emote-toggle').focus({preventScroll:true});
   $('emote-toggle').addEventListener('click',()=>{
     const menu=$('emote-menu');menu.hidden=!menu.hidden;
     $('emote-toggle').setAttribute('aria-expanded',String(!menu.hidden));
     if(!menu.hidden)menu.firstChild.focus({preventScroll:true});
+    else focusAfterEmotes();
   });
   document.addEventListener('click',event=>{if(!event.target.closest('.emote-tool'))closeEmotes();});
   for(const [id,label] of Object.entries(emoticons)) {
@@ -4664,7 +4687,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     const symbol=document.createElement('canvas');symbol.setAttribute('aria-hidden','true');
     icon(symbol,id);button.append(symbol,document.createTextNode(label));
     button.addEventListener('click',()=>{
-      closeEmotes();$('board').focus({preventScroll:true});
+      closeEmotes();focusAfterEmotes();
       if(performance.now()-lastEmoteAt<1200)return;
       lastEmoteAt=performance.now();
       showEmote({seat:0,id});
@@ -4755,7 +4778,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
 
   window.addEventListener('keydown',e=>{
     if(e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || document.querySelector('dialog[open]'))return;
-    if(!$('emote-menu').hidden && e.code==='Escape'){e.preventDefault();closeEmotes();$('emote-toggle').focus();return;}
+    if(!$('emote-menu').hidden && e.code==='Escape'){e.preventDefault();closeEmotes();focusAfterEmotes();return;}
     if(e.code==='Escape' && (phase==='playing'||phase==='paused')){e.preventDefault();if(!e.repeat){if(phase==='playing')pause();else resume();}return;}
     if(phase!=='playing')return;
     if(e.target.closest?.('input,textarea,select,[contenteditable="true"]'))return;

@@ -75,11 +75,12 @@ async function exercise(browser, url, duo) {
     assert.equal(await page.evaluate(()=>round.adventure.wave),2);
     await finishMinions();
     assert(await dialog.locator('[data-power="echo"]').isDisabled());
-    await dialog.locator('[data-power="roll"]').click();
     if(duo) {
+      await dialog.locator('[data-power="roll"]').dblclick();
+      assert(await dialog.isVisible(),'One double click may only pick a skill for P1');
       assert(await dialog.locator('[data-power="lure"]').isDisabled());
       await dialog.locator('[data-power="echo"]').click();
-    }
+    } else await dialog.locator('[data-power="roll"]').tap();
     assert.equal(await page.evaluate(()=>round.adventure.wave),3);
     await finishMinions();
 

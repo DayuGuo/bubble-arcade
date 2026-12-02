@@ -39,6 +39,32 @@ async function run() {
     await host.mouse.click(box.x-10,box.y+12);
     await chooser.waitFor({state:'hidden'});
 
+    await host.evaluate(()=>{
+      const create=BubbleGame.createGame;
+      BubbleGame.createGame=options=>(window.dialogRound=create(options));
+    });
+    await host.locator('#play-open').click();
+    await host.locator('#play-bots').selectOption('0');
+    await host.locator('#play-start').click();
+    await host.locator('#preferences').click();
+    const help=host.locator('#pref-dialog [data-help]');
+    await help.focus();
+    await help.press('Enter');
+    await host.locator('#guide-dialog').waitFor({state:'visible'});
+    await host.keyboard.press('Escape');
+    await host.locator('#guide-dialog').waitFor({state:'hidden'});
+    assert(await host.locator('#pref-dialog').isVisible(),'Closing the guide returns to settings');
+    assert.equal(await host.locator('body').getAttribute('data-phase'),'paused');
+    assert(await help.evaluate(el=>el===document.activeElement));
+    await host.locator('[data-close="pref-dialog"]').click();
+    await host.waitForFunction(()=>document.body.dataset.phase==='playing');
+    await host.locator('#emote-toggle').click();
+    await host.keyboard.press('Escape');
+    assert(await host.locator('#board').evaluate(el=>el===document.activeElement));
+    await host.keyboard.press('Space');
+    await host.waitForFunction(()=>dialogRound.bombs.length===1);
+    assert(await host.locator('#emote-menu').isHidden());
+
     await guest.goto(origin);
     await guest.locator('#map-open').click();
     const guestChooser = guest.locator('#map-dialog');
@@ -47,7 +73,7 @@ async function run() {
     await guestChooser.locator('[data-map="reef"]').click();
     await guestChooser.waitFor({state:'hidden'});
     assert.equal(await guest.locator('#map-name').textContent(),'珊瑚浅滩');
-    console.log(engine.name()+': nine map previews, focus return, desktop and touch map selection');
+    console.log(engine.name()+': map selection, nested guide pause and keyboard focus after emotes');
   } finally {
     await browser?.close();
     server.kill();

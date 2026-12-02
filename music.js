@@ -32,15 +32,15 @@
       active = null;
     }
 
-    return function update(playing, roundTime, volume) {
-      const track = playing && volume > 0 ? (roundTime >= firstDrop ? 'rush' : 'garden') : null;
-      elapsed = track === 'rush' ? roundTime - firstDrop : roundTime;
+    return function update(playing, roundTime, volume, rushAt = firstDrop) {
+      const track = playing && volume > 0 ? (roundTime + 1e-8 >= rushAt ? 'rush' : 'garden') : null;
+      elapsed = track === 'rush' ? roundTime - rushAt : roundTime;
       if (volume !== level) {
         level = volume;
         // The music sits below the short, louder item and water cues.
         master.gain.setTargetAtTime(0.12 * volume / 100, context.currentTime, 0.025);
       }
-      if (track === 'garden' && roundTime >= firstDrop - 10 && !preloadedRush) {
+      if (track === 'garden' && roundTime >= rushAt - 10 && !preloadedRush) {
         preloadedRush = true;
         load('rush').catch(() => buffers.delete('rush'));
       }

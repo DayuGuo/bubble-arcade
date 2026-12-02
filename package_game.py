@@ -58,7 +58,8 @@ def build():
         single.write_text(standalone, encoding='utf-8')
         with ZipFile(staging / ARCHIVE, 'w') as archive:
             for name in files:
-                info = ZipInfo(name)
+                # Static hosts use extracted file dates to revalidate cached assets.
+                info = ZipInfo.from_file(ROOT / name, arcname=name, strict_timestamps=False)
                 info.create_system = 3
                 info.external_attr = 0o100644 << 16
                 archive.writestr(info, (ROOT / name).read_bytes(), compress_type=ZIP_DEFLATED)

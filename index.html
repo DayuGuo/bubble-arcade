@@ -36,6 +36,11 @@
           document.getElementById('loading-count').hidden = true;
           retry.hidden = false;
         }
+        // This parser-blocking script runs after the stylesheet. A failed CSS
+        // request can still expose an empty CSSStyleSheet in both major engines.
+        if (!getComputedStyle(document.documentElement).getPropertyValue('--paper')) {
+          failed('游戏界面样式未能载入，请重新载入。');
+        }
         splash.addEventListener('booterror', event => failed(event.detail));
         window.addEventListener('error', event => {
           if (!splash.hidden && (event.target instanceof HTMLScriptElement || event instanceof ErrorEvent)) {
@@ -216,7 +221,7 @@
         <p>被水柱击中后，角色会困在原地。有自救针时按放泡键脱身，队友碰到你也能救援。对手碰到或受困时间耗尽，角色就会出局。消灭其他队伍即可获胜。两分钟结束时，存活人数最多的一方获胜，并列则平局。</p>
         <h3>五种道具</h3>
         <div class="guide-items" id="guide-items"></div>
-        <p>开局满 60 秒时，音乐切换，第一批空投落地。此后每 10 秒会在空地投下 3 至 4 件物品。捡起金框道具可以强化角色，落下的蓝色水泡会沿十字方向爆开。</p>
+        <p>自由混战和组队对战开局满 30 秒（倒计时 1:30）时，音乐切换，第一批空投落地。此后每 5 秒空投一批水泡和道具，每批 3 至 4 件。金框道具可以捡，落下的蓝色水泡会沿十字方向爆开。单人练习在第 60 秒开始空投，之后每 10 秒一批。</p>
         <h3>泡泡冒险</h3>
         <p>在随机生成的大地图里，用水泡击退三波怪物。每位玩家带三颗红心出发，碰到怪物或自己的水柱会损失一颗。双人共用键盘合作，队友的水柱可以安全穿过。如果一人倒下，另一人撑过这波就能让队友带一颗心归队。</p>
         <p>前两波结束后，每人各选一种水泡能力，本局可以搭配两种。末波的花盆寄居蟹会沿爪印冲锋。引它撞墙，趁它露出肚皮时用水柱命中。</p>

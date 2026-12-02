@@ -40,3 +40,34 @@ test('art cache addresses match the bytes and web scripts revalidate across enco
   }
   assert.equal((await fetch(origin+'server.cjs')).status, 404);
 });
+
+test('updating the offline page mid-download keeps the body and validator on the same version', async t => {
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'bubble-site-'));
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  fs.mkdirSync(path.join(root,'assets/music'), {recursive:true});
+  fs.mkdirSync(path.join(root,'assets/art'));
+  for (const track of ['garden','rush']) fs.writeFileSync(path.join(root,'assets/music',track+'.mp3'),'');
+  const file = '泡泡大作战.html', current = path.join(root,file), staged = path.join(root,'next.html');
+  fs.writeFileSync(current,'round-one');
+  fs.utimesSync(current,new Date(1600000000000),new Date(1600000000000));
+  fs.writeFileSync(staged,'round-two');
+  const serve = loadStatic(root,[]);
+  const server = http.createServer((req,res) => {
+    // The packager publishes by renaming the new file over the previous one.
+    const writeHead = res.writeHead;
+    res.writeHead = function (...args) {
+      if (fs.existsSync(staged)) fs.renameSync(staged,current);
+      return writeHead.apply(this,args);
+    };
+    serve(req,res,file).catch(err=>res.destroy(err));
+  });
+  server.listen(0,'127.0.0.1');
+  t.after(() => {server.closeAllConnections(); server.close();});
+  await once(server,'listening');
+  const url = 'http://127.0.0.1:'+server.address().port;
+  const first = await fetch(url);
+  assert.equal(await first.text(),'round-one');
+  const second = await fetch(url,{headers:{'If-None-Match':first.headers.get('etag')}});
+  assert.equal(second.status,200);
+  assert.equal(await second.text(),'round-two');
+});

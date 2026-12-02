@@ -137,3 +137,13 @@ test('survivors tie at timeout and simultaneous total elimination is a draw', ()
   wiped.update(0.05);
   assert.deepEqual(wiped.players.map(p => outcomeFor(wiped, p.id)), Array(4).fill('draw'));
 });
+
+test('a long final frame cannot eliminate a survivor after the round deadline', () => {
+  const game = createGame({mode:'battle', seats:[0,1], seed:1, countdown:0});
+  game.timeLeft = .008;
+  game.players[0].trapped = .018;
+  game.update(.030);
+  assert.equal(game.players[0].alive,true);
+  assert.ok(Math.abs(game.players[0].trapped - .010) < 1e-9);
+  assert.deepEqual(game.result,{outcome:'draw',winner:null});
+});

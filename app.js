@@ -124,7 +124,7 @@
   function syncMusic() {
     const playing = phase === 'playing' && !game?.countdown && !game?.adventure?.draft && !document.hidden &&
       soundEnabled && audio?.state === 'running';
-    music?.(playing, game?.stats.elapsed || 0, soundEnabled ? volume : 0);
+    music?.(playing, game?.stats.elapsed || 0, soundEnabled ? volume : 0, game?.rushAt);
   }
 
   function playSound(event, id) {
@@ -494,14 +494,14 @@
     $('play-open').focus({preventScroll:true});
   }
   function openPanel(id) {
-    const panel=$(id), previous=document.querySelector('dialog[open]');
-    if(previous===panel)return;
+    const panel=$(id);
+    if(panel.open)return;
     clearInput();
     if(phase==='playing'){pause();resumeAfterPanels=true;}
-    if(previous)previous.close();
     panel.showModal();
   }
-  function openHelp(){
+  function openHelp(event){
+    event.currentTarget.focus({preventScroll:true});
     $('guide-keys').textContent=sharedKeyboard()
       ? duoInstructions()+'Esc 暂停或继续。'
       : '用方向键或 WASD 移动，空格放泡或用自救针，Esc 暂停。触屏用左侧十字键移动，右手同时放泡。';
@@ -518,7 +518,9 @@
     const text=document.createElement('span'), label=document.createElement('b'), hint=document.createElement('small');
     label.textContent=name;hint.textContent=description;text.append(label,hint);
     button.append(art,text);$('power-options').append(button);
-    button.addEventListener('click',()=>{
+    button.addEventListener('click',event=>{
+      // The next seat picks from the same three buttons after the first click.
+      if(event.detail>1)return;
       const seat=game.adventure?.draft?.pending[0];
       if(!game.choosePower(seat,power))return;
       playSound('item',seat);
@@ -702,10 +704,12 @@
     paint(game.stats.elapsed);
   });
   const closeEmotes=()=>{$('emote-menu').hidden=true;$('emote-toggle').setAttribute('aria-expanded','false');};
+  const focusAfterEmotes=()=>$(phase==='playing'?'board':'emote-toggle').focus({preventScroll:true});
   $('emote-toggle').addEventListener('click',()=>{
     const menu=$('emote-menu');menu.hidden=!menu.hidden;
     $('emote-toggle').setAttribute('aria-expanded',String(!menu.hidden));
     if(!menu.hidden)menu.firstChild.focus({preventScroll:true});
+    else focusAfterEmotes();
   });
   document.addEventListener('click',event=>{if(!event.target.closest('.emote-tool'))closeEmotes();});
   for(const [id,label] of Object.entries(emoticons)) {
@@ -713,7 +717,7 @@
     const symbol=document.createElement('canvas');symbol.setAttribute('aria-hidden','true');
     icon(symbol,id);button.append(symbol,document.createTextNode(label));
     button.addEventListener('click',()=>{
-      closeEmotes();$('board').focus({preventScroll:true});
+      closeEmotes();focusAfterEmotes();
       if(performance.now()-lastEmoteAt<1200)return;
       lastEmoteAt=performance.now();
       showEmote({seat:0,id});
@@ -804,7 +808,7 @@
 
   window.addEventListener('keydown',e=>{
     if(e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || document.querySelector('dialog[open]'))return;
-    if(!$('emote-menu').hidden && e.code==='Escape'){e.preventDefault();closeEmotes();$('emote-toggle').focus();return;}
+    if(!$('emote-menu').hidden && e.code==='Escape'){e.preventDefault();closeEmotes();focusAfterEmotes();return;}
     if(e.code==='Escape' && (phase==='playing'||phase==='paused')){e.preventDefault();if(!e.repeat){if(phase==='playing')pause();else resume();}return;}
     if(phase!=='playing')return;
     if(e.target.closest?.('input,textarea,select,[contenteditable="true"]'))return;

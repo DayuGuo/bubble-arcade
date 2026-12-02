@@ -7,10 +7,15 @@
   };
   const systemCells = { smile: 0, volume: 1, mute: 2, gear: 3, pause: 4, expand: 5, shrink: 6 };
   let atlas, systemAtlas, countdownAtlas;
+  const controls = ['hud-panels','hud-action','hud-dpad'].map(async name => {
+    const image = await window.loadBubblePNG('assets/art/' + name + '.png');
+    document.documentElement.style.setProperty('--' + name, 'url("' + image.src + '")');
+  });
   const ready = Promise.all([
     window.loadBubblePNG('assets/art/hud-icons.png'),
     window.loadBubblePNG('assets/art/hud-system.png'),
-    window.loadBubblePNG('assets/art/hud-countdown.png')
+    window.loadBubblePNG('assets/art/hud-countdown.png'),
+    ...controls,
   ]).then(images => { [atlas, systemAtlas, countdownAtlas] = images; });
   function countdown(canvas, cue) {
     const frame = cue === 'GO!' ? 3 : 3 - Number(cue);
@@ -35,10 +40,6 @@
     }
     canvas.width = canvas.height = 32;
     canvas.getContext('2d').drawImage(systemAtlas, key * 32, 0, 32, 32, 0, 0, 32, 32);
-  }
-  for (const name of ['hud-panels','hud-action','hud-dpad']) {
-    const source=window.BubbleAssetURL('assets/art/'+name+'.png');
-    document.documentElement.style.setProperty('--'+name,'url("'+source+'")');
   }
   document.querySelector('[data-game-logo]').src = window.BubbleAssetURL('assets/art/hud-logo.png');
   window.HudArt = { ready, draw, icon, countdown };

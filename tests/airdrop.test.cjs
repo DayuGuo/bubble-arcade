@@ -7,40 +7,54 @@ const cells = game => [...game.bombs, ...game.items];
 const wave = (game, time) => cells(game).filter(cell => cell.landedAt === time);
 const pos = cell => [cell.x, cell.y].join(',');
 
-test('waves follow played time at 60, 70, … seconds, including practice but excluding countdown and results', () => {
-  for (const seats of [[0,1,2,3], [0]]) {
+for (const {name, mode, seats, first, interval, last} of [
+  {name:'free-for-all', mode:'battle', seats:[0,1,2,3], first:30, interval:5, last:115},
+  {name:'2v2', mode:'teams', seats:[0,1,2,3], first:30, interval:5, last:115},
+  {name:'practice', mode:'battle', seats:[0], first:60, interval:10, last:130},
+]) {
+  test(`${name} starts supply drops at ${first}s of play, then drops every ${interval}s`, () => {
     const drops = [];
-    const game = createGame({ mode:'battle', seats, seed: 4, sound(event) {
+    const game = createGame({ mode, seats, seed: 4, sound(event) {
       if (event === 'airdrop') drops.push(Math.round(game.stats.elapsed));
     } });
     for (const p of game.players) p.immune = 200;
-    game.update(game.countdown + 59.99);
+    game.update(game.countdown + first - 0.01);
     assert.equal(cells(game).some(cell => cell.landedAt != null), false);
-    const last = seats.length === 1 ? 130 : 110;
-    for (let at = 60; at <= last; at += 10) {
+    for (let at = first; at <= last; at += interval) {
+      assert.equal(drops.length, (at - first) / interval);
       game.update(0.01);
       const landed = wave(game, at);
       assert.ok([3, 4].includes(landed.length), at);
       assert.equal(new Set(landed.map(pos)).size, landed.length);
       assert.ok(landed.some(cell => cell.owner === null && cell.timer === 2.45 && cell.power === 2));
       assert.ok(landed.some(cell => itemTypes.includes(cell.type)));
-      game.update(9.99);
+      game.update(interval - 0.01);
     }
-    if (seats.length === 4) {
+    if (game.timeLeft !== null) {
       game.update(1);
       assert.ok(game.result);
       assert.equal(wave(game, ROUND_TIME).length, 0);
       game.update(20);
     }
-    assert.deepEqual(drops, Array.from({length: (last - 60) / 10 + 1}, (_, i) => 60 + i * 10));
-  }
+    assert.deepEqual(drops, Array.from({length: (last - first) / interval + 1}, (_, i) => first + i * interval));
+  });
+}
+
+test('adventure receives no arena drops on either schedule', () => {
+  const game = createGame({mode:'adventure', seed:4, countdown:0, sound(event) {
+    assert.notEqual(event, 'airdrop');
+  }});
+  game.players[0].immune = 200;
+  game.update(75);
+  assert.ok(game.stats.elapsed > 74.99);
+  assert.equal(cells(game).some(cell => cell.landedAt != null), false);
 });
 
 test('drop locations are unique free cells, share the seeded RNG and survive a saved checkpoint', () => {
   const patterns = new Set(), counts = new Set();
   for (const [seed, map] of mapIds.entries()) {
     const game = createGame({ mode: 'battle', seats:[0,1,2,3], map, countdown: 0, seed });
-    game.update(59.99);
+    game.update(29.99);
     const forbidden = new Set(game.items.map(pos));
     for (const p of game.players) forbidden.add([Math.floor(p.x), Math.floor(p.y)].join(','));
     game.bombs.push({x: 2, y: 1, owner: 0, power: 2, timer: 10});
@@ -50,7 +64,7 @@ test('drop locations are unique free cells, share the seeded RNG and survive a s
     game.update(1 / 30);
     before.update(1 / 30);
     assert.deepEqual(snapshot(before), snapshot(game));
-    const landed = wave(game, 60);
+    const landed = wave(game, 30);
     for (const cell of landed) {
       assert.equal(game.tiles[cell.y][cell.x], '.');
       assert.ok(!forbidden.has(pos(cell)));

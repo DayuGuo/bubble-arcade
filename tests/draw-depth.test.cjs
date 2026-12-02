@@ -44,6 +44,7 @@ function drawScene(tile, player, pushes=[], monsters=[], effects={}) {
       drawMonster(_ctx,m,x,feet){records.push({name:'monster',id:m.id,x,feet});},
     },
     BubbleObjects:{
+      item(_ctx,type){records.push({name:'item',type});},
       prop(_ctx,name){records.push({name});},
       actorShadow(_ctx,_id,x,y){records.push({name:'feet',x,y});},
       shell(_ctx,x,y){records.push({name:'shell',x,y});},
@@ -97,8 +98,9 @@ test('monsters use player ground coordinates and walk in front of or behind the 
 test('echo lanes and crab tracks paint the affected tiles under actors, and omit passed charge tiles',()=>{
   const m={id:4,kind:'hermit',x:2.8,y:3.5,phase:'charge',phaseTime:.3,dir:'right',
     trail:[{x:2,y:3},{x:3,y:3},{x:4,y:3}]};
-  const paint=drawScene('.', {}, [], [m], {echoes:[{cells:[{x:4,y:3,edges:4}]}]});
-  assert.deepEqual(paint.slice(0,3),[
+  const paint=drawScene('.', {}, [], [m], {items:[{type:'shield',x:4,y:3}],echoes:[{cells:[{x:4,y:3,edges:4}]}]});
+  assert.deepEqual(paint.slice(0,4),[
+    {name:'item',type:'shield'},
     {name:'echo',edges:4,x:368,y:236},
     {name:'track',dir:'right',x:304,y:236},
     {name:'track',dir:'right',x:368,y:236},

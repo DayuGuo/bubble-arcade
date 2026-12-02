@@ -212,3 +212,17 @@ test('after the last human is out, remaining computers decide the FFA or team re
     assert.equal(outcomeFor(game,0),mode === 'teams' ? 'win' : 'lose');
   }
 });
+
+test('chasing monsters take the same routes after restoring a moving-player checkpoint', () => {
+  const game = createGame({mode:'adventure',countdown:0,seed:0});
+  const input = frame => [{dx:frame%44>20 ? 1 : 0, dy:frame%44>20 ? 0 : 1, drop:frame%20===4}];
+  for (let frame=0; frame<76; frame++) game.update(1/30,input(frame));
+  const resumed = createGame({snapshot:game});
+  for (let frame=76; frame<400; frame++) {
+    game.update(1/30,input(frame));
+    resumed.update(1/30,input(frame));
+  }
+  assert.deepEqual(resumed.monsters,game.monsters);
+  assert.deepEqual(resumed.players,game.players);
+  assert.deepEqual(resumed.adventure,game.adventure);
+});

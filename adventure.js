@@ -38,7 +38,7 @@
     const distances = new Int16Array(width * height);
     const lureDistances = new Int16Array(width * height);
     const queue = new Uint16Array(width * height);
-    let routeIn = 0;
+    let firstCell, secondCell, lastBlockers;
     let haveLures = false;
 
     function spread(field, tail, limit) {
@@ -58,15 +58,23 @@
     // Spawn paths always lead to a player. Ordinary monsters also smell
     // leaves up to four passable tiles away, including around a corner.
     function routes() {
+      // Use the same paths for the same board even immediately after restoring
+      // a checkpoint. Only tile changes affect these fields, not sub-tile motion.
+      const first = playerCell(players[0]), second = playerCell(players[1]);
+      let blockers = '';
+      for (const b of game.bombs) {
+        blockers += (b.lure ? 'L' : 'B') + cell(b.x,b.y);
+        if (b.motion) blockers += ':' + cell(b.motion.fromX,b.motion.fromY) + ':' + cell(b.motion.toX,b.motion.toY);
+      }
+      for (const s of game.pushes) blockers += 'X' + cell(s.fromX,s.fromY);
+      if (first === firstCell && second === secondCell && blockers === lastBlockers) return;
+      firstCell = first;
+      secondCell = second;
+      lastBlockers = blockers;
       distances.fill(-1);
       let count = 0;
-      for (const player of players) {
-        if (!player.alive) continue;
-        const k = cell(Math.floor(player.x), Math.floor(player.y));
-        if (distances[k] === 0) continue;
-        queue[count++] = k;
-        distances[k] = 0;
-      }
+      if (first >= 0) { queue[count++] = first; distances[first] = 0; }
+      if (second >= 0 && second !== first) { queue[count++] = second; distances[second] = 0; }
       spread(distances, count, Infinity);
       count = 0;
       for (const b of game.bombs) {
@@ -78,7 +86,10 @@
       }
       haveLures = count > 0;
       if (haveLures) spread(lureDistances, count, 4);
-      routeIn = .2;
+    }
+
+    function playerCell(player) {
+      return player?.alive ? cell(Math.floor(player.x),Math.floor(player.y)) : -1;
     }
 
     function spawn() {
@@ -270,7 +281,7 @@
     }
 
     function update(dt) {
-      if ((routeIn -= dt) <= 0) routes();
+      routes();
       for (let i=game.monsters.length-1; i>=0; i--) {
         const m = game.monsters[i];
         // Water remains lethal for its entire visible lifetime, including
@@ -302,9 +313,6 @@
       if (game.result) { sound('end',game.result.outcome); return; }
       run.spawnIn = Math.max(0, run.spawnIn-dt);
       if (!run.spawnIn && run.spawned < run.waveTarget && game.monsters.length < run.wave + players.length + 1) {
-        // Verify the live route even if bubbles have closed a passage since
-        // the last movement search. A blocked spawn can retry after they pop.
-        routes();
         spawn();
         run.spawnIn = 1.9;
       }
@@ -316,7 +324,7 @@
       spawn();
       run.spawnIn = 2;
     }
-    return {update,hurt,nextWave};
+    return {update,hurt,nextWave,invalidateRoutes() { lastBlockers = null; }};
   }
 
   const api = {makeField,startEncounter,maxHearts};

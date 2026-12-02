@@ -11,6 +11,7 @@ jobs:
           persist-credentials: false
       - run: node --test tests/*.test.cjs
       - run: |
+          python3 -m unittest discover -s tests
           python3 package_game.py
           git diff --exit-code -- 泡泡大作战.html
       - name: Install Chromium

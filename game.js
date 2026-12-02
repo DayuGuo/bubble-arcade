@@ -10,8 +10,7 @@
   const RADIUS = 0.22;
   const PUSH_HOLD = 0.40;
   const PUSH_SLIDE = 0.18;
-  const FIRST_DROP = 60;
-  const DROP_INTERVAL = 10;
+  const FIRST_DROP = 30;
   const DIRECTIONS = [
     { x: 1, y: 0, name: 'right' },
     { x: 0, y: 1, name: 'down' },
@@ -104,12 +103,13 @@
     else if (adventure) seats = humanSeats.includes(1) ? [0,1] : [0];
     else seats = [0,1,2,3].filter(id => mode === 'teams' || id === 0 || humanSeats.includes(id) || botSeats.includes(id));
     const practice = !adventure && seats.length === 1;
+    const dropInterval = practice ? 10 : 5;
     const freeForAll = mode === 'battle';
     const game = {
       countdown: practice || options.countdown === 0 ? 0 : 3,
       timeLeft: practice || adventure ? null : ROUND_TIME, result: null, bombs: [], blasts: [], items: [], pushes: [],
       stats: { elapsed: 0, kos: 0, rescues: 0, crates: 0, items: 0 },
-      ...saved, mode, map, update,
+      ...saved, mode, map, update, rushAt: practice || adventure ? 60 : FIRST_DROP,
       randomState: (saved?.randomState ?? options.seed ?? Math.floor(Math.random() * 0x100000000)) >>> 0,
     };
     // Mulberry32 uses one serializable uint32. Every subsequent bot decision
@@ -277,6 +277,7 @@
         if (!isCrate(tiles[blast.y][blast.x])) continue;
         blast.broken = tiles[blast.y][blast.x];
         tiles[blast.y][blast.x] = '.';
+        encounter?.invalidateRoutes();
         if (blast.owner != null) bySeat.get(blast.owner).crates++;
         if (blast.owner === 0) game.stats.crates++;
         if (random() < 0.52) {
@@ -640,6 +641,8 @@
       const previousElapsed = game.stats.elapsed;
       if (practice || encounter) game.stats.elapsed += dt;
       else {
+        // Stop fuses, trap timers and movement at the actual match deadline.
+        dt = Math.min(dt, game.timeLeft);
         game.timeLeft = Math.max(0, game.timeLeft - dt);
         game.stats.elapsed = ROUND_TIME - game.timeLeft;
       }
@@ -686,8 +689,8 @@
       resolveContacts();
       if (encounter) { encounter.update(dt); return; }
       finishRound();
-      const landedAt = Math.floor((game.stats.elapsed + 1e-8) / DROP_INTERVAL) * DROP_INTERVAL;
-      if (!game.result && landedAt >= FIRST_DROP && previousElapsed + 1e-8 < landedAt &&
+      const landedAt = Math.floor((game.stats.elapsed + 1e-8) / dropInterval) * dropInterval;
+      if (!game.result && landedAt >= game.rushAt && previousElapsed + 1e-8 < landedAt &&
           (practice || landedAt < ROUND_TIME)) dropSupplies(landedAt);
     }
 

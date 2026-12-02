@@ -72,6 +72,13 @@
     const time = options.reducedMotion ? 0 : options.time || 0;
     const X = x => Math.round(left + x * tw);
     const Y = y => Math.round(top + y * th);
+    for (const item of game.items) {
+      const bob = options.reducedMotion ? 0 : Math.round(Math.sin(time * 3 + item.x) * 1.4);
+      const lift = dropLift(item, game.stats.elapsed, options.reducedMotion);
+      objects.item(ctx, item.type, X(item.x + 0.5) - 23, Y(item.y + 0.5) - 26, 46, true, lift - bob);
+    }
+    // A pickup can share the exact tile the hermit will charge or an echo
+    // will hit. Keep its warning visible above the opaque badge.
     for (const echo of game.echoes || []) {
       for (const cell of echo.cells) objects.echoTrace(ctx, cell.edges, X(cell.x), Y(cell.y), tw, th);
     }
@@ -82,11 +89,6 @@
         const ahead = m.dir === 'right' ? dx : m.dir === 'left' ? -dx : m.dir === 'up' ? -dy : dy;
         if (ahead > 0) objects.clawPrint(ctx, m.dir, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion);
       }
-    }
-    for (const item of game.items) {
-      const bob = options.reducedMotion ? 0 : Math.round(Math.sin(time * 3 + item.x) * 1.4);
-      const lift = dropLift(item, game.stats.elapsed, options.reducedMotion);
-      objects.item(ctx, item.type, X(item.x + 0.5) - 23, Y(item.y + 0.5) - 26, 46, true, lift - bob);
     }
     const objectsByRow = [];
     const firstX = view ? Math.max(1, Math.floor((view.x - left) / tw) - 1) : 1;

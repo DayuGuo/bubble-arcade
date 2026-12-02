@@ -32,6 +32,21 @@ function matchesTag(header = '', tag) {
   });
 }
 
+function startResponse(req, res, type, size, tag, immutable = false) {
+  res.setHeader('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
+  res.setHeader('ETag', 'W/"' + tag + '"');
+  if (matchesTag(req.headers['if-none-match'], tag)) {
+    res.writeHead(304).end();
+    return false;
+  }
+  res.writeHead(200, {'Content-Type': type, 'Content-Length': size});
+  if (req.method === 'HEAD') {
+    res.end();
+    return false;
+  }
+  return true;
+}
+
 // Cache the site and its compressed representations once for all visitors.
 function loadStatic(root, scripts) {
   const files = new Map();
@@ -61,11 +76,8 @@ function loadStatic(root, scripts) {
   const standalone = '泡泡大作战.html';
   return async function serve(req, res, file, version) {
     const asset = files.get(file);
-    if (!asset && file !== standalone) return false;
-    let size, tag, bytes;
     if (asset) {
-      tag = asset.tag;
-      bytes = asset.body;
+      let bytes = asset.body;
       if (asset.compressed) {
         res.setHeader('Vary', 'Accept-Encoding');
         if (acceptsGzip(req.headers['accept-encoding'])) {
@@ -73,24 +85,21 @@ function loadStatic(root, scripts) {
           res.setHeader('Content-Encoding', 'gzip');
         }
       }
-      size = bytes.length;
-    } else {
-      const stat = await fs.promises.stat(path.join(root, standalone));
-      size = stat.size;
-      tag = size + '-' + stat.mtimeMs;
-    }
-    const immutable = asset?.mime === mime['.png'] && version === tag;
-    res.setHeader('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
-    res.setHeader('ETag', 'W/"' + tag + '"');
-    if (matchesTag(req.headers['if-none-match'], tag)) {
-      res.writeHead(304);
-      res.end();
+      const immutable = asset.mime === mime['.png'] && version === asset.tag;
+      if (startResponse(req,res,asset.mime,bytes.length,asset.tag,immutable)) res.end(bytes);
       return true;
     }
-    res.writeHead(200, {'Content-Type': asset?.mime || mime['.html'], 'Content-Length': size});
-    if (req.method === 'HEAD') res.end();
-    else if (asset) res.end(bytes);
-    else await pipeline(fs.createReadStream(path.join(root, standalone)), res);
+    if (file !== standalone) return false;
+    // Keep the same open version if the packager replaces the path mid-request.
+    const handle = await fs.promises.open(path.join(root, standalone), 'r');
+    try {
+      const stat = await handle.stat();
+      if (startResponse(req,res,mime['.html'],stat.size,stat.size+'-'+stat.mtimeMs)) {
+        await pipeline(handle.createReadStream(), res);
+      }
+    } finally {
+      await handle.close();
+    }
     return true;
   };
 }
