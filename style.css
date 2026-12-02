@@ -504,15 +504,15 @@ body[data-phase="ready"] .field-inventory {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: .45cqw;
+  gap: clamp(4px,.5cqw,8px);
 }
 
 .rim-button {
-  min-width: 8.5cqw;
-  min-height: 3cqw;
+  min-width: clamp(94px,10cqw,170px);
+  min-height: clamp(40px,3.55cqw,54px);
   padding: .38cqw 1.1cqw;
   border: 0;
-  background-position: 100% 100%;
+  background-position: 0 100%;
   background-color: transparent;
   color: #fff8e9;
   font-size: clamp(11px,1.12cqw,18px);
@@ -521,7 +521,11 @@ body[data-phase="ready"] .field-inventory {
   white-space: nowrap;
 }
 
-.rim-button.primary {
+.rim-button[data-play-mode="battle"] {
+  background-position: 0 0;
+  text-shadow: 0 1px 2px #5f1524;
+}
+.rim-button[data-play-mode="teams"] {
   background-position: 100% 0;
 }
 
@@ -750,16 +754,11 @@ body:not([data-phase="ready"]) .ready-actions,body:not([data-phase="ready"]) .ma
   padding: 9px 16px 16px;
 }
 
-#play-open {
-  min-width: clamp(115px,12cqw,196px);
-  min-height: clamp(40px,3.6cqw,56px);
-}
 .play-setup {
   display: grid;
   gap: 12px;
   padding: 16px 18px 18px;
 }
-.play-setup .play-rules { grid-template-columns: repeat(3,minmax(0,1fr)); }
 .play-setup .mode-options span { min-height: 40px; }
 .play-bot-options {
   display: grid;
@@ -815,7 +814,6 @@ body[data-mode="adventure"] .scoreboard > :not(.adventure-stage) { display: none
 }
 .life-hearts .empty { opacity: .36; filter: grayscale(1); }
 @media (max-width: 580px) and (orientation: portrait) {
-  #play-open { flex: 0 1 230px; }
   body[data-mode="adventure"][data-phase="playing"] .player { width: min(45%,124px); }
 }
 @media (any-pointer: coarse) {

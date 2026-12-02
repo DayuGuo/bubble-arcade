@@ -4,7 +4,8 @@
   const ROUND_TIME = 120;
   const FUSE = 2.45;
   const SPLASH_TIME = 0.43;
-  const ECHO_DELAY = SPLASH_TIME + 0.5;
+  const ECHO_WARNING_TIME = 0.5;
+  const ECHO_DELAY = SPLASH_TIME + ECHO_WARNING_TIME;
   const ROLL_STEP = 0.16;
   const POWERS = Object.freeze(['lure', 'echo', 'roll']);
   const RADIUS = 0.22;
@@ -120,7 +121,7 @@
       t ^= t + Math.imul(t ^ t >>> 7, t | 61);
       return ((t ^ t >>> 14) >>> 0) / 0x100000000;
     });
-    const tiles = saved ? saved.tiles.map(row => [...row]) : adventure ? adventure.makeField(random) :
+    const tiles = saved ? saved.tiles.map(row => [...row]) : adventure ? adventure.makeField(random,map) :
       MAP_HALVES[map].map(half => [...half, ...half.slice(0, -1).split('').reverse()]);
     const height = tiles.length, width = tiles[0].length;
     Object.assign(game, {width,height,tiles});
@@ -146,9 +147,9 @@
     });
     const bySeat = new Map(players.map(p => [p.id, p]));
     game.players = players;
-    if (!saved) {
+    function seedItems() {
       const landmarks = [[3, 2, 'capacity'], [5, 5, 'power'], [3, height - 3, 'speed']];
-      if (map === 'sakura') {
+      if (game.map === 'sakura') {
         const center = (width - 1) / 2;
         landmarks.push([center, 5, 'needle'], [center, 7, 'shield']);
       }
@@ -158,6 +159,7 @@
         }
       }
     }
+    if (!saved) seedItems();
 
     const bombAt = (x, y) => game.bombs.find(b => b.x === x && b.y === y);
     const bombBlocks = (x, y) => game.bombs.some(b =>
@@ -168,7 +170,7 @@
     // its old square until the slide finishes. Reserve both for all movers.
     const canEnter = (x, y) => open(x, y) && !bombBlocks(x, y) &&
       !game.pushes.some(s => s.fromX === x && s.fromY === y);
-    const encounter = adventure?.startEncounter(game,random,sound,canEnter,move,eliminate,ITEM_TYPES);
+    const encounter = adventure?.startEncounter(game,random,sound,canEnter,move,eliminate,ITEM_TYPES,seedItems);
     if (encounter) {
       game.echoes ||= [];
       game.choosePower = (seat, power) => {
@@ -729,7 +731,7 @@
 
   const api = { createGame, outcomeFor, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
     WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME, FIRST_DROP,
-    PLAYER_RADIUS: RADIUS };
+    PLAYER_RADIUS: RADIUS, ECHO_WARNING_TIME };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleGame = api;
 })(typeof window !== 'undefined' ? window : globalThis);

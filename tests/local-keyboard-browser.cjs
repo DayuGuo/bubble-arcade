@@ -19,7 +19,7 @@ async function hiddenOnNonDesktop(browser, origin) {
     try {
       await page.goto(origin);
       await page.locator('#loading-art').waitFor({state:'hidden'});
-      await page.locator('#play-open').click();
+      await page.locator('[data-play-mode="battle"]').click();
       const secondPlayer=page.locator('input[name="play-humans"][value="2"]');
       assert(await secondPlayer.isDisabled() || await secondPlayer.isHidden());
       await page.keyboard.press('Escape');
@@ -87,11 +87,10 @@ async function play(browser, url, mode) {
         return game;
       };
     });
-    await page.locator('#play-open').click();
+    await page.getByRole('button',{name:mode==='duo'?'组队 2v2':'自由混战',exact:true}).click();
     const dialog=page.locator('#play-dialog');
     await dialog.locator('label:has(input[name="play-humans"][value="2"])').click();
-    if (mode==='duo') await dialog.locator('label:has(input[name="play-rule"][value="teams"])').click();
-    else await dialog.locator('#play-bots').selectOption('0');
+    if (mode!=='duo') await dialog.locator('#play-bots').selectOption('0');
     await dialog.locator('#play-start').click();
     assert(await dialog.isHidden());
     if (custom) assert.match(await page.locator('#board').getAttribute('aria-label'),/空格.*回车/);

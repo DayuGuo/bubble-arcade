@@ -15,8 +15,10 @@ docker build -t bubble-arcade .
 
 ## 静态托管
 
-从 [GitHub Releases](https://github.com/DayuGuo/bubble-arcade/releases/latest) 下载 `bubble-arcade-web.zip`，解压到网站目录，让 `index.html` 和 `assets/` 位于同一级。也可以运行 `python3 package_game.py` 自行生成发布包。
+将最新版部署包完整解压到网站目录，保持 `index.html`、`assets/`、样式表和脚本的相对位置。网站会在 VPS 更新后提供新版游戏。[下载 bubble-arcade-web.zip](https://github.com/DayuGuo/bubble-arcade/releases/latest/download/bubble-arcade-web.zip)
+
+也可以在仓库根目录运行 `python3 package_game.py`，自行生成同样布局的部署包。
 
 ## 离线玩
 
-下载同一发布页中的 `bubble-arcade.html`，在电脑上用浏览器打开即可。单文件包含图片、音效所需代码和背景音乐。
+用电脑浏览器打开下载的单文件即可开始游戏。图片、音效和背景音乐均已内嵌。[下载 bubble-arcade.html](https://github.com/DayuGuo/bubble-arcade/releases/latest/download/bubble-arcade.html)

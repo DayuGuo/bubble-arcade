@@ -72,7 +72,7 @@ async function screenshot(page,name) {
 async function practiceChecks(browser,origin) {
   const page=await browser.newPage({viewport:{width:1280,height:850},reducedMotion:'reduce'});
   await prepare(page,origin);
-  await page.locator('#play-open').click();
+  await page.locator('[data-play-mode="battle"]').click();
   await page.locator('#play-bots').selectOption('0');
   await page.locator('#play-start').click();
   async function steps(n) {

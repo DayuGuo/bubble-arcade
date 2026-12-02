@@ -43,7 +43,7 @@ async function run() {
       const create=BubbleGame.createGame;
       BubbleGame.createGame=options=>(window.dialogRound=create(options));
     });
-    await host.locator('#play-open').click();
+    await host.locator('[data-play-mode="battle"]').click();
     await host.locator('#play-bots').selectOption('0');
     await host.locator('#play-start').click();
     await host.locator('#preferences').click();

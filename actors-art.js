@@ -3,12 +3,15 @@
   'use strict';
   const CELL_WIDTH = 72;
   const CELL_HEIGHT = 96;
-  let image, monsters, hermit;
+  const species = ['sakura','harbor','garden','market','reef','snow','ruins','orchard','lava'];
+  let image, monsters, hermit, creatures, dragon;
   const ready = Promise.all([
     window.loadBubblePNG('assets/art/actors.png'),
     window.loadBubblePNG('assets/art/monsters.png'),
     window.loadBubblePNG('assets/art/hermit.png'),
-  ]).then(([players, creatures, boss]) => { image = players; monsters = creatures; hermit = boss; });
+    window.loadBubblePNG('assets/art/biome-creatures.png'),
+    window.loadBubblePNG('assets/art/sea-dragon.png'),
+  ]).then(sheets => { [image, monsters, hermit, creatures, dragon] = sheets; });
 
   const actions = Object.freeze({victory:3, place:8, trapped:9, defeat:10, rescue:11});
 
@@ -35,8 +38,46 @@
     return true;
   }
 
-  // Both species share the same ground anchor at (32,70) in each 64×72 cel.
+  function drawCreature(ctx, m, slot, x, feet, time, reducedMotion) {
+    const airborne = m.kind === 'reef' || m.kind === 'snow';
+    const beat = reducedMotion ? 0 : Math.sin(time * (airborne ? 4 : 10) + m.id);
+    const lift = Math.round(airborne ? 3 + 2 * beat : m.moving ? Math.abs(beat) * 3 : 0);
+    const leftFacing = m.kind === 'garden' || m.kind === 'lava';
+    const flip = (m.dir === 'right' && leftFacing) || (m.dir === 'left' && !leftFacing);
+    ctx.save();
+    ctx.translate(x, feet - lift);
+    if (flip) ctx.scale(-1, 1);
+    if (m.kind === 'reef' && m.extended) ctx.scale(1.25, 1.05);
+    if (m.kind === 'ruins' && m.armored === false) {
+      ctx.rotate(-.09);
+      ctx.scale(1.03, .9);
+    }
+    if (m.moving && !airborne) ctx.rotate(beat * .035);
+    ctx.drawImage(creatures, slot % 3 * 128, Math.floor(slot / 3) * 144, 128, 144,
+      -32, -70, 64, 72);
+    ctx.restore();
+  }
+
+  function drawDragon(ctx, m, x, feet, time, reducedMotion) {
+    if (!dragon) return;
+    const stage = m.hp <= 2 ? 2 : m.hp < m.maxHp ? 1 : 0;
+    const preparing = m.phase === 'warn', striking = m.phase === 'strike';
+    const beat = reducedMotion ? 0 : Math.sin(time * (preparing ? 14 : m.moving ? 8 : 3));
+    const w = 125 + (preparing ? 4 : 0), h = 117 + (striking ? 5 : preparing ? -4 : 0);
+    ctx.save();
+    ctx.translate(x, feet);
+    if (m.dir === 'right') ctx.scale(-1, 1);
+    ctx.rotate(beat * (preparing ? .025 : .012));
+    ctx.drawImage(dragon, stage * 144, 0, 144, 144, -Math.round(w / 2), -h + 2, w, h);
+    if (stage === 2) window.BubbleObjects.wound(ctx, true, -11, -h * .43, 20);
+    ctx.restore();
+  }
+
   function drawMonster(ctx, monster, x, feet, time, reducedMotion) {
+    if (monster.kind === 'leviathan') {
+      drawDragon(ctx, monster, x, feet, time, reducedMotion);
+      return;
+    }
     if (monster.kind === 'hermit') {
       if (!hermit) return;
       const stunned = monster.phase === 'stunned';
@@ -50,9 +91,19 @@
       if (monster.dir === 'left') ctx.scale(-1, 1);
       ctx.rotate(.035 * beat);
       ctx.drawImage(hermit, frame * 96, 0, 96, 96, -48, -93, 96, 96);
+      if (monster.hp < monster.maxHp) {
+        // Follow the shell as it turns and flips onto its back.
+        window.BubbleObjects.wound(ctx, monster.hp === 1, side ? -6 : 2, stunned ? -49 : -65, 24);
+      }
       ctx.restore();
       return;
     }
+    const slot = species.indexOf(monster.kind);
+    if (slot >= 0 && creatures) {
+      drawCreature(ctx, monster, slot, x, feet, time, reducedMotion);
+      return;
+    }
+    // Old checkpoints may still contain either of the two garden species.
     if (!monsters) return;
     const step = !reducedMotion && monster.moving && Math.floor(time * 6 + monster.id) % 2;
     const side = monster.dir === 'left' || monster.dir === 'right';

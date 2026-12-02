@@ -48,15 +48,16 @@ function drawScene(tile, player, pushes=[], monsters=[], effects={}) {
       prop(_ctx,name){records.push({name});},
       actorShadow(_ctx,_id,x,y){records.push({name:'feet',x,y});},
       shell(_ctx,x,y){records.push({name:'shell',x,y});},
-      echoTrace(_ctx,edges,x,y){records.push({name:'echo',edges,x,y});},
+      blast(_ctx,cell,x,y,w,h,time,opacity=1){records.push({name:'water',edges:cell.edges,x,y,w,h,time,opacity});},
       clawPrint(_ctx,dir,x,y){records.push({name:'track',dir,x,y});},
+      tideTile(_ctx,phase,x,y){records.push({name:'tide',phase,x,y});},
       bubble(_ctx,b,x,y){records.push({name:'bubble',x,y});},
     },
   };
   vm.runInNewContext(source,{window});
   const tiles=Array.from({length:7},()=>Array(7).fill('.'));
   tiles[3][3]=tile;
-  const canvas={getContext:()=>({save(){},restore(){}})};
+  const canvas={getContext:()=>({save(){},restore(){},fillRect(x,y,w,h){records.push({name:'gauge',color:this.fillStyle,x,y,w,h});}})};
   const p={id:0,alive:true,team:0,dir:'down',x:3-rules.PLAYER_RADIUS,y:3.5,...player};
   window.BubbleArt.drawBoard(canvas,{width:7,height:7,map:'sakura',tiles,players:[p],pushes,monsters,
     bombs:[],blasts:[],items:[],stats:{elapsed:1},...effects},{time:1});
@@ -98,10 +99,13 @@ test('monsters use player ground coordinates and walk in front of or behind the 
 test('echo lanes and crab tracks paint the affected tiles under actors, and omit passed charge tiles',()=>{
   const m={id:4,kind:'hermit',x:2.8,y:3.5,phase:'charge',phaseTime:.3,dir:'right',
     trail:[{x:2,y:3},{x:3,y:3},{x:4,y:3}]};
-  const paint=drawScene('.', {}, [], [m], {items:[{type:'shield',x:4,y:3}],echoes:[{cells:[{x:4,y:3,edges:4}]}]});
+  const cells=[{x:4,y:3,edges:4}];
+  const duringSplash=drawScene('.', {}, [], [], {echoes:[{delay:.51,cells}]});
+  assert.ok(!duringSplash.some(entry=>entry.name==='water'));
+  const paint=drawScene('.', {}, [], [m], {items:[{type:'shield',x:4,y:3}],echoes:[{delay:.5,cells}]});
   assert.deepEqual(paint.slice(0,4),[
     {name:'item',type:'shield'},
-    {name:'echo',edges:4,x:368,y:236},
+    {name:'water',edges:4,x:368,y:236,w:64,h:54,time:0,opacity:.32},
     {name:'track',dir:'right',x:304,y:236},
     {name:'track',dir:'right',x:368,y:236},
   ]);
@@ -109,8 +113,36 @@ test('echo lanes and crab tracks paint the affected tiles under actors, and omit
   assert.ok(!drawScene('.',{},[],[m]).some(r=>r.name==='track'));
 });
 
+test('overlapping echoes paint one faint water silhouette and give way to a live blast',()=>{
+  const horizontal={x:4,y:3,edges:5}, vertical={x:4,y:3,edges:10};
+  const echoes=[{delay:.4,cells:[horizontal]},{delay:.2,cells:[vertical]}];
+  const water=blasts=>drawScene('.',{},[],[],{echoes,blasts}).filter(r=>r.name==='water');
+  const ghosts=water([]);
+  assert.equal(ghosts.length,1);
+  const [ghost]=ghosts;
+  assert.equal(ghost.edges,15);
+  assert.ok(ghost.opacity>0 && ghost.opacity<.5);
+  assert.deepEqual([horizontal.edges,vertical.edges],[5,10]);
+  const live=water([{...horizontal,ttl:.4}]);
+  assert.deepEqual(live,[{...ghost,edges:5,time:1,opacity:1}]);
+});
+
 test('rolling bubble visuals and depth follow their interpolated location',()=>{
   const bomb={x:3,y:2,motion:{fromX:3,fromY:2,toX:3,toY:3,duration:.14,remaining:.07}};
   const records=drawScene('.', {x:3.5,y:3.2}, [], [], {bombs:[bomb]});
   assert.deepEqual(records[0],{name:'bubble',x:308,y:203});
+});
+
+test('dragon danger markers match the locked tiles and its health gauge stays above cover',()=>{
+  const boss={id:6,kind:'leviathan',x:3.5,y:3.3,hp:2,maxHp:6,phaseTime:.3,
+    attackTiles:[{x:2,y:4},{x:3,y:4}]};
+  for(const phase of ['warn','strike','recover']){
+    const marks=drawScene('#',{},[],[{...boss,phase}]);
+    const tiles=marks.filter(mark=>mark.name==='tide');
+    assert.deepEqual(tiles,phase==='recover'?[]:[
+      {name:'tide',phase,x:240,y:290},{name:'tide',phase,x:304,y:290}
+    ]);
+    assert.ok(marks.findIndex(mark=>mark.name==='gauge')>marks.findIndex(mark=>mark.name==='stone'));
+    assert.equal(marks.find(mark=>mark.color==='#e5485e').w,24);
+  }
 });

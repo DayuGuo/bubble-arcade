@@ -16,14 +16,14 @@ function inspectLayout(phase) {
     return rect.left>=box.left-1 && rect.top>=box.top-1 && rect.right<=box.right+1 && rect.bottom<=box.bottom+1;
   }
   const viewport={left:0,top:0,right:innerWidth,bottom:innerHeight};
-  const ids=phase==='ready'?'#map-open,#play-open':
+  const ids=phase==='ready'?'#map-open,[data-play-mode]':
     '.player,.system-btn,.match-pause,.clock,.pickup-row,.dpad button,#touch-drop';
   const displayed=[...document.querySelectorAll(ids)].filter(el=>el.getBoundingClientRect().width);
   for(const el of displayed) {
     if(!fits(el.getBoundingClientRect(),viewport))problems.push(el.id || el.className);
   }
   if(phase==='ready') {
-    if(displayed.length!==2)problems.push('missing lobby or map controls');
+    if(displayed.length!==4)problems.push('missing lobby or map controls');
     return problems;
   }
   if(document.documentElement.scrollHeight>innerHeight+1 || document.documentElement.scrollWidth>innerWidth+1)problems.push('page overflow');
@@ -52,7 +52,7 @@ async function sweep(browser, origin, touch) {
       await page.goto(origin);
       await page.locator('#loading-art').waitFor({state:'hidden'});
       if(phase!=='ready') {
-        await page.locator('#play-open').click();
+        await page.locator('[data-play-mode="battle"]').click();
         await page.locator('#play-bots').selectOption(phase === 'four' ? '3' : '0');
         await page.locator('#play-start').click();
       }

@@ -51,6 +51,27 @@
     return Math.round(19 * (1 - t * t));
   }
 
+  function bossHealth(ctx, boss, center, feet) {
+    const dragon = boss.kind === 'leviathan';
+    const width = dragon ? 72 : 50, height = 5;
+    const x = Math.round(center - width / 2), y = feet - (dragon ? 125 : 99);
+    const health = Math.max(0, Math.min(1, boss.hp / boss.maxHp));
+    const fill = Math.round(width * health);
+    ctx.fillStyle = '#302838';
+    ctx.fillRect(x - 2, y - 1, width + 4, height + 2);
+    ctx.fillRect(x - 1, y - 2, width + 2, height + 4);
+    ctx.fillStyle = '#695262';
+    ctx.fillRect(x, y, width, height);
+    ctx.fillStyle = health <= 1/3 ? '#e5485e' : '#e97367';
+    ctx.fillRect(x, y, fill, height);
+    ctx.fillStyle = '#ffd7ab';
+    ctx.fillRect(x, y, fill, 1);
+    ctx.fillStyle = '#493440';
+    for (let hp = 1; hp < boss.maxHp; hp++) {
+      ctx.fillRect(x + Math.round(width * hp / boss.maxHp), y + 1, 1, height - 1);
+    }
+  }
+
   function drawBoard(canvas, game, options = {}) {
     if (!game?.tiles?.length) return;
     const layout = worlds.layout(game);
@@ -79,10 +100,30 @@
     }
     // A pickup can share the exact tile the hermit will charge or an echo
     // will hit. Keep its warning visible above the opaque badge.
-    for (const echo of game.echoes || []) {
-      for (const cell of echo.cells) objects.echoTrace(ctx, cell.edges, X(cell.x), Y(cell.y), tw, th);
+    if (game.echoes?.length) {
+      // Crossing echoes share one translucent silhouette. A live splash takes precedence.
+      const afterimages = new Map();
+      for (const echo of game.echoes) {
+        if (echo.delay > window.BubbleGame.ECHO_WARNING_TIME) continue;
+        for (const cell of echo.cells) {
+          const key = cell.y * game.width + cell.x;
+          const other = afterimages.get(key);
+          afterimages.set(key, other ? {...cell, edges: other.edges | cell.edges} : cell);
+        }
+      }
+      for (const cell of game.blasts) afterimages.delete(cell.y * game.width + cell.x);
+      const opacity = game.map === 'snow' ? .48 : .32;
+      for (const cell of afterimages.values()) {
+        objects.blast(ctx, cell, X(cell.x), Y(cell.y), tw, th, 0, opacity);
+      }
     }
     for (const m of game.monsters || []) {
+      if (m.kind === 'leviathan' && (m.phase === 'warn' || m.phase === 'strike')) {
+        for (const cell of m.attackTiles) {
+          const locked = m.anchors?.some(a => a.x === cell.x && a.y === cell.y);
+          objects.tideTile(ctx, m.phase, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion, locked);
+        }
+      }
       if (m.kind !== 'hermit' || (m.phase !== 'warn' && m.phase !== 'charge')) continue;
       for (const cell of m.trail) {
         const dx = cell.x + .5 - m.x, dy = cell.y + .5 - m.y;
@@ -125,7 +166,7 @@
     for (const monster of game.monsters || []) {
       objectsByRow.push({ y: monster.y, draw: () => {
         const x = X(monster.x), feet = Y(monster.y + window.BubbleGame.PLAYER_RADIUS);
-        objects.actorShadow(ctx, 0, x, feet, monster.kind === 'hermit' ? 83 : 48);
+        objects.actorShadow(ctx, 0, x, feet, monster.kind === 'leviathan' ? 104 : monster.kind === 'hermit' ? 83 : 48);
         actors.drawMonster(ctx, monster, x, feet, time, options.reducedMotion);
       } });
     }
@@ -133,12 +174,7 @@
     // lets the feet on the next row occlude water, without crossing a blocker.
     for (const blast of game.blasts) {
       objectsByRow.push({ y: blast.y + 0.42, draw: () => {
-        ctx.save();
-        ctx.translate(X(blast.x), Y(blast.y));
-        ctx.scale(tw / 64, th / 64);
-        objects.blast(ctx, blast.edges ?? 0, blast.ttl, 0, 0, 64, time, options.reducedMotion,
-          blast.x * 31 + blast.y * 17);
-        ctx.restore();
+        objects.blast(ctx, blast, X(blast.x), Y(blast.y), tw, th, time);
         if (['crate','push'].includes(propFor(blast.broken, blast.x, blast.y, game.map, view))) {
           ctx.save();
           ctx.globalAlpha = Math.min(1, blast.ttl * 6);
@@ -150,6 +186,12 @@
     }
     objectsByRow.sort((a,b) => a.y - b.y);
     for (const layer of objectsByRow) layer.draw();
+    // The gauge remains legible when a tile of cover stands in front of the boss.
+    for (const m of game.monsters || []) {
+      if (m.maxHp > 1 && (m.kind === 'hermit' || m.kind === 'leviathan')) {
+        bossHealth(ctx, m, X(m.x), Y(m.y + window.BubbleGame.PLAYER_RADIUS));
+      }
+    }
     if (view) ctx.restore();
   }
 

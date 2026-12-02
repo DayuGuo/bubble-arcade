@@ -38,10 +38,9 @@ async function play(browser, url, pair, touch) {
       // Reproducible starting positions for the visual and input checks.
       BubbleGame.createGame = options => (window.round = create({...options, seed:83}));
     });
-    await page.locator('#play-open').click();
+    await page.locator('[data-play-mode="adventure"]').click();
     const setup = page.locator('#play-dialog');
     if (pair) await setup.locator('label:has(input[name="play-humans"][value="2"])').click();
-    await setup.locator('label:has(input[value="adventure"])').click();
     assert(await setup.locator('#play-bots').isHidden());
     if (pair) await capture(page, 'play-options');
     await setup.locator('#play-start').click();

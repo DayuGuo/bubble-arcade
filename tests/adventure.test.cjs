@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createGame, outcomeFor, WIDTH, HEIGHT } = require('../game');
+const { createGame, outcomeFor, mapIds, WIDTH, HEIGHT } = require('../game');
 
 const create = (seats = [0], seed = 17) => createGame({ mode:'adventure', seats, seed, countdown:0 });
 const tick = 1 / 30;
@@ -125,9 +125,24 @@ test('monsters can reach a player standing off-center in an open tile', () => {
   assert.equal(game.players[0].hp,2);
 });
 
-test('new monsters keep arriving, three waves can be cleared and a surviving partner revives a teammate', () => {
+test('the jellyfish reaches past its body only while its tentacles are visibly extended', () => {
+  for (const [elapsed, pulsing] of [[0,true],[1,false]]) {
+    const game = createGame({mode:'adventure',map:'reef',seed:17,countdown:0});
+    const [player] = game.players, [jelly] = game.monsters;
+    Object.assign(jelly,{x:3.5,y:1.5});
+    Object.assign(player,{x:4.23,y:1.5});
+    game.stats.elapsed = elapsed;
+    game.update(tick);
+    assert.equal(jelly.extended,pulsing);
+    assert.equal(player.hp,pulsing ? 2 : 3);
+  }
+});
+
+test('each route visits all nine habitats once, revives a partner and gates victory on the final dragon', () => {
   for (const seats of [[0],[0,1]]) {
-    const game = create(seats), encountered = new Set(), kinds = new Set(), waves = new Set();
+    const map = seats.length===1 ? 'sakura' : 'lava';
+    const game = createGame({mode:'adventure',seats,map,countdown:0,seed:17});
+    const encountered = new Set(), kinds = new Set(), maps = new Set();
     const partner = game.players[1];
     if (partner) {
       partner.hp = 1;
@@ -140,7 +155,7 @@ test('new monsters keep arriving, three waves can be cleared and a surviving par
     for (let t=0; !game.result && t<1800; t++) {
       if (game.adventure.draft) {
         const {wave,pending} = game.adventure.draft;
-        for (const id of [...pending]) assert.ok(game.choosePower(id,wave === 1 ? 'lure' : 'echo'));
+        for (const id of [...pending]) assert.ok(game.choosePower(id,['lure','echo','roll'][wave-1]));
         // This scenario exercises progression. Separate combat tests dodge
         // real charges and defeat the boss with actual player bubbles.
         game.players[0].shield = 180;
@@ -148,9 +163,16 @@ test('new monsters keep arriving, three waves can be cleared and a surviving par
       for (const m of game.monsters) {
         encountered.add(m.id);
         kinds.add(m.kind);
+        if (m.kind === 'leviathan') {
+          assert.equal(maps.size,9);
+          assert.equal(game.adventure.final,true);
+        } else if (m.kind === 'hermit') {
+          assert.equal(game.map,'reef');
+          Object.assign(m,{phase:'stunned',phaseTime:.5,hitThisCrash:false});
+        } else assert.equal(m.kind,game.map);
         game.blasts.push(splash(m));
       }
-      waves.add(game.adventure.wave);
+      maps.add(game.map);
       game.update(.1);
       if (partner && !revived && game.adventure.wave === 2) {
         assert.ok(partner.alive && partner.immune > 0);
@@ -158,11 +180,12 @@ test('new monsters keep arriving, three waves can be cleared and a surviving par
         revived = true;
       }
     }
-    assert.equal(game.adventure.kills,seats.length === 1 ? 21 : 27);
+    assert.equal(game.adventure.kills,seats.length === 1 ? 39 : 48);
     assert.equal(game.adventure.target,game.adventure.kills);
     assert.equal(encountered.size,game.adventure.kills);
-    assert.deepEqual([...waves],[1,2,3]);
-    assert.deepEqual(kinds,new Set(['moss','ember','hermit']));
+    const first = mapIds.indexOf(map);
+    assert.deepEqual([...maps],[...mapIds.slice(first),...mapIds.slice(0,first)]);
+    assert.deepEqual(kinds,new Set([...mapIds,'hermit','leviathan']));
     assert.equal(outcomeFor(game,0),'win');
     if (partner) assert.equal(outcomeFor(game,1),'win');
   }

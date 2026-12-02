@@ -49,10 +49,11 @@
   const emoticons = {wave:'你好', heart:'比心', cheer:'加油', gg:'好局'};
   const powerGuide = {
     lure:['诱饵泡','叶子会吸引附近的小怪，让它们追着水泡走。'],
-    echo:['回声泡','水柱退去后，沿地上的亮痕再冲一次。'],
+    echo:['回声泡','水柱退去后留下半透明水花，半秒后在原处再冲一次。'],
     roll:['滚滚泡','离开放泡格，再迎着自己的水泡走，把它踢向前方。'],
   };
   const bossTells={stalk:'引它撞墙',warn:'避开爪印',charge:'冲锋中',stunned:'击中软腹'};
+  const tideTells={cross:'避开十字水柱',ring:'躲开环潮',undertow:'留意脚下落潮'};
   const emotes = new Map();
   let inspectedSeat = null, volume = 65, reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let lastEmoteAt = -Infinity;
@@ -85,6 +86,7 @@
   let dropPointer = null;
   let phase = 'ready';
   let mode = 'battle', humans = 1, bots = 3;
+  let setupMode = 'battle';
   let map = 'sakura';
   let game;
   const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)');
@@ -332,11 +334,22 @@
     const label=adventure?'冒险进度':practice?'单人练习已用时间':'本局击败数和剩余时间';
     if(scoreboard.getAttribute('aria-label')!==label)scoreboard.setAttribute('aria-label',label);
     if(adventure) {
-      const boss=game.monsters.find(m=>m.kind==='hermit');
-      const wave=boss?'花盆寄居蟹':'第 '+adventure.wave+' / '+adventure.totalWaves+' 波';
-      const progress=boss?boss.hp+'/'+boss.maxHp+' · '+bossTells[boss.phase]:'击退 '+adventure.waveKills+' / '+adventure.waveTarget;
+      const boss=game.monsters.find(m=>m.kind==='hermit' || m.kind==='leviathan');
+      const location=maps[game.map][0];
+      const wave=adventure.final?'终章 · 深潮龙王':adventure.wave+'/'+adventure.totalWaves+' '+location;
+      let progress;
+      if(boss?.kind==='leviathan'){
+        const tell=boss.phase==='recover'?'趁收招反击':boss.phase==='stalk'?'准备迎击':tideTells[boss.attack];
+        progress=boss.hp+'/'+boss.maxHp+' · '+tell;
+      }else if(boss){
+        progress='寄居蟹 '+boss.hp+'/'+boss.maxHp+' · '+bossTells[boss.phase];
+      }else{
+        progress=adventure.final?(game.result?.outcome==='win'?'龙王已击败':'准备迎击'):
+          BubbleAdventure.habitats[game.map].name+' · '+adventure.waveKills+'/'+adventure.waveTarget;
+      }
       if($('wave-number').textContent!==wave)$('wave-number').textContent=wave;
       if($('wave-kills').textContent!==progress)$('wave-kills').textContent=progress;
+      if($('arena-title').textContent!==wave)$('arena-title').textContent=wave;
       return;
     }
     if(practice)return;
@@ -408,7 +421,7 @@
       else emotes.delete(seat);
     }
     const board=$('board');
-    BubbleArt.drawBoard(board,game,{time,map,reducedMotion,emotes:shown});
+    BubbleArt.drawBoard(board,game,{time,map:game.map,reducedMotion,emotes:shown});
     const ratio=String(board.width/board.height);
     if(document.body.style.getPropertyValue('--board-ratio')!==ratio)document.body.style.setProperty('--board-ratio',ratio);
   }
@@ -451,7 +464,8 @@
         summary='按 Esc 或点下方按钮继续。';
       } else if(adventure) {
         title=outcome==='win'?'冒险通关！':'冒险结束';
-        summary='第 '+adventure.wave+' / '+adventure.totalWaves+' 波 · 共击退 '+adventure.kills+' 只怪物';
+        const stage=adventure.final?'最终决战':'第 '+adventure.wave+' 关 · '+maps[game.map][0];
+        summary=stage+' · 共击退 '+adventure.kills+' 只怪物';
       } else if(practice) {
         title='练习结束';
         summary='用时 '+Math.ceil(game.stats.elapsed)+' 秒 · 拾取 '+own.items+' 件 · 破坏 '+own.crates+' 个障碍';
@@ -491,7 +505,7 @@
   function returnLobby() {
     mode='battle';humans=1;bots=3;
     changePhase('ready');newGame();
-    $('play-open').focus({preventScroll:true});
+    document.querySelector('[data-play-mode="'+setupMode+'"]').focus({preventScroll:true});
   }
   function openPanel(id) {
     const panel=$(id);
@@ -526,7 +540,7 @@
       playSound('item',seat);
       if(game.adventure.draft){showDraft();return;}
       powerDialog.close();clearInput();lastTime=0;refreshHud();
-      announce('第 '+game.adventure.wave+' 波开始');
+      announce('进入第 '+game.adventure.wave+' 关，'+maps[game.map][0]);
     });
     return button;
   });
@@ -537,7 +551,7 @@
       clearInput();powerDialog.showModal();
     }
     BubbleArt.drawPortrait($('power-portrait'),seat,{face:true});
-    $('power-turn').textContent='第 '+wave+' 波完成 · P'+(seat+1)+' '+names[seat];
+    $('power-turn').textContent='第 '+wave+' 关完成 · P'+(seat+1)+' '+names[seat];
     const binding=sharedKeyboard()?dropKeyLabel(sharedActions[seat]):'空格';
     const arrows=sharedKeyboard() && seat===0?'W / S':'↑ / ↓';
     $('power-controls').textContent=canShareKeyboard()?arrows+' 选择 · '+binding+' 确认':'轻点选择，本局生效';
@@ -766,15 +780,16 @@
     if(!keyboard)setup.elements['play-humans'].value='1';
     $('play-human-options').hidden=!keyboard;
     $('duo-bindings').hidden=!keyboard;
-    const count=chosenHumans(), rule=setup.elements['play-rule'].value;
+    const count=chosenHumans();
     const botChoice=$('play-bots');
     for(const option of botChoice.options)option.disabled=Number(option.value)>4-count;
     if(Number(botChoice.value)>4-count)botChoice.value=String(4-count);
-    $('play-bot-options').hidden=rule!=='ffa';
+    $('play-bot-options').hidden=setupMode!=='battle';
+    $('play-map-label').textContent=setupMode==='adventure'?'起点地图':'地图';
     const computerCount=Number(botChoice.value);
     let hint;
-    if(rule==='adventure')hint='每人三颗心，在随机生成的大地图里用水泡击退三波怪物。';
-    else if(rule==='teams')hint=count===2?'你们两人一队，对阵两名电脑。':'你和一名电脑组队，对阵另外两名电脑。';
+    if(setupMode==='adventure')hint='每人三颗心。从所选地图出发，闯过九关，挑战深潮龙王。';
+    else if(setupMode==='teams')hint=count===2?'你们两人一队，对阵两名电脑。':'你和一名电脑组队，对阵另外两名电脑。';
     else if(count===1 && !computerCount)hint='独自练习，熟悉水泡和道具，没有时间限制。';
     else if(!computerCount)hint='两人各自为战，最后存活的玩家获胜。';
     else hint=count+' 名玩家和 '+computerCount+' 名电脑各自为战。';
@@ -783,13 +798,20 @@
   }
   setup.addEventListener('change',updateSetup);
   desktopPointer.addEventListener('change',updateSetup);
-  $('play-open').addEventListener('click',()=>{updateSetup();openPanel('play-dialog');});
+  for(const button of document.querySelectorAll('[data-play-mode]')){
+    button.addEventListener('click',()=>{
+      setupMode=button.dataset.playMode;
+      $('play-title').textContent=button.textContent;
+      updateSetup();
+      button.focus({preventScroll:true});
+      openPanel('play-dialog');
+    });
+  }
   setup.addEventListener('submit',event=>{
     event.preventDefault();
     if(phase!=='ready')return;
     humans=chosenHumans();
-    const rule=setup.elements['play-rule'].value;
-    mode=rule==='ffa'?'battle':rule;
+    mode=setupMode;
     bots=mode==='adventure'?0:mode==='teams'?4-humans:Number($('play-bots').value);
     startGame();
   });

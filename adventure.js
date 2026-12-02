@@ -2,19 +2,32 @@
 (function (root) {
   'use strict';
   const WIDTH = 21, HEIGHT = 15;
-  const stages = [5, 7, 9];
+  const habitats = Object.freeze({
+    sakura: {name:'樱瓣兔', count:3, stone:.48},
+    harbor: {name:'锚壳蟹', count:4, stone:.68},
+    garden: {name:'薄荷蜗牛', count:4, stone:.37},
+    market: {name:'灯笼貉', count:5, stone:.53},
+    reef: {name:'珊瑚水母', count:4, stone:.45},
+    snow: {name:'雪鸮', count:4, stone:.32},
+    ruins: {name:'苔石守卫', count:3, stone:.76},
+    orchard: {name:'桃叶刺猬', count:5, stone:.41},
+    lava: {name:'熔炉蜥', count:5, stone:.62},
+  });
   const steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   const maxHearts = 3;
   const heading = {up:[0,-1], down:[0,1], left:[-1,0], right:[1,0]};
   const chargeRange = 6;
 
-  function makeField(random) {
+  function makeField(random, map = 'sakura', final = false) {
+    // The last battle has a clear central court so its tide patterns can be read and dodged.
     const tiles = Array.from({length:HEIGHT}, (_, y) => Array.from({length:WIDTH}, (_, x) => {
       if (!x || !y || x === WIDTH - 1 || y === HEIGHT - 1) return '#';
+      if (final) return (x < 5 || x > WIDTH-6) && x % 3 === 0 && y % 4 === 0 ? '#' : '.';
       if (x < 6 && y < 4) return '.';
-      if (x % 2 === 0 && y % 2 === 0) return random() < .61 ? '#' : '+';
+      if (x % 2 === 0 && y % 2 === 0) return random() < habitats[map].stone ? '#' : '+';
       return '.';
     }));
+    if (final) return tiles;
     // Connect every odd-row lane through permanent open columns. Crates can
     // narrow a lane, but every floor tile can be reached even before a blast.
     for (let y = 3; y < HEIGHT - 2; y += 2) {
@@ -25,14 +38,19 @@
     return tiles;
   }
 
-  function startEncounter(game, random, sound, canEnter, move, eliminate, loot) {
+  function startEncounter(game, random, sound, canEnter, move, eliminate, loot, seedItems) {
     const {width, height, players} = game;
-    const waveSizes = stages.map(count => count + (players.length - 1) * 2);
+    const maps = Object.keys(habitats);
+    const firstMap = maps.indexOf(game.map);
+    const route = maps.slice(firstMap).concat(maps.slice(0,firstMap));
+    const stageSize = map => habitats[map].count + players.length - 1 + (map === 'reef' ? 1 : 0);
     const fresh = !game.adventure;
     const run = game.adventure ||= {
-      wave:1, totalWaves:waveSizes.length, kills:0, target:waveSizes.reduce((sum,n)=>sum+n,0),
-      waveKills:0, waveTarget:waveSizes[0], spawned:0, nextId:0, spawnIn:0,
+      route, wave:1, totalWaves:route.length, final:false, kills:0, target:1+route.reduce((sum,map)=>sum+stageSize(map),0),
+      waveKills:0, waveTarget:stageSize(game.map), spawned:0, nextId:0, spawnIn:0,
     };
+    // Existing three-wave checkpoints finish with their original encounters and rewards.
+    const legacy = !run.route;
     game.monsters ||= [];
     const cell = (x, y) => y * width + x;
     const distances = new Int16Array(width * height);
@@ -92,9 +110,8 @@
       return player?.alive ? cell(Math.floor(player.x),Math.floor(player.y)) : -1;
     }
 
-    function spawn() {
-      const boss = run.wave === run.totalWaves && run.spawned === run.waveTarget - 1;
-      if (boss && game.monsters.length) return false;
+    function spawnCell(boss) {
+      if (run.final) return cell(Math.floor(width/2),Math.floor(height/2));
       const options = [];
       for (let k = 0; k < distances.length; k++) {
         if (boss ? distances[k] < 4 || distances[k] > 8 : distances[k] < 6 || distances[k] > 14) continue;
@@ -103,28 +120,59 @@
         if (game.monsters.some(m => Math.abs(m.x - x - .5) + Math.abs(m.y - y - .5) < 2)) continue;
         options.push(k);
       }
-      if (!options.length) return false;
-      const k = options[Math.floor(random() * options.length)];
-      const kind = boss ? 'hermit' : run.wave > 1 && run.spawned % 3 === 1 ? 'ember' : 'moss';
+      return options.length ? options[Math.floor(random() * options.length)] : null;
+    }
+
+    function spawn() {
+      const hermit = (legacy ? run.wave === run.totalWaves : !run.final && game.map === 'reef') &&
+        run.spawned === run.waveTarget - 1;
+      const boss = hermit || run.final;
+      if (boss && game.monsters.length) return false;
+      const k = spawnCell(boss);
+      if (k === null) return false;
+      const kind = run.final ? 'leviathan' : hermit ? 'hermit' : legacy ?
+        (run.wave > 1 && run.spawned % 3 === 1 ? 'ember' : 'moss') : game.map;
       const monster = {id:run.nextId++, x:k % width + .5, y:Math.floor(k / width) + .5,
         kind, dir:'down', moving:false, target:null};
-      if (boss) {
+      if (hermit) {
         Object.assign(monster,{hp:3,maxHp:3,phase:'stalk',phaseTime:.45,trail:[]});
-        run.bossId = monster.id;
+      } else if (run.final) {
+        Object.assign(monster,{hp:6,maxHp:6,phase:'stalk',phaseTime:1.8,cycle:0,attackTiles:[],hitCooldown:0});
+      } else if (kind === 'ruins') {
+        monster.armored = true;
       }
+      if (boss) run.bossId = monster.id;
       game.monsters.push(monster);
       run.spawned++;
       return true;
     }
 
+    function pace(m,x,y) {
+      const t = game.stats.elapsed + m.id * .37;
+      const distance = distances[cell(x,y)];
+      switch (m.kind) {
+        case 'sakura': return t % 1 < .45 ? 2.5 : .66; // Hops, then lands.
+        case 'harbor': return m.dir === 'left' || m.dir === 'right' ? 2.4 : 1.25;
+        case 'garden': return m.lured ? 2.65 : .95;
+        case 'market': return players.some(p => p.alive && (Math.floor(p.x)===x || Math.floor(p.y)===y)) ? 2.5 : 1.22;
+        case 'reef': return 1.3; // Its tentacles extend during the pulse.
+        case 'snow': return distance > 4 ? 2.65 : 1.18;
+        case 'ruins': return m.armored ? 1.0 : 2.0;
+        case 'orchard': return distance >= 0 && distance <= 3 ? 2.55 : 1.13;
+        case 'lava': return t % 3.2 < .8 ? 3.05 : 1.05;
+        case 'leviathan': return m.hp <= 2 ? 1.65 : 1.1;
+        default: return (m.kind === 'ember' ? 1.85 : 1.24) + run.wave * .12;
+      }
+    }
+
     function chase(m, dt) {
       const x = Math.floor(m.x), y = Math.floor(m.y);
-      const speed = (m.kind === 'ember' ? 1.85 : 1.24) + run.wave * .12;
-      const drawn = m.kind !== 'hermit' && haveLures && lureDistances[cell(x,y)] >= 0;
+      const drawn = !m.maxHp && haveLures && lureDistances[cell(x,y)] >= 0;
       if (Boolean(m.lured) !== drawn) {
         m.lured = drawn;
         m.target = null;
       }
+      const speed = pace(m,x,y);
       const field = drawn ? lureDistances : distances;
       const nearby = !drawn && players.find(p=>p.alive && Math.floor(p.x) === x && Math.floor(p.y) === y);
       if (nearby) {
@@ -249,6 +297,75 @@
       return null;
     }
 
+    function tideWarning(dragon, secondPulse = false) {
+      const living = players.filter(p=>p.alive);
+      if (!living.length) return;
+      if (!secondPulse) {
+        const pattern = dragon.hp > 4 ? ['cross','ring'] : ['undertow','cross','ring'];
+        dragon.attack = pattern[dragon.cycle % pattern.length];
+        const sources = dragon.attack === 'ring' ? [dragon] : dragon.attack === 'undertow' ? living : [living[dragon.cycle % living.length]];
+        dragon.anchors = sources.map(p=>({x:Math.floor(p.x),y:Math.floor(p.y)}));
+        dragon.cycle++;
+      }
+      const cells = new Set();
+      function mark(x,y) {
+        if (game.tiles[y]?.[x] !== '.') return false;
+        cells.add(cell(x,y));
+        return true;
+      }
+      for (const {x,y} of dragon.anchors) {
+        if (dragon.attack === 'ring') {
+          const radius = secondPulse ? 3 : 2;
+          for (let dy=-radius; dy<=radius; dy++) for (let dx=-radius; dx<=radius; dx++) {
+            if (Math.max(Math.abs(dx),Math.abs(dy)) === radius) mark(x+dx,y+dy);
+          }
+        } else {
+          const diagonal = dragon.attack === 'undertow' && !secondPulse;
+          const rays = diagonal ? [[1,1],[1,-1],[-1,1],[-1,-1]] : steps;
+          mark(x,y);
+          for (const [dx,dy] of rays) for (let n=1; n<=(diagonal ? 2 : 3); n++) {
+            if (!mark(x+dx*n,y+dy*n)) break;
+          }
+        }
+      }
+      Object.assign(dragon,{phase:'warn',phaseTime:dragon.hp <= 2 ? .85 : 1.25,
+        secondPulse,attackTiles:[...cells].map(k=>({x:k%width,y:Math.floor(k/width)})),moving:false,target:null});
+    }
+
+    function advanceDragon(m,dt) {
+      m.hitCooldown = Math.max(0,m.hitCooldown-dt);
+      const blast = waterAt(m);
+      if (blast && !m.hitCooldown) {
+        m.hp--;
+        if (!m.hp) return blast;
+        m.hitCooldown = .7;
+        sound('ko',blast.owner);
+      }
+      m.phaseTime = Math.max(0,m.phaseTime-dt);
+      if (m.phase === 'stalk') {
+        if (!m.phaseTime) tideWarning(m);
+        else {
+          chase(m,dt);
+          for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<.62) hurt(p);
+        }
+      } else if (m.phase === 'warn') {
+        if (!m.phaseTime) { m.phase='strike'; m.phaseTime=.4; }
+      } else if (m.phase === 'recover' && !m.phaseTime) {
+        m.phase = 'stalk';
+        m.phaseTime = m.hp <= 2 ? 1.1 : 1.75;
+      }
+      if (m.phase === 'strike') {
+        for (const p of players) {
+          if (m.attackTiles.some(tile=>tile.x===Math.floor(p.x) && tile.y===Math.floor(p.y))) hurt(p);
+        }
+        if (!m.phaseTime) {
+          if (!m.secondPulse && (m.attack === 'undertow' || m.attack === 'ring')) tideWarning(m,true);
+          else Object.assign(m,{phase:'recover',phaseTime:1.1,attackTiles:[],anchors:[]});
+        }
+      }
+      return null;
+    }
+
     function defeat(m, blast) {
       const x = Math.floor(m.x), y = Math.floor(m.y);
       run.waveKills++;
@@ -265,10 +382,31 @@
     }
 
     function nextWave() {
-      run.wave++;
-      run.waveTarget = waveSizes[run.wave-1];
+      if (legacy) {
+        run.wave++;
+        run.waveTarget = [5,7,9][run.wave-1] + (players.length-1)*2;
+      } else {
+        if (run.wave === run.totalWaves) run.final = true;
+        else {
+          run.wave++;
+          game.map = run.route[run.wave-1];
+        }
+        run.waveTarget = run.final ? 1 : stageSize(game.map);
+        delete run.bossId;
+        // Movement and water share this grid by reference.
+        game.tiles.splice(0,height,...makeField(random,game.map,run.final));
+        for (const group of [game.bombs,game.blasts,game.pushes,game.echoes,game.items]) group.length = 0;
+        lastBlockers = null;
+        if (!run.final) seedItems();
+        for (const p of players) {
+          p.x = (run.final ? 8 : 1) + p.id*2 + .5;
+          p.y = run.final ? 11.5 : 1.5;
+          p.hp = Math.min(maxHearts,p.hp+1);
+          Object.assign(p,{target:null,push:null,dir:'down',moving:false,immune:2.5});
+        }
+      }
       run.waveKills = run.spawned = 0;
-      run.spawnIn = 2;
+      run.spawnIn = run.final ? 0 : 1.2;
       for (const p of players) {
         if (p.alive) continue;
         p.alive = true;
@@ -277,6 +415,7 @@
         p.action = 'rescue';
         p.actionTime = .5;
       }
+      if (run.final) spawn();
       sound('rescue');
     }
 
@@ -288,18 +427,30 @@
         // a monster that enters an already bursting lane on this step.
         let blast;
         if (m.kind === 'hermit') blast = advanceHermit(m,dt);
+        else if (m.kind === 'leviathan') blast = advanceDragon(m,dt);
         else {
-          blast = waterAt(m);
-          if (!blast) { chase(m,dt); blast = waterAt(m); }
-          if (!blast) for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<.56) hurt(p);
+          if (m.shellTime > 0) m.shellTime = Math.max(0,m.shellTime-dt);
+          blast = !m.shellTime && waterAt(m);
+          if (!blast) { chase(m,dt); blast = !m.shellTime && waterAt(m); }
+          if (blast && m.armored) {
+            m.armored = false;
+            m.shellTime = .7;
+            sound('ko',blast.owner);
+            blast = null;
+          }
+          if (m.kind === 'reef') m.extended = (game.stats.elapsed+m.id*.37)%2.2 < .7;
+          const reach = m.extended ? .82 : .56;
+          if (!blast) for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<reach) hurt(p);
         }
         if (blast) { defeat(m,blast); game.monsters.splice(i,1); }
       }
       if (!players.some(p=>p.alive)) {
         game.result = {outcome:'lose',winner:null};
       } else if (run.waveKills === run.waveTarget) {
-        if (run.wave < run.totalWaves) {
-          run.draft = {wave:run.wave,pending:players.map(p=>p.id)};
+        if (legacy ? run.wave < run.totalWaves : !run.final) {
+          const pending = players.filter(p=>p.powers.length<3).map(p=>p.id);
+          if (pending.length && (legacy || run.wave<=3)) run.draft = {wave:run.wave,pending};
+          else nextWave();
           return;
         }
         if (run.bossId != null) game.result = {outcome:'win',winner:0};
@@ -312,7 +463,8 @@
       }
       if (game.result) { sound('end',game.result.outcome); return; }
       run.spawnIn = Math.max(0, run.spawnIn-dt);
-      if (!run.spawnIn && run.spawned < run.waveTarget && game.monsters.length < run.wave + players.length + 1) {
+      const limit = legacy ? run.wave + players.length + 1 : players.length+2;
+      if (!run.spawnIn && run.spawned < run.waveTarget && game.monsters.length < limit) {
         spawn();
         run.spawnIn = 1.9;
       }
@@ -327,7 +479,7 @@
     return {update,hurt,nextWave,invalidateRoutes() { lastBlockers = null; }};
   }
 
-  const api = {makeField,startEncounter,maxHearts};
+  const api = {makeField,startEncounter,maxHearts,habitats};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleAdventure = api;
 })(typeof window !== 'undefined' ? window : globalThis);

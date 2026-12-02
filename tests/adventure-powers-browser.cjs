@@ -41,11 +41,14 @@ async function exercise(browser, url, duo) {
       const create=BubbleGame.createGame;
       BubbleGame.createGame=options=>(window.round=create({...options,seed:83}));
     });
-    await page.locator('#play-open').click();
+    await page.locator('[data-play-mode="adventure"]').click();
     const setup=page.locator('#play-dialog');
-    await setup.locator('label:has(input[value="adventure"])').click();
+    assert.equal(await setup.locator('h2').innerText(),'冒险模式');
+    await setup.locator('#play-map-open').click();
+    await page.locator('#map-dialog [data-map="garden"]').click();
     if(duo)await setup.locator('label:has(input[name="play-humans"][value="2"])').click();
     await setup.locator('#play-start').click();
+    assert.match(await page.locator('#wave-number').innerText(),/1\/9 薄荷花园/);
     await finishMinions();
     assert(await dialog.isVisible());
     const elapsed=await page.evaluate(()=>round.stats.elapsed);
@@ -73,6 +76,7 @@ async function exercise(browser, url, duo) {
     assert(await dialog.isHidden());
     assert.deepEqual(await page.evaluate(()=>round.players.map(p=>p.powers)),duo?[['echo'],['lure']]:[['echo']]);
     assert.equal(await page.evaluate(()=>round.adventure.wave),2);
+    assert.match(await page.locator('#wave-number').innerText(),/2\/9 日落集市/);
     await finishMinions();
     assert(await dialog.locator('[data-power="echo"]').isDisabled());
     if(duo) {
@@ -82,6 +86,7 @@ async function exercise(browser, url, duo) {
       await dialog.locator('[data-power="echo"]').click();
     } else await dialog.locator('[data-power="roll"]').tap();
     assert.equal(await page.evaluate(()=>round.adventure.wave),3);
+    assert.match(await page.locator('#wave-number').innerText(),/3\/9 珊瑚浅滩/);
     await finishMinions();
 
     // Stage each tell by the garden wall, then use the actual player controls,
@@ -110,8 +115,12 @@ async function exercise(browser, url, duo) {
       await step(110);
       if(hp>1)assert.equal(await page.evaluate(()=>round.monsters.find(m=>m.kind==='hermit').hp),hp-1);
     }
-    assert.equal(await page.locator('#overlay-title').innerText(),'冒险通关！');
-    await page.locator('#overlay-primary').click();
+    assert(await dialog.isVisible(),'Defeating the reef boss completes the map and opens the third skill choice');
+    for(let seat=0;seat<(duo?2:1);seat++)await dialog.locator('[data-power]:enabled').click();
+    assert.match(await page.locator('#wave-number').innerText(),/4\/9 雪松营地/);
+    await page.locator('#field-pause').click();
+    await page.locator('#practice-restart').click();
+    assert.match(await page.locator('#wave-number').innerText(),/1\/9 薄荷花园/);
     assert.deepEqual(await page.evaluate(()=>round.players.map(p=>p.powers)),duo?[[],[]]:[[]]);
     assert.deepEqual(errors,[]);
   } finally {await page.close();}
@@ -124,7 +133,7 @@ async function exercise(browser, url, duo) {
     browser=await browsers[process.argv[2] || 'chromium'].launch();
     await exercise(browser,'http://127.0.0.1:'+server.address().port,true);
     await exercise(browser,pathToFileURL(path.join(__dirname,'../泡泡大作战.html')).href,false);
-    console.log(browser.browserType().name()+': both skill drafts, pause/resume, hermit warnings, three shell breaks, victory and fresh replay');
+    console.log(browser.browserType().name()+': first three maps, solo and co-op skill drafts, hermit warnings, three shell breaks and fresh replay');
   } finally {
     await browser?.close();server.closeAllConnections();server.close();
   }

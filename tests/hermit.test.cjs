@@ -4,11 +4,10 @@ const {createGame} = require('../game');
 
 const step = 1 / 30;
 function enterBossFight(seats = [0]) {
-  const game = createGame({mode:'adventure',seats,seed:83,countdown:0});
+  const game = createGame({mode:'adventure',map:'reef',seats,seed:83,countdown:0});
   const run = game.adventure;
-  const finalCount = seats.length === 2 ? 11 : 9;
-  Object.assign(run,{wave:3,waveTarget:finalCount,waveKills:finalCount-1,
-    spawned:finalCount-1,kills:run.target-1,spawnIn:0});
+  const finalCount = run.waveTarget;
+  Object.assign(run,{waveKills:finalCount-1,spawned:finalCount-1,kills:finalCount-1,spawnIn:0});
   game.monsters.length = 0;
   game.update(step);
   const crab = game.monsters[0];
@@ -24,7 +23,11 @@ function enterBossFight(seats = [0]) {
 }
 
 test('the final spawn waits until its escorts are gone; the hermit gates victory in an old final-wave save', () => {
-  const game = createGame({mode:'adventure',seed:2,countdown:0});
+  const previous = JSON.parse(JSON.stringify(createGame({mode:'adventure',seed:2,countdown:0})));
+  delete previous.adventure.route;
+  delete previous.adventure.final;
+  Object.assign(previous.adventure,{totalWaves:3,target:21});
+  const game = createGame({snapshot:previous});
   Object.assign(game.adventure,{wave:3,waveTarget:9,waveKills:7,spawned:8,kills:19,spawnIn:0});
   game.monsters.splice(1);
   game.update(step);
@@ -69,7 +72,7 @@ test('the charge follows its preview while the player sidesteps; one actual bubb
   assert.equal(game.players[0].hp,3);
   game.update(.25);
   assert.equal(crab.hp,2);
-  assert.equal(game.adventure.waveKills,8);
+  assert.equal(game.adventure.waveKills,game.adventure.waveTarget-1);
 });
 
 test('an open-ended charge can hit players but cannot expose the belly; a wall removed during warning cannot stun it', () => {
@@ -87,7 +90,7 @@ test('an open-ended charge can hit players but cannot expose the belly; a wall r
   }
 });
 
-test('solo or shared-keyboard players win by timing three real bubbles to the wall impacts', () => {
+test('solo or shared-keyboard players clear the reef by timing three real bubbles to the wall impacts', () => {
   for (const seats of [[0],[0,1]]) {
     const {game,crab} = enterBossFight(seats);
     for (let hit=0;hit<3;hit++) {
@@ -105,9 +108,10 @@ test('solo or shared-keyboard players win by timing three real bubbles to the wa
       if (hit<2) assert.equal(game.result,null);
       assert.ok(game.players.every(p=>p.hp===3));
     }
-    assert.deepEqual(game.result,{outcome:'win',winner:0});
+    assert.equal(game.result,null);
+    assert.equal(game.adventure.draft.wave,1);
     assert.equal(game.monsters.length,0);
-    assert.equal(game.adventure.kills,game.adventure.target);
+    assert.equal(game.adventure.kills,game.adventure.waveTarget);
     assert.equal(game.players[0].kos,1);
   }
 });
@@ -139,5 +143,5 @@ test('one player can beat the full fight without repositioning the crab or reset
     waitFor(()=>crab.hp<hp);
     assert.equal(p.hp,3);
   }
-  assert.equal(game.result.outcome,'win');
+  assert.equal(game.adventure.draft.wave,1);
 });

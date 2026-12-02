@@ -56,7 +56,7 @@ async function checkPhone(browser, viewport, origin) {
         return game;
       };
     });
-    await page.getByRole('button',{name:'直接游玩',exact:true}).tap();
+    await page.getByRole('button',{name:'自由混战',exact:true}).tap();
     await page.locator('#play-bots').selectOption('0');
     await page.locator('#play-start').tap();
     assert(await page.locator('#dpad').evaluate(async pad=>{

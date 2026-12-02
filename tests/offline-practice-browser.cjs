@@ -30,7 +30,7 @@ async function run() {
         return game;
       };
     });
-    await page.locator('#play-open').click();
+    await page.locator('[data-play-mode="battle"]').click();
     await page.locator('#play-bots').selectOption('0');
     await page.locator('#play-start').click();
     for (const selector of ['#field-inventory [data-item=power] .pickup-name', '#inventory [data-item=power] span']) {
@@ -87,7 +87,7 @@ async function run() {
     for (const count of [1,2,3]) {
       await page.locator('#field-pause').click();
       await page.locator('#back-lobby').click();
-      await page.getByRole('button',{name:'直接游玩',exact:true}).click();
+      await page.getByRole('button',{name:'自由混战',exact:true}).click();
       await page.locator('#play-bots').selectOption(String(count));
       await page.locator('#play-start').click();
       assert.deepEqual(await page.evaluate(()=>practiceRound.players.map(p=>p.bot)),
@@ -97,8 +97,7 @@ async function run() {
     }
     await page.locator('#field-pause').click();
     await page.locator('#back-lobby').click();
-    await page.locator('#play-open').click();
-    await page.locator('label:has([name="play-rule"][value="teams"])').click();
+    await page.getByRole('button',{name:'组队 2v2',exact:true}).click();
     assert(await page.locator('#play-bots').isHidden());
     await page.locator('#play-start').click();
     assert.deepEqual(await page.evaluate(()=>practiceRound.players.map(p=>[p.team,p.bot])),

@@ -20,9 +20,27 @@
   const water = loadSheet('assets/art/water.png');
   const shadows = loadSheet('assets/art/objects-shadows.png');
   const powers = loadSheet('assets/art/adventure-powers.png');
-  const ready = Promise.all([objects.ready, biomes.ready, water.ready, shadows.ready, powers.ready]);
+  const tide = loadSheet('assets/art/tide-effects.png');
+  const ready = Promise.all([objects.ready, biomes.ready, water.ready, shadows.ready, powers.ready, tide.ready]);
   const powerIds = {lure:0, echo:1, roll:2};
   const facingTurns = {right:0, down:1, left:2, up:3};
+
+  function tideSprite(ctx, frame, x, y, w, h) {
+    if (tide.image.naturalWidth) ctx.drawImage(tide.image, frame * 96, 0, 96, 96, x, y, w, h);
+  }
+
+  function tideTile(ctx, phase, x, y, w, h, countdown, reducedMotion, locked) {
+    const active = phase === 'strike';
+    const inset = active || locked ? 1 : 4;
+    ctx.save();
+    ctx.globalAlpha *= active || locked || reducedMotion ? 1 : .87 + .12 * Math.cos(countdown * 8);
+    tideSprite(ctx, active ? 1 : 0, x + inset, y + inset, w - inset * 2, h - inset * 2);
+    ctx.restore();
+  }
+
+  function wound(ctx, critical, x, y, size) {
+    tideSprite(ctx, critical ? 3 : 2, x, y, size, size);
+  }
 
   // This atlas uses 64px frames, independent of the older 128px object sheets.
   function powerSprite(ctx, id, x, y, w, h) {
@@ -49,24 +67,6 @@
     ctx.rotate(facingTurns[dir] * Math.PI / 2);
     ctx.globalAlpha *= reducedMotion ? .95 : .78 + .18 * Math.cos(countdown * 10);
     powerSprite(ctx, 4, -w * .31, -h * .40, w * .62, h * .80);
-    ctx.restore();
-  }
-
-  function echoTrace(ctx, edges, x, y, w, h) {
-    ctx.save();
-    ctx.globalAlpha *= .9;
-    ctx.translate(x + w / 2, y + h / 2);
-    // Use each edge's own half of the ripple, including bent junctions and
-    // endpoints. No preview pixels leak into a neighboring obstacle.
-    for (let i = 0; i < 4; i++) {
-      if (!(edges & (1 << i))) continue;
-      ctx.save();
-      ctx.rotate(i * Math.PI / 2);
-      const span = i % 2 ? h : w;
-      powerSprite(ctx, 5, 0, -span / 4, span / 2, span / 2);
-      ctx.restore();
-    }
-    if (edges !== 5 && edges !== 10) powerSprite(ctx, 6, -w * .21, -h * .22, w * .42, h * .44);
     ctx.restore();
   }
 
@@ -167,21 +167,23 @@
   const junctions = {0:12, 3:13, 6:14, 7:15, 9:16, 11:17, 12:18, 13:19, 14:20, 15:21};
   const ends = {4:0, 8:1, 1:2, 2:3};
 
-  function blast(ctx, edges, ttl, x, y, size = 64, time = 0, reducedMotion = false, seed = 0) {
+  function blast(ctx, cell, x, y, w, h, time, opacity = 1) {
+    const {edges = 0, ttl = .15} = cell;
+    const size = 64;
     const half = size / 2;
     const strength = Math.min(1, Math.max(0, ttl) / .15);
     const thickness = Math.round(size * (.85 + .15 * strength));
     ctx.save();
-    ctx.translate(x + half, y + half);
-    ctx.globalAlpha *= .66 + .34 * strength;
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.scale(w / size, h / size);
+    ctx.globalAlpha *= opacity * (.66 + .34 * strength);
 
     if (Object.hasOwn(ends, edges)) {
       const quarter = ends[edges];
       ctx.rotate(quarter * Math.PI / 2);
       sprite(ctx, water, 5 + quarter * 2, -half, -thickness / 2, size, thickness);
     } else if (edges === 5 || edges === 10) {
-      const ripple = reducedMotion ? 0 : Math.floor(time * 5);
-      const brush = (seed + ripple) & 3;
+      const brush = (cell.x * 31 + cell.y * 17 + Math.floor(time * 5)) & 3;
       if (edges === 10) ctx.rotate(Math.PI / 2);
       sprite(ctx, water, 4 + brush * 2, -half, -thickness / 2, size, thickness);
     } else {
@@ -190,5 +192,5 @@
     ctx.restore();
   }
 
-  window.BubbleObjects = {ready, prop, item, bubble, blast, shell, actorShadow, drawPowerIcon, clawPrint, echoTrace};
+  window.BubbleObjects = {ready, prop, item, bubble, blast, shell, actorShadow, drawPowerIcon, clawPrint, tideTile, wound};
 })();

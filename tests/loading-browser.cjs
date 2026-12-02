@@ -32,7 +32,7 @@ async function check(browser, origin, viewport, file, group) {
     assert(await loading.isVisible());
     await retry.click();
     await page.waitForFunction(() => document.getElementById('loading-art').hidden);
-    await page.locator('#play-open').click();
+    await page.locator('[data-play-mode="battle"]').click();
     assert(await page.locator('#play-dialog').isVisible());
   } finally {
     await page.close();
@@ -49,7 +49,7 @@ async function checkStylesheetRetry(browser, origin) {
     assert.match(await page.locator('#loading-status').innerText(), /样式/);
     await page.locator('#retry-art').click();
     await page.locator('#loading-art').waitFor({state:'hidden'});
-    await page.locator('#play-open').click();
+    await page.locator('[data-play-mode="battle"]').click();
     assert(await page.locator('#play-dialog').isVisible());
   } finally { await page.close(); }
 }
