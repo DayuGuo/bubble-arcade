@@ -1,22 +1,22 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createGame, mapIds, itemTypes, ROUND_TIME } = require('../game.js');
-const peer = require('../peer.js');
+const {snapshot} = require('./checkpoint.cjs');
 
 const cells = game => [...game.bombs, ...game.items];
 const wave = (game, time) => cells(game).filter(cell => cell.landedAt === time);
 const pos = cell => [cell.x, cell.y].join(',');
 
 test('waves follow played time at 60, 70, … seconds, including practice but excluding countdown and results', () => {
-  for (const mode of ['four', 'practice']) {
+  for (const seats of [[0,1,2,3], [0]]) {
     const drops = [];
-    const game = createGame({ mode, seed: 4, sound(event) {
+    const game = createGame({ mode:'battle', seats, seed: 4, sound(event) {
       if (event === 'airdrop') drops.push(Math.round(game.stats.elapsed));
     } });
     for (const p of game.players) p.immune = 200;
     game.update(game.countdown + 59.99);
     assert.equal(cells(game).some(cell => cell.landedAt != null), false);
-    const last = mode === 'practice' ? 130 : 110;
+    const last = seats.length === 1 ? 130 : 110;
     for (let at = 60; at <= last; at += 10) {
       game.update(0.01);
       const landed = wave(game, at);
@@ -26,7 +26,7 @@ test('waves follow played time at 60, 70, … seconds, including practice but ex
       assert.ok(landed.some(cell => itemTypes.includes(cell.type)));
       game.update(9.99);
     }
-    if (mode === 'four') {
+    if (seats.length === 4) {
       game.update(1);
       assert.ok(game.result);
       assert.equal(wave(game, ROUND_TIME).length, 0);
@@ -36,21 +36,20 @@ test('waves follow played time at 60, 70, … seconds, including practice but ex
   }
 });
 
-test('drop locations are unique free cells, share the seeded RNG and survive authority handoff', () => {
+test('drop locations are unique free cells, share the seeded RNG and survive a saved checkpoint', () => {
   const patterns = new Set(), counts = new Set();
   for (const [seed, map] of mapIds.entries()) {
-    const game = createGame({ mode: 'four', map, countdown: 0, seed });
+    const game = createGame({ mode: 'battle', seats:[0,1,2,3], map, countdown: 0, seed });
     game.update(59.99);
     const forbidden = new Set(game.items.map(pos));
     for (const p of game.players) forbidden.add([Math.floor(p.x), Math.floor(p.y)].join(','));
     game.bombs.push({x: 2, y: 1, owner: 0, power: 2, timer: 10});
     game.blasts.push({x: 3, y: 1, owner: 0, edges: 0, ttl: 0.4});
     forbidden.add('2,1'); forbidden.add('3,1');
-    const before = createGame({snapshot: peer.snapshot(game)});
-    const noInput = peer.neutral + 18 * peer.neutral;
-    peer.advance(game, noInput);
-    peer.advance(before, noInput);
-    assert.deepEqual(peer.snapshot(before), peer.snapshot(game));
+    const before = createGame({snapshot: snapshot(game)});
+    game.update(1 / 30);
+    before.update(1 / 30);
+    assert.deepEqual(snapshot(before), snapshot(game));
     const landed = wave(game, 60);
     for (const cell of landed) {
       assert.equal(game.tiles[cell.y][cell.x], '.');
@@ -58,19 +57,19 @@ test('drop locations are unique free cells, share the seeded RNG and survive aut
     }
     patterns.add(landed.map(pos).join('/'));
     counts.add(landed.length);
-    const after = createGame({snapshot: peer.snapshot(game)});
+    const after = createGame({snapshot: snapshot(game)});
     for (let i = 0; i < 310; i++) {
-      peer.advance(game, noInput);
-      peer.advance(after, noInput);
+      game.update(1 / 30);
+      after.update(1 / 30);
     }
-    assert.deepEqual(peer.snapshot(after), peer.snapshot(game));
+    assert.deepEqual(snapshot(after), snapshot(game));
   }
   assert.deepEqual(counts, new Set([3, 4]));
   assert.ok(patterns.size > 1);
 });
 
 test('a nearly full arena only uses the remaining open cells', () => {
-  const game = createGame({ mode: 'practice', seed: 5 });
+  const game = createGame({ mode: 'battle', seats:[0], seed: 5 });
   game.update(59.99);
   game.items = [];
   for (let y = 1; y < game.height - 1; y++) for (let x = 1; x < game.width - 1; x++) {
@@ -83,7 +82,7 @@ test('a nearly full arena only uses the remaining open cells', () => {
 });
 
 test('a neutral bubble can break crates, chain other bubbles and trap without awarding a player KO', () => {
-  const game = createGame({ mode: 'versus', countdown: 0, seed: 2 });
+  const game = createGame({ mode: 'battle', seats:[0,1], countdown: 0, seed: 2 });
   game.bombs.push({x: 3, y: 1, owner: null, timer: 0, power: 2});
   game.bombs.push({x: 3, y: 2, owner: 1, timer: 8, power: 2});
   game.update(0.05);

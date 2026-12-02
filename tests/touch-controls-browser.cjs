@@ -56,8 +56,9 @@ async function checkPhone(browser, viewport, origin) {
         return game;
       };
     });
-    await page.getByRole('button',{name:'局域网模式',exact:true}).tap();
-    await page.locator('#practice-start').tap();
+    await page.getByRole('button',{name:'直接游玩',exact:true}).tap();
+    await page.locator('#play-bots').selectOption('0');
+    await page.locator('#play-start').tap();
     assert(await page.locator('#dpad').evaluate(async pad=>{
       const image=new Image();
       image.src=getComputedStyle(pad).backgroundImage.slice(5,-2);

@@ -16,15 +16,14 @@ function inspectLayout(phase) {
     return rect.left>=box.left-1 && rect.top>=box.top-1 && rect.right<=box.right+1 && rect.bottom<=box.bottom+1;
   }
   const viewport={left:0,top:0,right:innerWidth,bottom:innerHeight};
-  const ids=phase==='ready'?'#map-open,#lan-open,#settings-open,#local-duo-open':
-    '.player,.system-btn,.match-room,.match-pause,.clock,.pickup-row,.dpad button,#touch-drop';
+  const ids=phase==='ready'?'#map-open,#play-open':
+    '.player,.system-btn,.match-pause,.clock,.pickup-row,.dpad button,#touch-drop';
   const displayed=[...document.querySelectorAll(ids)].filter(el=>el.getBoundingClientRect().width);
   for(const el of displayed) {
     if(!fits(el.getBoundingClientRect(),viewport))problems.push(el.id || el.className);
   }
   if(phase==='ready') {
-    const desktop=matchMedia('(hover:hover) and (pointer:fine)').matches;
-    if(displayed.length!==(desktop?4:3))problems.push('missing lobby or map controls');
+    if(displayed.length!==2)problems.push('missing lobby or map controls');
     return problems;
   }
   if(document.documentElement.scrollHeight>innerHeight+1 || document.documentElement.scrollWidth>innerWidth+1)problems.push('page overflow');
@@ -52,21 +51,10 @@ async function sweep(browser, origin, touch) {
     try {
       await page.goto(origin);
       await page.locator('#loading-art').waitFor({state:'hidden'});
-      if(phase==='practice'){
-        await page.locator('#lan-open').click();
-        await page.locator('#practice-start').click();
-      }
-      if(phase==='four') {
-        await page.locator('#settings-open').click();
-        await page.locator('label:has([name="room-mode"][value="four"])').click();
-        await page.locator('#room-map-open').click();
-        await page.locator('.map-tile[data-map="garden"]').click();
-        await page.locator('#start').click();
-        for(let seat=1;seat<4;seat++) {
-          await page.locator('button[data-bot-seat="'+seat+'"][data-bot="true"]').click();
-          await page.waitForFunction(i=>BubbleNet.state.players[i].bot,seat);
-        }
-        await page.locator('#start').click();
+      if(phase!=='ready') {
+        await page.locator('#play-open').click();
+        await page.locator('#play-bots').selectOption(phase === 'four' ? '3' : '0');
+        await page.locator('#play-start').click();
       }
       if(phase!=='ready')await page.waitForFunction(()=>document.body.dataset.phase==='playing');
       for(const [width,height] of sizes) {
@@ -83,7 +71,7 @@ async function sweep(browser, origin, touch) {
 
 (async()=>{
   const server=fork(join(__dirname,'../server.cjs'),[],{
-    env:{...process.env,PORT:'0',HOST:'127.0.0.1',BUBBLE_LAN_HOST:'1'},stdio:['ignore','ignore','inherit','ipc'],
+    env:{...process.env,PORT:'0',HOST:'127.0.0.1'},stdio:['ignore','ignore','inherit','ipc'],
   });
   try {
     const [{port}]=await Promise.race([once(server,'message'),once(server,'exit').then(()=>{throw Error('Game server failed to start');})]);

@@ -1,0 +1,24 @@
+name: Browser game
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: node --test tests/*.test.cjs
+      - run: |
+          python3 package_game.py
+          git diff --exit-code -- 泡泡大作战.html
+      - name: Install Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.64.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright-core" install --with-deps chromium
+      - name: Play on desktop, touch and offline
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser/node_modules/playwright-core
+        run: |
+          for test in tests/*-browser.cjs; do node "$test" chromium; done

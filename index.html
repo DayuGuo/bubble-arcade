@@ -64,6 +64,9 @@
               <img data-game-logo alt="Bubble Arcade" width="196" height="86">
             </button>
             <div class="scoreboard" id="scoreboard" role="group" aria-label="本局击败数和剩余时间">
+              <span id="adventure-stage" class="adventure-stage" role="status" hidden>
+                <b id="wave-number"></b><small id="wave-kills"></small>
+              </span>
               <span class="score-side home" id="score-home"></span>
               <span class="clock">
                 <canvas data-icon="clock" width="16" height="16" aria-hidden="true"></canvas>
@@ -93,11 +96,8 @@
           </button>
           <div class="roster-area"><div class="roster" id="roster" aria-label="出场角色，选择角色查看拾取记录"></div></div>
           <div class="ready-actions">
-            <button id="settings-open" class="rim-button primary" type="button" aria-haspopup="dialog" aria-controls="room-panel">联机对战</button>
-            <button id="lan-open" class="rim-button" type="button" aria-haspopup="dialog" aria-controls="lan-dialog">局域网模式</button>
-            <button id="local-duo-open" class="rim-button" type="button" aria-haspopup="dialog" aria-controls="local-duo-dialog" hidden>本地双人</button>
+            <button id="play-open" class="rim-button primary" type="button" aria-haspopup="dialog" aria-controls="play-dialog">直接游玩</button>
           </div>
-          <button class="match-room rim-button" id="match-room" type="button" hidden>房间</button>
           <button class="match-pause" id="field-pause" type="button" title="暂停对战" aria-label="暂停对战" hidden>
             <canvas data-icon="pause" aria-hidden="true"></canvas>
           </button>
@@ -107,11 +107,10 @@
               <h3 id="overlay-title">对局暂停</h3>
               <p id="overlay-text"></p>
               <button class="button-primary" id="overlay-primary" type="button">继续对战</button>
-              <button class="text-btn" id="practice-restart" type="button" hidden>重新练习</button>
+              <button class="text-btn" id="practice-restart" type="button" hidden>重新开局</button>
               <button class="text-btn" id="back-lobby" type="button">返回大厅</button>
             </div>
           </div>
-          <p id="field-notice" role="status" hidden></p>
         </div>
         <section id="field-inventory" class="field-inventory" aria-label="各玩家本局已拾取的道具"></section>
         <div id="pickup-notice" class="sr-only" role="status"></div>
@@ -130,142 +129,53 @@
         </button>
       </div>
     </main>
-    <dialog id="room-panel" aria-labelledby="setting-title">
-      <section class="panel settings" aria-labelledby="setting-title">
-        <header class="panel-head">
-          <h2 id="setting-title"><span>对局设置</span></h2>
-          <button class="close-dialog" data-close="room-panel" type="button" aria-label="关闭房间设置">×</button>
-        </header>
-        <div id="room-banner" hidden>
-          <div class="room-banner-top">
-            <strong><span id="room-name">双人房</span> <span id="room-code"></span></strong>
-            <button class="mini-link" id="leave-room" type="button">离开</button>
+    <dialog id="play-dialog" aria-labelledby="play-title">
+      <header class="dialog-head">
+        <h2 id="play-title">直接游玩</h2>
+        <button class="close-dialog" data-close="play-dialog" type="button" aria-label="关闭游玩设置">×</button>
+      </header>
+      <form class="play-setup" id="play-setup">
+        <fieldset>
+          <legend>玩法</legend>
+          <div class="mode-options play-rules">
+            <label><input type="radio" name="play-rule" value="ffa" checked><span>自由混战</span></label>
+            <label><input type="radio" name="play-rule" value="teams"><span>组队 2v2</span></label>
+            <label><input type="radio" name="play-rule" value="adventure"><span>泡泡冒险</span></label>
           </div>
-          <div class="room-seats" id="room-seats" role="group" aria-label="房间席位"></div>
-          <p class="seat-tip" id="bot-invite-tip" hidden>好友会先加入空位。满员时，开局前加入的好友会接替一名机器人。</p>
-          <p id="transport" class="transport"></p>
-          <label id="invite-network" class="invite-network" hidden>邀请地址
-            <select id="invite-address" aria-label="选择局域网邀请地址"></select>
-          </label>
-          <button class="secondary-btn" id="copy-invite" type="button">复制邀请链接</button>
-          <details id="lan-invite-help" class="seat-tip" hidden>
-            <summary>好友打不开邀请链接？</summary>
-            <p>把测试链接发给好友，在 Safari 或其他浏览器打开。显示「已连到游戏服务器」后，就可以从那里进入房间。</p>
-            <button class="secondary-btn" id="copy-lan-check" type="button">复制测试链接</button>
-          </details>
-          <p class="offline-tip" id="invite-tip" hidden>将这台电脑连上 Wi-Fi 后，重新打开房间设置获取邀请地址。好友也可以在同一个大厅输入房间码。</p>
-          <input id="invite-link" class="invite-field" aria-label="邀请链接" readonly hidden>
+        </fieldset>
+        <fieldset id="play-human-options">
+          <legend>玩家</legend>
+          <div class="mode-options">
+            <label><input type="radio" name="play-humans" value="1" checked><span>单人</span></label>
+            <label><input type="radio" name="play-humans" value="2"><span>双人 · 同键盘</span></label>
+          </div>
+        </fieldset>
+        <div id="play-bot-options" class="play-bot-options">
+          <label class="field-label" for="play-bots">电脑对手</label>
+          <select id="play-bots">
+            <option value="0">不添加</option><option value="1">1 名</option><option value="2">2 名</option><option value="3" selected>3 名</option>
+          </select>
         </div>
-        <div class="setting-body" id="setup">
-          <fieldset id="room-rules">
-            <legend>玩法</legend>
-            <div class="mode-options">
-              <label><input type="radio" name="room-rule" value="ffa" checked><span>混战</span></label>
-              <label><input type="radio" name="room-rule" value="teams"><span>组队 2v2</span></label>
-            </div>
-          </fieldset>
-          <fieldset id="room-modes" hidden>
-            <legend>房间人数</legend>
-            <div class="mode-options">
-              <label><input type="radio" name="room-mode" value="versus" checked><span>2 人</span></label>
-              <label><input type="radio" name="room-mode" value="three"><span>3 人</span></label>
-              <label><input type="radio" name="room-mode" value="four"><span>4 人</span></label>
-            </div>
-          </fieldset>
-          <p id="team-rule-hint" class="seat-tip" hidden>P1、P2 对阵 P3、P4，空位开局时由机器人补上。</p>
-          <div class="map-group">
-            <span class="field-label">对战地图</span>
-            <button class="map-select" id="room-map-open" type="button" aria-haspopup="dialog" aria-controls="map-dialog">
-              <canvas id="map-thumb" width="52" height="36" aria-hidden="true"></canvas>
-              <span class="map-names"><b id="map-name">春日庭院</b><small id="map-en" lang="en">Spring Courtyard</small></span>
-              <span class="chevron" aria-hidden="true"></span>
-            </button>
-          </div>
-          <button id="start" class="button-primary start-button" type="button">
-            <span id="start-label">创建双人房</span>
-            <span aria-hidden="true">→</span>
+        <p id="play-hint" role="status"></p>
+        <div>
+          <span class="field-label">地图</span>
+          <button class="map-select" id="play-map-open" type="button" aria-haspopup="dialog" aria-controls="map-dialog">
+            <canvas id="map-thumb" width="52" height="36" aria-hidden="true"></canvas>
+            <span class="map-names"><b id="map-name">春日庭院</b><small id="map-en" lang="en">Spring Courtyard</small></span>
+            <span class="chevron" aria-hidden="true"></span>
           </button>
-          <form id="join-form" hidden>
-            <label for="join-code" class="field-label">加入好友的房间</label>
-            <div class="join-row">
-              <input id="join-code" placeholder="房间码或邀请链接" autocomplete="off" autocapitalize="off" spellcheck="false" required>
-              <button class="secondary-btn" type="submit">加入</button>
-            </div>
-          </form>
-          <p class="offline-tip" id="offline-tip" hidden>和远方的好友玩，请打开<a href="https://bubble-arcade.anotherdayu.com/" target="_blank" rel="noopener">在线大厅</a>。在同一 Wi-Fi 下也可以使用 Mac 房主 App。</p>
         </div>
-        <div id="live-panel" class="setting-body" hidden>
-          <div class="live-map"><strong id="live-desc"></strong><p id="live-player"></p></div>
-          <button id="pause" class="secondary-btn" type="button">暂停对战</button>
-        </div>
-        <p id="room-message" role="status" hidden></p>
-        <button type="button" id="switch-invite" class="secondary-btn" hidden>离开此房并加入邀请</button>
-      </section>
+        <p id="play-keys"></p>
+        <button id="play-start" class="button-primary" type="submit">开始游戏</button>
+      </form>
     </dialog>
     <dialog id="map-dialog" aria-labelledby="map-title">
       <header class="dialog-head">
-        <h2 id="map-title">对战地图</h2>
+        <h2 id="map-title">选择地图</h2>
         <span class="map-count" id="map-count"></span>
         <button class="close-dialog" data-close="map-dialog" type="button" aria-label="关闭地图选择">×</button>
       </header>
-      <p id="map-permission" hidden>由房主选择本局地图</p>
       <div class="map-gallery" id="map-gallery" role="group" aria-label="全部地图"></div>
-    </dialog>
-    <dialog id="lan-dialog" aria-labelledby="lan-title">
-      <header class="dialog-head">
-        <h2 id="lan-title">局域网模式</h2>
-        <button class="close-dialog" data-close="lan-dialog" type="button" aria-label="关闭局域网模式">×</button>
-      </header>
-      <div class="lan-body">
-        <section class="lan-play">
-          <fieldset id="lan-rules">
-            <legend>玩法</legend>
-            <div class="mode-options">
-              <label><input type="radio" name="lan-rule" value="ffa" checked><span>混战</span></label>
-              <label><input type="radio" name="lan-rule" value="teams"><span>组队 2v2</span></label>
-            </div>
-          </fieldset>
-          <label id="lan-bots-label" class="field-label" for="lan-bots">机器人</label>
-          <select id="lan-bots">
-            <option value="0">不添加</option><option value="1">1 名</option><option value="2">2 名</option><option value="3">3 名</option>
-          </select>
-          <p id="lan-team-hint" hidden>P1、P2 对阵 P3、P4，空位开局时由机器人补上。</p>
-          <button id="practice-start" class="button-primary" type="button">自己开始</button>
-          <button id="lan-host-local" class="secondary-btn" type="button" hidden>开房邀请好友</button>
-          <p id="lan-host-tip" hidden>开房后可邀请同一 Wi-Fi 下的好友，真人与机器人合计最多 4 位。</p>
-        </section>
-        <form id="lan-join-form">
-          <label class="field-label" for="lan-address">加入好友的本地房间</label>
-          <p id="lan-address-hint">连上和房主相同、允许设备互访的 Wi-Fi，然后粘贴房主的邀请链接。</p>
-          <div class="join-row">
-            <input id="lan-address" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="http://192.168.1.20:4173/?room=…" aria-describedby="lan-address-hint" required>
-            <button type="submit" class="button-primary">加入</button>
-          </div>
-        </form>
-        <section id="lan-host-public">
-            <h3>邀请同一 Wi-Fi 的好友</h3>
-            <p>在 Mac 房主 App 或本地游戏服务器中打开「局域网模式」，点「开房邀请好友」。</p>
-            <a href="https://github.com/DayuGuo/bubble-arcade/releases/latest/download/Bubble-Arcade-macOS.dmg">下载 Mac 房主 App</a>
-        </section>
-        <p id="lan-error" role="status" hidden></p>
-      </div>
-    </dialog>
-    <dialog id="local-duo-dialog" aria-labelledby="local-duo-title">
-      <header class="dialog-head">
-        <h2 id="local-duo-title">本地双人</h2>
-        <button class="close-dialog" data-close="local-duo-dialog" type="button" aria-label="关闭本地双人设置">×</button>
-      </header>
-      <div class="dialog-body">
-        <fieldset>
-          <legend>同一台电脑，两人共用键盘</legend>
-          <div class="mode-options">
-            <label><input type="radio" name="local-duo-rule" value="versus" checked><span>双人对决</span></label>
-            <label><input type="radio" name="local-duo-rule" value="duo"><span>组队 2v2</span></label>
-          </div>
-        </fieldset>
-        <p class="duo-keys"><b>P1</b> WASD 移动，<span data-duo-key="0">F</span> 放泡或自救<br><b>P2</b> 方向键移动，<span data-duo-key="1">M</span> 放泡或自救</p>
-        <button id="local-duo-start" type="button" class="button-primary">开始游戏</button>
-      </div>
     </dialog>
     <dialog id="bag-dialog" aria-labelledby="bag-title">
       <section class="panel satchel" aria-labelledby="bag-title">
@@ -291,13 +201,13 @@
         <p id="guide-keys"></p>
         <h3>放水泡，留好退路</h3>
         <p>水柱沿四个方向扩散，可以打破木箱，也会引爆其他水泡。石块能挡住水柱。顶住 X 纹木箱向前走约 0.4 秒，就能把它推向空位。</p>
-        <h3>救援与胜负</h3>
+        <h3>混战与组队</h3>
         <p>被水柱击中后，角色会困在原地。有自救针时按放泡键脱身，队友碰到你也能救援。对手碰到或受困时间耗尽，角色就会出局。消灭其他队伍即可获胜。两分钟结束时，存活人数最多的一方获胜，并列则平局。</p>
         <h3>五种道具</h3>
         <div class="guide-items" id="guide-items"></div>
         <p>开局满 60 秒时，音乐切换，第一批空投落地。此后每 10 秒会在空地投下 3 至 4 件物品。捡起金框道具可以强化角色，落下的蓝色水泡会沿十字方向爆开。</p>
-        <h3>和好友一起玩</h3>
-        <p>「联机对战」可选 2 至 4 人混战，或组队 2v2。组队时 P1、P2 是红队，P3、P4 是蓝队，开局时空位由机器人补上。「局域网模式」可以独自开局、添加机器人或加入好友的房间。在 Mac 房主 App 或本地服务器上还可以邀请好友。</p>
+        <h3>泡泡冒险</h3>
+        <p>在随机生成的大地图里，用水泡击退三波怪物。每位玩家带三颗红心出发，碰到怪物或自己的水柱会损失一颗。双人共用键盘合作，队友的水柱可以安全穿过。如果一人倒下，另一人撑过这波就能让队友带一颗心归队。</p>
       </div>
     </dialog>
     <dialog id="pref-dialog" aria-labelledby="pref-title">
@@ -307,7 +217,6 @@
       </div>
       <div class="dialog-body preferences-body">
         <div class="pref-actions">
-          <button id="friends-link" type="button" class="secondary-btn">房间与对局</button>
           <button type="button" class="secondary-btn" data-help>玩法指南</button>
         </div>
         <label for="volume">游戏音量 <output id="volume-value" for="volume"></output></label>
@@ -340,15 +249,13 @@
       </div>
     </dialog>
     <div id="announce" class="sr-only" role="status" aria-live="polite"></div>
+    <script src="adventure.js"></script>
     <script src="game.js"></script>
     <script src="hero.js"></script>
     <script src="world-art.js"></script>
     <script src="actors-art.js"></script>
     <script src="object-art.js"></script>
     <script src="draw.js"></script>
-    <script src="peer.js"></script>
-    <script src="sync.js"></script>
-    <script src="net.js"></script>
     <script src="music.js"></script>
     <script src="app.js"></script>
   </body>

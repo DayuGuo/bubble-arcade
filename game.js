@@ -16,7 +16,6 @@
     { x: 0, y: -1, name: 'up' },
   ];
   const ITEM_TYPES = Object.freeze(['capacity', 'power', 'speed', 'shield', 'needle']);
-  const roomCapacities = Object.freeze({versus:2, duo:2, three:3, four:4, teams:4, lan:4});
   const SHIELD_TIME = 6;
   const TRAP_TIME = 4.5;
 
@@ -75,8 +74,7 @@
   const isCrate = tile => tile === '+' || tile === 'X';
 
   function createGame(options = {}) {
-    // A checkpoint is taken from the server or another browser. Clone it once
-    // so rendering a received frame and advancing the simulation stay independent.
+    // Make a restored round independent of its original checkpoint.
     const saved = options.snapshot ? JSON.parse(JSON.stringify(options.snapshot)) : null;
     if (saved) {
       // Restore only states supported by the current simulation.
@@ -92,32 +90,23 @@
       }
     }
     const config = saved || options;
-    const mode = Object.hasOwn(roomCapacities, config.mode) || ['practice', 'team', 'solo'].includes(config.mode)
-      ? config.mode : 'team';
+    const mode = ['adventure', 'teams'].includes(config.mode) ? config.mode : 'battle';
     const map = Object.hasOwn(MAP_HALVES, config.map) ? config.map : 'sakura';
     const sound = typeof options.sound === 'function' ? options.sound : () => {};
-    const tiles = saved ? saved.tiles.map(row => [...row]) :
-      MAP_HALVES[map].map(half => [...half, ...half.slice(0, -1).split('').reverse()]);
-    const height = tiles.length, width = tiles[0].length;
-    const key = (x, y) => y * width + x;
-    const corners = [[1, 1], [1, height - 2], [width - 2, 1], [width - 2, height - 2]];
+    const adventure = mode === 'adventure' ? root.BubbleAdventure || require('./adventure.js') : null;
     const botSeats = Array.isArray(options.botSeats) ? options.botSeats : [];
     const humanSeats = options.seats || [0];
-    // Room seat IDs stay stable across joins and rematches. A LAN match can
-    // include P1 and P4 without creating actors on the two unused corners.
-    let seats = [0, 1, 2, 3];
+    let seats;
     if (saved) seats = saved.players.map(p => p.id);
-    else if (mode === 'lan') seats = seats.filter(id => id === 0 || humanSeats.includes(id) || botSeats.includes(id));
-    else if (mode === 'practice') seats = [0];
-    else if (mode === 'versus' || mode === 'three') seats = seats.slice(0, roomCapacities[mode]);
-    const practice = seats.length === 1;
-    const freeForAll = !['team','duo','teams'].includes(mode);
-    const playerSlots = roomCapacities[mode] || 1;
+    else if (adventure) seats = humanSeats.includes(1) ? [0,1] : [0];
+    else seats = [0,1,2,3].filter(id => mode === 'teams' || id === 0 || humanSeats.includes(id) || botSeats.includes(id));
+    const practice = !adventure && seats.length === 1;
+    const freeForAll = mode === 'battle';
     const game = {
       countdown: practice || options.countdown === 0 ? 0 : 3,
-      timeLeft: practice ? null : ROUND_TIME, result: null, bombs: [], blasts: [], items: [], pushes: [],
+      timeLeft: practice || adventure ? null : ROUND_TIME, result: null, bombs: [], blasts: [], items: [], pushes: [],
       stats: { elapsed: 0, kos: 0, rescues: 0, crates: 0, items: 0 },
-      ...saved, mode, map, width, height, tiles, update,
+      ...saved, mode, map, update,
       randomState: (saved?.randomState ?? options.seed ?? Math.floor(Math.random() * 0x100000000)) >>> 0,
     };
     // Mulberry32 uses one serializable uint32. Every subsequent bot decision
@@ -128,13 +117,22 @@
       t ^= t + Math.imul(t ^ t >>> 7, t | 61);
       return ((t ^ t >>> 14) >>> 0) / 0x100000000;
     });
+    const tiles = saved ? saved.tiles.map(row => [...row]) : adventure ? adventure.makeField(random) :
+      MAP_HALVES[map].map(half => [...half, ...half.slice(0, -1).split('').reverse()]);
+    const height = tiles.length, width = tiles[0].length;
+    Object.assign(game, {width,height,tiles});
+    const key = (x, y) => y * width + x;
+    const corners = [[1, 1], [1, height - 2], [width - 2, 1], [width - 2, height - 2]];
+    if (adventure) corners[1] = [3,1];
+    else if (freeForAll && seats.length === 2) corners[1] = [width - 2,1];
     const players = seats.map((id, index) => {
-      const [x, y] = corners[mode === 'versus' && id === 1 ? 2 : id];
+      const [x, y] = corners[id];
       const previous = saved?.players[index];
       return {
         id, x: x + 0.5, y: y + 0.5, dir: 'down',
         team: freeForAll ? id : Math.floor(id / 2),
-        bot: id >= playerSlots || (id > 0 && (botSeats.includes(id) || (mode === 'teams' && !humanSeats.includes(id)))),
+        bot: !adventure && id > 0 && (botSeats.includes(id) || (mode === 'teams' && !humanSeats.includes(id))),
+        ...(adventure ? {hp:adventure.maxHearts, maxHp:adventure.maxHearts} : {}),
         alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
         shield: 0, needles: 0, action: null, actionTime: 0,
         target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
@@ -164,6 +162,7 @@
     // its old square until the slide finishes. Reserve both for all movers.
     const canEnter = (x, y) => open(x, y) && !bombAt(x, y) &&
       !game.pushes.some(s => s.fromX === x && s.fromY === y);
+    const encounter = adventure?.startEncounter(game,random,sound,canEnter,move,eliminate,ITEM_TYPES);
 
     function placeBomb(p) {
       const { x, y } = at(p);
@@ -199,6 +198,20 @@
       return cells;
     }
 
+    // A co-op player is safe in their partner's water, but still takes damage
+    // from their own overlapping ray until that particular ray has vanished.
+    function mergeExposure(blast, owner, ttl, extra) {
+      if (!encounter || blast.owner == null) return;
+      for (const p of players) {
+        if (blast.owner === p.id) continue;
+        const until = owner == null || owner === p.id ? game.stats.elapsed + ttl : extra?.[p.id];
+        if (until > game.stats.elapsed) {
+          blast.alsoHurts ||= {};
+          blast.alsoHurts[p.id] = Math.max(blast.alsoHurts[p.id] || 0, until);
+        }
+      }
+    }
+
     function detonate() {
       const pending = game.bombs.filter(b => b.timer <= 0);
       if (!pending.length) return;
@@ -209,8 +222,10 @@
         for (const cell of footprint(bomb)) {
           const k = key(cell.x, cell.y);
           const overlap = covered.get(k);
-          if (overlap) overlap.edges |= cell.edges;
-          else covered.set(k, { ...cell, owner: bomb.owner, ttl: SPLASH_TIME });
+          if (overlap) {
+            overlap.edges |= cell.edges;
+            mergeExposure(overlap,bomb.owner,SPLASH_TIME);
+          } else covered.set(k, { ...cell, owner: bomb.owner, ttl: SPLASH_TIME });
           const next = bombAt(cell.x, cell.y);
           if (next && !exploded.has(next)) {
             exploded.add(next);
@@ -219,7 +234,11 @@
         }
       }
       game.bombs = game.bombs.filter(b => !exploded.has(b));
-      game.blasts = game.blasts.filter(b => !covered.has(key(b.x, b.y)));
+      game.blasts = game.blasts.filter(b => {
+        const overlap = covered.get(key(b.x,b.y));
+        if (overlap) mergeExposure(overlap,b.owner,b.ttl,b.alsoHurts);
+        return !overlap;
+      });
       game.items = game.items.filter(item => !covered.has(key(item.x, item.y)));
       for (const blast of covered.values()) {
         game.blasts.push(blast);
@@ -494,8 +513,10 @@
         if (!p.alive) continue;
         const pos = at(p);
         if (!p.trapped && !p.immune && !p.shield) {
-          const hit = game.blasts.find(b => b.x === pos.x && b.y === pos.y);
+          const hit = game.blasts.find(b => b.x === pos.x && b.y === pos.y &&
+            (!encounter || b.owner === p.id || b.owner == null || b.alsoHurts?.[p.id] > game.stats.elapsed));
           if (hit) {
+            if (encounter) { encounter.hurt(p); continue; }
             p.trapped = TRAP_TIME;
             p.trappedBy = hit.owner;
             p.moving = false;
@@ -539,7 +560,7 @@
       const teams = [...new Set(players.map(p => p.team))];
       const living = teams.map(team => players.filter(p => p.team === team && p.alive).length);
       const aliveTeams = teams.filter((_, i) => living[i] > 0);
-      if (game.timeLeft > 0 && aliveTeams.length > 1 && (mode !== 'solo' || players[0].alive)) return;
+      if (game.timeLeft > 0 && aliveTeams.length > 1) return;
       const max = Math.max(...living);
       const leaders = teams.filter((_, i) => living[i] === max);
       const winner = max && leaders.length === 1 ? leaders[0] : null;
@@ -551,7 +572,7 @@
 
     function tick(dt, inputs, first) {
       const previousElapsed = game.stats.elapsed;
-      if (practice) game.stats.elapsed += dt;
+      if (practice || encounter) game.stats.elapsed += dt;
       else {
         game.timeLeft = Math.max(0, game.timeLeft - dt);
         game.stats.elapsed = ROUND_TIME - game.timeLeft;
@@ -593,6 +614,7 @@
         }
       }
       resolveContacts();
+      if (encounter) { encounter.update(dt); return; }
       finishRound();
       const landedAt = Math.floor((game.stats.elapsed + 1e-8) / DROP_INTERVAL) * DROP_INTERVAL;
       if (!game.result && landedAt >= FIRST_DROP && previousElapsed + 1e-8 < landedAt &&
@@ -621,19 +643,18 @@
     return game;
   }
 
-  // Accept the authoritative state or its JSON snapshot on a remote client.
   function outcomeFor(game, playerId) {
     if (!game.result) return null;
-    if (playerId === 0) return game.result.outcome;
     const player = game.players.find(p => p.id === playerId);
     if (!player) return null;
+    if (playerId === 0 || game.mode === 'adventure') return game.result.outcome;
     if (game.result.winner === null) {
-      return ['three','four','lan'].includes(game.mode) && !player.alive && game.players.some(p => p.alive) ? 'lose' : 'draw';
+      return game.mode === 'battle' && !player.alive && game.players.some(p => p.alive) ? 'lose' : 'draw';
     }
     return player.team === game.result.winner ? 'win' : 'lose';
   }
 
-  const api = { createGame, outcomeFor, roomCapacities, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
+  const api = { createGame, outcomeFor, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
     WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME, FIRST_DROP,
     PLAYER_RADIUS: RADIUS };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

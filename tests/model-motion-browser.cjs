@@ -1,6 +1,6 @@
 'use strict';
 
-// Exercise the actual keyboard handlers, Canvas sprites, and LAN room stream.
+// Exercise the actual keyboard handlers, Canvas sprites, and obstacle depth.
 // Set MODEL_SCREENSHOTS to retain before/after pictures of every local scene.
 const assert = require('node:assert/strict');
 const {fork} = require('node:child_process');
@@ -11,8 +11,8 @@ const {chromium,webkit} = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const root = path.resolve(process.env.MODEL_TEST_ROOT || path.join(__dirname,'..'));
 const output = process.env.MODEL_SCREENSHOTS;
 
-async function prepare(page, origin, manual) {
-  if (manual) await page.addInitScript(()=>{
+async function prepare(page, origin) {
+  await page.addInitScript(()=>{
     window.requestAnimationFrame = callback=>{ window.nextGameFrame=callback; return 1; };
   });
   await page.goto(origin);
@@ -37,17 +37,12 @@ async function prepare(page, origin, manual) {
       if (ctx===context) calls.push({name:'shell',box:[x,y,w,h]});
       return shell(ctx,x,y,w,h);
     };
-    window.frozenFrames=[];
     BubbleArt.drawBoard=(canvas,game,options)=>{
       if (canvas!==board) return draw(canvas,game,options);
       calls=[];
       draw(canvas,game,options);
-      const p=game.players[0], authoritative=BubbleNet.state?.game?.players[0];
-      window.lastScene={p:{x:p.x,y:p.y,trapped:p.trapped},layout:WorldArt.layout(game),
-        live:BubbleNet.state?.phase==='playing' && !game.countdown && calls.some(call=>call.name==='actor')};
-      if (p.trapped && authoritative?.trapped) {
-        frozenFrames.push({x:p.x,y:p.y,serverX:authoritative.x,serverY:authoritative.y});
-      }
+      const p=game.players[0];
+      window.lastScene={p:{x:p.x,y:p.y,trapped:p.trapped},layout:WorldArt.layout(game)};
     };
     window.readScene=(tileX,tileY)=>{
       const {layout,p}=lastScene;
@@ -76,9 +71,10 @@ async function screenshot(page,name) {
 }
 async function practiceChecks(browser,origin) {
   const page=await browser.newPage({viewport:{width:1280,height:850},reducedMotion:'reduce'});
-  await prepare(page,origin,true);
-  await page.locator('#lan-open').click();
-  await page.locator('#practice-start').click();
+  await prepare(page,origin);
+  await page.locator('#play-open').click();
+  await page.locator('#play-bots').selectOption('0');
+  await page.locator('#play-start').click();
   async function steps(n) {
     await page.evaluate(n=>{
       window.gameClock ??= performance.now();
@@ -130,55 +126,16 @@ async function practiceChecks(browser,origin) {
   return {depth,wall,freeze:[frozen,down,up]};
 }
 
-async function roomChecks(browsers,origin) {
-  const pages=await Promise.all(browsers.map(browser=>browser.newPage({reducedMotion:'reduce'})));
-  const [host,guest]=pages;
-  try {
-    await prepare(host,origin,false);
-    await host.locator('#settings-open').click();
-    await host.locator('#start').click();
-    await host.waitForFunction(()=>BubbleNet.session?.code);
-    const code=await host.evaluate(()=>BubbleNet.session.code);
-    await prepare(guest,origin+'/?room='+code,false);
-    await host.waitForFunction(()=>BubbleNet.state?.players.every(p=>p.connected));
-    await host.locator('#start').click();
-    await Promise.all(pages.map(page=>page.waitForFunction(()=>window.lastScene?.live &&
-      document.body.dataset.phase==='playing' && !document.hidden &&
-      document.getElementById('loading-art').hidden && BubbleNet.state?.lanHosted)));
-    await host.locator('#board').focus();
-    await host.keyboard.press('Space');
-    // Cross the bomb's own row when the splash appears, so both observers
-    // have a recent moving frame to interpolate from at the instant of capture.
-    await host.waitForFunction(()=>BubbleNet.state.game.bombs.some(b=>b.owner===0 && b.timer<.36));
-    await host.keyboard.down('ArrowRight');
-    try {await Promise.all(pages.map(p=>p.waitForFunction(()=>frozenFrames.length>=4)));}
-    finally {await host.keyboard.up('ArrowRight');}
-    await host.keyboard.down('ArrowDown');
-    try {await Promise.all(pages.map(p=>p.waitForFunction(()=>frozenFrames.length>=15)));}
-    finally {await host.keyboard.up('ArrowDown');}
-    return await Promise.all(pages.map(p=>p.evaluate(()=>{
-      const first=frozenFrames[0];
-      const err=f=>Math.hypot(f.x-f.serverX,f.y-f.serverY);
-      return {frames:frozenFrames.length,firstError:err(first),
-        maxError:Math.max(...frozenFrames.map(err)),
-        traveled:Math.max(...frozenFrames.map(f=>Math.hypot(f.x-first.serverX,f.y-first.serverY)))};
-    })));
-  } finally {await Promise.all(pages.map(p=>p.close()));}
-}
-
 async function main() {
   if(output)await fs.mkdir(output,{recursive:true});
-  const server=fork(path.join(root,'server.cjs'),[],{env:{...process.env,HOST:'127.0.0.1',PORT:'0',BUBBLE_LAN_HOST:'1'},stdio:['ignore','ignore','inherit','ipc']});
+  const server=fork(path.join(root,'server.cjs'),[],{env:{...process.env,HOST:'127.0.0.1',PORT:'0'},stdio:['ignore','ignore','inherit','ipc']});
   const browsers=[];
   try {
-    const [{port}]=await Promise.race([once(server,'message'),once(server,'exit').then(()=>{throw Error('Room server failed to start');})]);
+    const [{port}]=await Promise.race([once(server,'message'),once(server,'exit').then(()=>{throw Error('Static server failed to start');})]);
     const engine=process.argv[2]==='webkit'?webkit:chromium;
     browsers.push(await engine.launch());
     const origin='http://127.0.0.1:'+port;
     const {depth,wall,freeze}=await practiceChecks(browsers[0],origin);
-    browsers.push(await engine.launch());
-    const room=await roomChecks(browsers,origin);
-    console.log(JSON.stringify({depth,wall,freeze,room}));
     for(const sample of depth) {
       assert(sample.found,sample.name+': both actor and obstacle should be drawn');
       assert.equal(sample.front,sample.name.endsWith('front'));
@@ -189,7 +146,6 @@ async function main() {
       assert(p.trapped>0 && p.shell,'The actor remains in a visible bubble');
       for(const key of ['x','y','box','shell'])assert.deepEqual(p[key],freeze[0][key],key+' drifted while trapped');
     }
-    for(const view of room)assert(view.maxError<1e-6 && view.traveled<1e-6,'Trapped network rendering drifted');
   } finally {await Promise.allSettled(browsers.map(browser=>browser.close()));server.kill();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

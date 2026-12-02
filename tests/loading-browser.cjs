@@ -32,8 +32,8 @@ async function check(browser, origin, viewport) {
     assert(await loading.isVisible());
     await retry.click();
     await page.waitForFunction(() => document.getElementById('loading-art').hidden);
-    await page.locator('#lan-open').click();
-    assert(await page.locator('#lan-dialog').isVisible());
+    await page.locator('#play-open').click();
+    assert(await page.locator('#play-dialog').isVisible());
   } finally {
     await page.close();
   }

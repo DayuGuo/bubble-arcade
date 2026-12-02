@@ -32,8 +32,7 @@ function matchesTag(header = '', tag) {
   });
 }
 
-// A running game server and its browser scripts use the same release. Keep
-// these small resources shared across rooms, including the encoded variants.
+// Cache the site and its compressed representations once for all visitors.
 function loadStatic(root, scripts) {
   const files = new Map();
   const versions = {};

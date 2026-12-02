@@ -7,11 +7,11 @@
   // breakable-cover rule. Ordinary crates occupy the remaining cover tiles.
   const springWhite = new Set(['5,1','8,2','8,4','11,5','1,6','4,7','8,8','5,9']);
   const springPink = new Set(['7,1','4,2','1,3','10,3','5,4','11,6','1,7','11,7','7,9']);
-  function propFor(tile, x, y, map) {
+  function propFor(tile, x, y, map, adventure) {
     if (tile === '#') return 'stone';
     if (tile === 'X') return 'push';
     if (tile !== '+') return null;
-    if (map === 'sakura') {
+    if (map === 'sakura' && !adventure) {
       const key = x + ',' + y;
       return springWhite.has(key) ? 'bushWhite' : springPink.has(key) ? 'bushPink' : 'crate';
     }
@@ -54,13 +54,20 @@
   function drawBoard(canvas, game, options = {}) {
     if (!game?.tiles?.length) return;
     const layout = worlds.layout(game);
-    const { left, top, width, height, tileWidth: tw, tileHeight: th } = layout;
+    const { left, top, tileWidth: tw, tileHeight: th } = layout;
+    const view = game.mode === 'adventure' ? worlds.adventureView(game, layout) : null;
+    const {width, height} = view || layout;
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
     }
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
+    if (view) {
+      ctx.save();
+      ctx.scale(view.scale, view.scale);
+      ctx.translate(-view.x, -view.y);
+    }
     worlds.drawBackground(ctx, game, layout);
     const time = options.reducedMotion ? 0 : options.time || 0;
     const X = x => Math.round(left + x * tw);
@@ -71,9 +78,13 @@
       objects.item(ctx, item.type, X(item.x + 0.5) - 23, Y(item.y + 0.5) - 26, 46, true, lift - bob);
     }
     const objectsByRow = [];
-    for (let y = 1; y < game.height - 1; y++) {
-      for (let x = 1; x < game.width - 1; x++) {
-        const tile = game.tiles[y][x], name = propFor(tile, x, y, game.map);
+    const firstX = view ? Math.max(1, Math.floor((view.x - left) / tw) - 1) : 1;
+    const firstY = view ? Math.max(1, Math.floor((view.y - top) / th) - 1) : 1;
+    const endX = view ? Math.min(game.width - 1, Math.ceil((view.x + width / view.scale - left) / tw) + 1) : game.width - 1;
+    const endY = view ? Math.min(game.height - 1, Math.ceil((view.y + height / view.scale - top) / th) + 1) : game.height - 1;
+    for (let y = firstY; y < endY; y++) {
+      for (let x = firstX; x < endX; x++) {
+        const tile = game.tiles[y][x], name = propFor(tile, x, y, game.map, view);
         if (!name) continue;
         const push = tile === 'X' && game.pushes?.find(p => p.x === x && p.y === y && p.ttl > 0);
         const fraction = push ? Math.min(1, push.ttl / push.duration) : 0;
@@ -94,6 +105,13 @@
       objectsByRow.push({ y: p.y, draw: () =>
         actor(ctx, p, X(p.x), Y(p.y + window.BubbleGame.PLAYER_RADIUS), time, options, game) });
     }
+    for (const monster of game.monsters || []) {
+      objectsByRow.push({ y: monster.y, draw: () => {
+        const x = X(monster.x), feet = Y(monster.y + window.BubbleGame.PLAYER_RADIUS);
+        objects.actorShadow(ctx, 0, x, feet, 48);
+        actors.drawMonster(ctx, monster, x, feet, time, options.reducedMotion);
+      } });
+    }
     // Paint each water cell within its exact logical footprint. Depth sorting
     // lets the feet on the next row occlude water, without crossing a blocker.
     for (const blast of game.blasts) {
@@ -104,7 +122,7 @@
         objects.blast(ctx, blast.edges ?? 0, blast.ttl, 0, 0, 64, time, options.reducedMotion,
           blast.x * 31 + blast.y * 17);
         ctx.restore();
-        if (['crate','push'].includes(propFor(blast.broken, blast.x, blast.y, game.map))) {
+        if (['crate','push'].includes(propFor(blast.broken, blast.x, blast.y, game.map, view))) {
           ctx.save();
           ctx.globalAlpha = Math.min(1, blast.ttl * 6);
           const lift = options.reducedMotion ? 0 : Math.sin(Math.PI * blast.ttl / 0.43) * 9;
@@ -115,6 +133,7 @@
     }
     objectsByRow.sort((a,b) => a.y - b.y);
     for (const layer of objectsByRow) layer.draw();
+    if (view) ctx.restore();
   }
 
   function drawItemIcon(canvas, type) {
@@ -122,31 +141,5 @@
     objects.item(canvas.getContext('2d'), type, 0, 0, 64);
   }
 
-  function playerBlendOrigin(from, player, tiles) {
-    // A trap or defeat pins the sprite to the authoritative impact point.
-    if (!from || !player.alive || player.trapped || from.id !== player.id) return null;
-    const dx = player.x - from.x, dy = player.y - from.y;
-    const distance = Math.abs(dx) + Math.abs(dy);
-    if (!distance || distance > 1) return null;
-
-    // A delayed snapshot can skip a corner. Test the segment traced by the
-    // feet against solid tiles expanded by the collision radius. Tangent
-    // movement along a wall is legal.
-    const radius = window.BubbleGame.PLAYER_RADIUS - 1e-7;
-    const left = Math.floor(Math.min(from.x, player.x) - radius);
-    const right = Math.floor(Math.max(from.x, player.x) + radius);
-    const top = Math.floor(Math.min(from.y, player.y) - radius);
-    const bottom = Math.floor(Math.max(from.y, player.y) + radius);
-    for (let y = top; y <= bottom; y++) {
-      for (let x = left; x <= right; x++) {
-        if (tiles[y]?.[x] === '.') continue;
-        // X and Y bounds already overlap. The remaining separating axis is
-        // perpendicular to the segment; compare the tile's projected extent.
-        const offset = Math.abs(dx * (y + 0.5 - from.y) - dy * (x + 0.5 - from.x));
-        if (offset <= (0.5 + radius) * distance) return null;
-      }
-    }
-    return {x:from.x, y:from.y};
-  }
-  window.BubbleArt = { ready, drawBoard, drawItemIcon, playerBlendOrigin, drawPortrait: actors.portrait, drawMapThumb: worlds.drawMapThumb };
+  window.BubbleArt = { ready, drawBoard, drawItemIcon, drawPortrait: actors.portrait, drawMapThumb: worlds.drawMapThumb };
 })();

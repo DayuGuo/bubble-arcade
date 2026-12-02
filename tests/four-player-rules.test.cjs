@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createGame, itemTypes, mapIds, outcomeFor } = require('../game.js');
 
-const create = (map = 'sakura') => createGame({ mode: 'four', map, seed: 7, countdown: 0 });
+const create = (map = 'sakura') => createGame({ mode: 'battle', seats:[0,1,2,3], map, seed: 7, countdown: 0 });
 const atPlayer = (p, type) => ({ x: Math.floor(p.x), y: Math.floor(p.y), type });
 
 test('four independent human seats spawn on playable corners on every map', () => {
@@ -23,10 +23,10 @@ test('four independent human seats spawn on playable corners on every map', () =
   }
 });
 
-test('unused LAN seats never spawn, and sparse identities survive pickups, combat and replay', () => {
+test('unused local seats never spawn, and sparse identities survive pickups, combat and replay', () => {
   for (let roster = 0; roster < 8; roster++) {
     const seats = [0, ...[1,2,3].filter(id => roster & (1 << (id - 1)))];
-    const game = createGame({mode:'lan',seats,countdown:0,seed:17});
+    const game = createGame({mode:'battle',seats,countdown:0,seed:17});
     assert.deepEqual(game.players.map(p => p.id),seats);
     assert.deepEqual(game.players.map(p => p.team),seats);
     assert.equal(game.timeLeft === null,seats.length === 1);
@@ -35,7 +35,7 @@ test('unused LAN seats never spawn, and sparse identities survive pickups, comba
       assert.equal(game.result,null);
     }
   }
-  const game = createGame({mode:'lan',seats:[0,3],seed:7,countdown:0});
+  const game = createGame({mode:'battle',seats:[0,3],seed:7,countdown:0});
   const [host, guest] = game.players;
   game.items = [atPlayer(guest,'needle')];
   game.update(.05,{3:{drop:true}});

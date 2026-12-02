@@ -6,7 +6,7 @@ const frame = 1 / 30;
 
 test('a blast locks the exact position and facing of human and bot seats until elimination', () => {
   for (const seat of [0, 1, 2, 3]) {
-    const game = createGame({mode:'four', seed:5, countdown:0, botSeats:seat === 3 ? [seat] : []});
+    const game = createGame({mode: 'battle', seats:[0,1,2,3], seed:5, countdown:0, botSeats:seat === 3 ? [seat] : []});
     const p = game.players[seat];
     Object.assign(p, {x:3.42, y:2.65, dir:'left', moving:true});
     game.bombs.push({x:3, y:2, power:1, owner:null, timer:0});
@@ -23,7 +23,7 @@ test('a blast locks the exact position and facing of human and bot seats until e
 });
 
 test('entering water stops the walking pose on the contact step and survives a checkpoint', () => {
-  const game = createGame({mode:'practice', seed:5});
+  const game = createGame({mode: 'battle', seats:[0], seed:5});
   const [p] = game.players;
   Object.assign(p, {x:2.96, y:1.5});
   game.blasts.push({x:3, y:1, owner:null, ttl:0.4});
@@ -42,7 +42,7 @@ test('entering water stops the walking pose on the contact step and survives a c
 });
 
 test('getting trapped cancels a crate push and one needle restores control without placing a bubble', () => {
-  const game = createGame({mode:'practice', map:'harbor', seed:8});
+  const game = createGame({mode: 'battle', seats:[0], map:'harbor', seed:8});
   const [p] = game.players;
   Object.assign(p, {x:3.78, y:1.5, needles:1});
   game.update(0.32, [{dx:1}]);
@@ -58,7 +58,7 @@ test('getting trapped cancels a crate push and one needle restores control witho
 });
 
 test('a teammate can reach a stationary trapped player and release them', () => {
-  const game = createGame({mode:'duo', seed:3, countdown:0});
+  const game = createGame({mode: 'teams', seats:[0,1], seed:3, countdown:0});
   const [victim, rescuer] = game.players;
   Object.assign(rescuer, {x:2.5, y:1.5});
   game.blasts.push({x:1, y:1, ttl:0.1, owner:null});

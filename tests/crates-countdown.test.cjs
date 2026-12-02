@@ -4,10 +4,10 @@ const { createGame, mapIds } = require('../game.js');
 
 // From the source checkout: node --test tests/crates-countdown.test.cjs
 const right = { 0: { dx: 1 } };
-const duel = () => createGame({ map: 'harbor', mode: 'versus', countdown: 0, random: () => 0.1 });
+const duel = () => createGame({ map: 'harbor', mode: 'battle', seats:[0,1], countdown: 0, random: () => 0.1 });
 
 test('the opening freezes both players and does not spend match time or queue a bomb', () => {
-  const game = createGame({ mode: 'versus' });
+  const game = createGame({ mode: 'battle', seats:[0,1] });
   const input = { 0: { dx: 1, drop: true }, 1: { dx: -1, drop: true } };
   const positions = game.players.map(p => p.x);
   game.update(2.9, input);
@@ -104,7 +104,7 @@ test('simultaneous pushes into the same cell preserve both crates', () => {
 });
 
 test('an off-center turn can approach a stationary crate up to its face', () => {
-  const g=createGame({map:'sakura',mode:'practice',seed:1});
+  const g=createGame({map:'sakura',mode: 'battle', seats:[0],seed:1});
   const p=g.players[0];
   Object.assign(p,{x:3.5,y:3.12});
   assert.equal(g.tiles[3][2],'+');

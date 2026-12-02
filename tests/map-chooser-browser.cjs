@@ -9,7 +9,7 @@ const browsers = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 async function run() {
   const engine = browsers[process.argv[2] || 'chromium'];
   const server = fork(join(__dirname,'../server.cjs'),[], {
-    env:{...process.env,PORT:'0',HOST:'127.0.0.1',BUBBLE_LAN_HOST:'1'},silent:true,
+    env:{...process.env,PORT:'0',HOST:'127.0.0.1'},silent:true,
   });
   let browser;
   try {
@@ -39,31 +39,15 @@ async function run() {
     await host.mouse.click(box.x-10,box.y+12);
     await chooser.waitFor({state:'hidden'});
 
-    await host.locator('#settings-open').click();
-    await host.locator('#room-map-open').click();
-    await chooser.locator('[data-map="reef"]').click();
-    assert(await host.locator('#room-panel').isVisible());
-    assert.equal(await host.locator('#map-name').textContent(),'珊瑚浅滩');
-    await host.locator('#start').click();
-    await host.waitForFunction(()=>window.BubbleNet?.state?.map==='reef');
-    const code = await host.evaluate(()=>BubbleNet.session.code);
-    await guest.goto(origin+'/?room='+code);
-    await guest.waitForFunction(()=>window.BubbleNet?.state?.map==='reef');
-    await guest.locator('#room-map-open').click();
+    await guest.goto(origin);
+    await guest.locator('#map-open').click();
     const guestChooser = guest.locator('#map-dialog');
-    assert.equal(await guestChooser.locator('.map-tile:disabled').count(),9);
-    assert(await guest.locator('#map-permission').isVisible());
-    if(process.env.SCREENSHOT_DIR) await guest.screenshot({path:join(process.env.SCREENSHOT_DIR,engine.name()+'-map-mobile.png')});
     const phoneBounds = await guestChooser.boundingBox();
     assert(phoneBounds.x >= 0 && phoneBounds.x + phoneBounds.width <= guest.viewportSize().width);
-    await host.locator('#room-map-open').click();
-    await chooser.locator('[data-map="snow"]').click();
-    await guest.waitForFunction(()=>document.querySelector('.map-tile[data-map="snow"]').getAttribute('aria-pressed')==='true');
-    await host.locator('#start').click();
-    await guest.waitForFunction(()=>document.body.dataset.phase==='playing');
-    assert(await guestChooser.isHidden());
-    assert(await guest.locator('#map-open').isHidden());
-    console.log(engine.name()+': nine map previews, keyboard/backdrop dismissal, settings return, synced host selection, read-only guest and clean kickoff.');
+    await guestChooser.locator('[data-map="reef"]').click();
+    await guestChooser.waitFor({state:'hidden'});
+    assert.equal(await guest.locator('#map-name').textContent(),'珊瑚浅滩');
+    console.log(engine.name()+': nine map previews, focus return, desktop and touch map selection');
   } finally {
     await browser?.close();
     server.kill();

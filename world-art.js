@@ -5,6 +5,7 @@
 
   const TILE = 64;
   const PROJECTED_HEIGHT = 54;
+  const narrowPortrait = window.matchMedia?.('(max-width:580px) and (orientation:portrait)');
   const scenes = ['sakura', 'harbor', 'garden', 'market', 'reef', 'snow', 'ruins', 'orchard', 'lava'];
   const images = new Map();
   // Thumbnails copy their pixels synchronously. Only the active arena needs
@@ -40,6 +41,30 @@
     };
   }
 
+  // Keep the same native tile size at close range. Zoom only when a partner
+  // would leave the margins, then pan the shared view inside the painted shore.
+  function adventureView(game, field) {
+    const phoneSolo = narrowPortrait?.matches && game.players.length === 1;
+    const width = Math.min(phoneSolo ? 576 : 1024, field.width);
+    const height = phoneSolo ? Math.min(width, field.height) : Math.round(width * field.height / field.width);
+    const alive = game.players.filter(p => p.alive);
+    const party = alive.length ? alive : game.players;
+    const xs = party.map(p => field.left + p.x * field.tileWidth);
+    const ys = party.map(p => field.top + p.y * field.tileHeight);
+    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    const minY = Math.min(...ys), maxY = Math.max(...ys);
+    const scale = Math.max(width / field.width, height / field.height, Math.min(1,
+      width / (maxX - minX + 5 * field.tileWidth),
+      height / (maxY - minY + 4.5 * field.tileHeight)));
+    const origin = (min, max, size, extent, center) => Math.round(Math.max(0,
+      Math.min(extent - size / scale, (min + max) / 2 - size * center / scale)));
+    return {
+      width, height, scale,
+      x: origin(minX, maxX, width, field.width, .54),
+      y: origin(minY, maxY, height, field.height, .53),
+    };
+  }
+
   // Source rectangles in the alpha atlas, followed by their world anchors.
   // Bridge, ceramic cat, two glowing lamps and the lower-left flowering
   // cherry bough are separate layers of the painted scene.
@@ -49,34 +74,72 @@
     [0,170,147,109,0,575],
   ];
 
-  function paintPerimeter(ctx, plate, camera, main) {
-    const nativeWidth = main ? 1024 : 1152;
-    const sourceWidth = main ? 1024 : 768;
-    const sourceHeight = main ? 684 : 456;
-    if (camera.width === nativeWidth && camera.height === 684) {
-      ctx.drawImage(plate, 0, 0, sourceWidth, sourceHeight, 0, 0, camera.width, camera.height);
-    } else {
-      // Only the spans between shores change for custom row/column counts.
-      // The four shoreline widths stay anchored to the collision field.
-      const sx = [0,176,nativeWidth-144,nativeWidth].map(x => Math.round(x*sourceWidth/nativeWidth));
-      const sy = [0,128,614,684].map(y => Math.round(y*sourceHeight/684));
-      const dx = [0,176,camera.width-144,camera.width];
-      const dy = [0,128,camera.height-70,camera.height];
-      for (let y=0;y<3;y++) for (let x=0;x<3;x++) {
-        if (x===1 && y===1) continue;
-        ctx.drawImage(plate, sx[x],sy[y],sx[x+1]-sx[x],sy[y+1]-sy[y],
-                      dx[x],dy[y],dx[x+1]-dx[x],dy[y+1]-dy[y]);
-      }
-    }
-    if (!main) return;
+  function perimeterPlate(map) {
+    const plate = images.get(map);
     const decor = images.get('decor');
+    if (map !== 'sakura' || !decor) return plate;
+    const springPlate = document.createElement('canvas');
+    springPlate.width = 1024;
+    springPlate.height = 684;
+    const ctx = springPlate.getContext('2d');
+    ctx.drawImage(plate, 0, 0);
     for (const [sx,sy,w,h,x,y] of decorations) {
-      const px = x >= 880 ? x + camera.width - 1024 : x < 176 ? x : 176+(x-176)*(camera.width-320)/704;
-      const py = y >= 614 ? y + camera.height - 684 : y < 128 ? y : 128+(y-128)*(camera.height-198)/486;
-      const pw = x >= 176 && x < 880 ? w*(camera.width-320)/704 : w;
-      const ph = y >= 128 && y < 614 ? h*(camera.height-198)/486 : h;
-      ctx.drawImage(decor,sx,sy,w,h,Math.round(px),Math.round(py),Math.round(pw),Math.round(ph));
+      ctx.drawImage(decor, sx,sy,w,h, x,y,w,h);
     }
+    images.set(map, springPlate);
+    images.delete('decor');
+    return springPlate;
+  }
+
+  // Extend the shores with small samples of wall, foliage and water. Keep the
+  // bridge, temple, lanterns and corner trees at their original pixel density.
+  function borderSpans(native, size, near, far, first, second, sample) {
+    const spans = [];
+    let dest = 0;
+    function strip(src, length, interior, drawn = length, flip = false) {
+      spans.push({src, length, dest, drawn, interior, flip});
+      dest += drawn;
+    }
+    strip(0, near, false);
+    if (size < native) {
+      strip(near, native-near-far, true, size-near-far);
+    } else {
+      let prev = near;
+      const extra = size - native;
+      for (const [at, add] of [[first, Math.floor(extra/2)], [second, Math.ceil(extra/2)]]) {
+        strip(prev, at-prev, true);
+        if (add) {
+          const patch = Math.min(sample, Math.ceil(add/2));
+          strip(at-patch, patch, true, Math.floor(add/2), true);
+          strip(at-patch, patch, true, Math.ceil(add/2));
+        }
+        prev = at;
+      }
+      strip(prev, native-far-prev, true);
+    }
+    strip(native-far, far, false);
+    return spans;
+  }
+
+  function paintPerimeter(ctx, camera, main) {
+    const plate = perimeterPlate(camera.map);
+    const nativeWidth = main ? 1024 : 1152;
+    const sourceScale = main ? 1 : 2/3;
+    if (camera.width === nativeWidth && camera.height === 684) {
+      ctx.drawImage(plate, 0, 0, nativeWidth*sourceScale, 684*sourceScale, 0, 0, nativeWidth, 684);
+      return;
+    }
+    const xs = borderSpans(nativeWidth, camera.width, 176,144, 391,nativeWidth-265,96);
+    const ys = borderSpans(684, camera.height, 128,70, 339,554,32);
+    ctx.save();
+    for (const y of ys) for (const x of xs) {
+      if (x.interior && y.interior) continue;
+      ctx.setTransform(x.flip ? -1 : 1, 0, 0, y.flip ? -1 : 1,
+        x.dest + (x.flip ? x.drawn : 0), y.dest + (y.flip ? y.drawn : 0));
+      ctx.drawImage(plate, x.src*sourceScale,y.src*sourceScale,x.length*sourceScale,y.length*sourceScale,
+        0,0,x.drawn,y.drawn);
+    }
+    ctx.restore();
   }
 
   function sceneCanvas(camera) {
@@ -102,7 +165,7 @@
         ctx.drawImage(tiles, sx, sy, TILE, TILE, 176 + col * tileWidth, 128 + row * tileHeight, tileWidth, tileHeight);
       }
     }
-    paintPerimeter(ctx,plate,camera,main);
+    paintPerimeter(ctx,camera,main);
     backdropKey = key;
     return canvas;
   }
@@ -131,5 +194,5 @@
     ctx.drawImage(painted, x+(w-sw)/2, y+(h-sh)/2, sw, sh, 0, 0, canvas.width, canvas.height);
   }
 
-  window.WorldArt = {ready,layout,drawBackground,drawMapThumb};
+  window.WorldArt = {ready,layout,adventureView,drawBackground,drawMapThumb};
 })();

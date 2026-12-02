@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createGame, itemTypes, mapIds } = require('../game.js');
 
-const duel = () => createGame({ mode: 'versus', countdown: 0, seed: 19 });
+const duel = () => createGame({ mode: 'battle', seats:[0,1], countdown: 0, seed: 19 });
 const frame = 0.05;
 const snapshot = game => JSON.parse(JSON.stringify(game));
 
@@ -107,8 +107,8 @@ test('blast edge masks describe exactly the visited segments of a blocked water 
   assert.equal(find(5, 1), undefined);
 });
 
-test('host, fallback server and restored checkpoint reproduce the same complete round', () => {
-  const options = { seed: 0, countdown: 0, mode: 'duo', map: 'sakura' };
+test('seeded replays and a restored checkpoint reproduce the same complete round', () => {
+  const options = { seed: 0, countdown: 0, mode: 'teams', seats:[0,1], map: 'sakura' };
   const host = createGame(options);
   const fallback = createGame(options);
   const input = i => [{ dx: i % 70 < 35 ? 1 : -1, drop: i % 61 === 0 }, { dy: i % 90 < 45 ? 1 : -1 }];

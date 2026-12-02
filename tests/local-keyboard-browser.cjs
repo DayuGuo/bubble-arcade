@@ -14,14 +14,15 @@ const desktop = {viewport:{width:1280,height:800}};
 const output = process.env.SCREENSHOT_DIR;
 
 async function hiddenOnNonDesktop(browser, origin) {
-  for (const options of [devices['iPhone 13'], devices['Pixel 7'], devices['iPad (gen 7)'],
-    {...desktop,userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 13_5) AppleWebKit/605.1.15 BubbleArcadeHost'}]) {
+  for (const options of [devices['iPhone 13'], devices['Pixel 7'], devices['iPad (gen 7)']]) {
     const page = await browser.newPage(options);
     try {
       await page.goto(origin);
       await page.locator('#loading-art').waitFor({state:'hidden'});
-      assert.equal(await page.locator('#local-duo-open').count(),1);
-      assert(await page.locator('#local-duo-open').isHidden(),'Desktop keyboard entry hidden on '+options.userAgent);
+      await page.locator('#play-open').click();
+      const secondPlayer=page.locator('input[name="play-humans"][value="2"]');
+      assert(await secondPlayer.isDisabled() || await secondPlayer.isHidden());
+      await page.keyboard.press('Escape');
       await page.locator('#preferences').click();
       assert(await page.locator('#duo-bindings').isHidden());
     } finally { await page.close(); }
@@ -86,16 +87,12 @@ async function play(browser, url, mode) {
         return game;
       };
     });
-    const entry=page.getByRole('button',{name:'本地双人',exact:true});
-    assert.equal(await entry.getAttribute('id'),'local-duo-open');
-    await entry.click();
-    const dialog=page.locator('#local-duo-dialog');
-    assert(await dialog.isVisible());
-    assert.deepEqual(await dialog.locator('[data-duo-key]').allTextContents(),custom?['空格','回车']:['F','M']);
-    const versus=dialog.locator('input[name="local-duo-rule"][value="versus"]');
-    assert(await versus.isChecked(),'The default is competitive 1v1');
-    if (mode==='duo') await dialog.locator('label:has(input[value="duo"])').click();
-    await dialog.locator('#local-duo-start').click();
+    await page.locator('#play-open').click();
+    const dialog=page.locator('#play-dialog');
+    await dialog.locator('label:has(input[name="play-humans"][value="2"])').click();
+    if (mode==='duo') await dialog.locator('label:has(input[name="play-rule"][value="teams"])').click();
+    else await dialog.locator('#play-bots').selectOption('0');
+    await dialog.locator('#play-start').click();
     assert(await dialog.isHidden());
     if (custom) assert.match(await page.locator('#board').getAttribute('aria-label'),/空格.*回车/);
     await page.locator('#board').focus();
@@ -106,11 +103,10 @@ async function play(browser, url, mode) {
     await step(185);
     const opening=await page.evaluate(()=>({mode:keyboardGame.mode,countdown:keyboardGame.countdown,
       players:keyboardGame.players.map(p=>[p.team,p.bot]),x:keyboardGame.players.map(p=>p.x)}));
-    assert.equal(opening.mode,mode);
     assert.equal(opening.countdown,0);
     assert.deepEqual(opening.players,mode==='duo'?[[0,false],[0,false],[1,true],[1,true]]:[[0,false],[1,false]]);
 
-    const direction=mode==='duo'?'ArrowRight':'ArrowLeft';
+    const direction=opening.x[1]<5?'ArrowRight':'ArrowLeft';
     await page.keyboard.down('KeyD');
     await page.keyboard.down(direction);
     await step(12);
@@ -152,7 +148,7 @@ async function play(browser, url, mode) {
     await step(1);
     assert.deepEqual(await humanStates(),[[false,0],[false,0]],'P1 uses their own rescue key');
     assert.deepEqual(await owners(),[],'Rescue does not also place a bubble');
-    assert.equal(await page.evaluate(()=>BubbleNet.session),null);
+    assert.equal(await page.evaluate(()=>typeof window.BubbleNet),'undefined');
     assert.deepEqual(posts,[],'A shared keyboard round sends no room actions');
     assert.deepEqual(errors,[]);
   } finally { await page.close(); }
