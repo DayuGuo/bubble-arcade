@@ -4,6 +4,9 @@
   const ROUND_TIME = 120;
   const FUSE = 2.45;
   const SPLASH_TIME = 0.43;
+  const ECHO_DELAY = SPLASH_TIME + 0.5;
+  const ROLL_STEP = 0.16;
+  const POWERS = Object.freeze(['lure', 'echo', 'roll']);
   const RADIUS = 0.22;
   const PUSH_HOLD = 0.40;
   const PUSH_SLIDE = 0.18;
@@ -132,7 +135,7 @@
         id, x: x + 0.5, y: y + 0.5, dir: 'down',
         team: freeForAll ? id : Math.floor(id / 2),
         bot: !adventure && id > 0 && (botSeats.includes(id) || (mode === 'teams' && !humanSeats.includes(id))),
-        ...(adventure ? {hp:adventure.maxHearts, maxHp:adventure.maxHearts} : {}),
+        ...(adventure ? {hp:adventure.maxHearts, maxHp:adventure.maxHearts, powers:[]} : {}),
         alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
         shield: 0, needles: 0, action: null, actionTime: 0,
         target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
@@ -157,19 +160,39 @@
     }
 
     const bombAt = (x, y) => game.bombs.find(b => b.x === x && b.y === y);
+    const bombBlocks = (x, y) => game.bombs.some(b =>
+      b.x === x && b.y === y || b.motion && (b.motion.fromX === x && b.motion.fromY === y ||
+        b.motion.toX === x && b.motion.toY === y));
     const open = (x, y) => tiles[y] && tiles[y][x] === '.';
     // A sliding crate occupies its destination immediately and still covers
     // its old square until the slide finishes. Reserve both for all movers.
-    const canEnter = (x, y) => open(x, y) && !bombAt(x, y) &&
+    const canEnter = (x, y) => open(x, y) && !bombBlocks(x, y) &&
       !game.pushes.some(s => s.fromX === x && s.fromY === y);
     const encounter = adventure?.startEncounter(game,random,sound,canEnter,move,eliminate,ITEM_TYPES);
+    if (encounter) {
+      game.echoes ||= [];
+      game.choosePower = (seat, power) => {
+        const draft = game.adventure.draft;
+        const player = bySeat.get(seat);
+        if (!draft?.pending.includes(seat) || !POWERS.includes(power) || player.powers.includes(power)) return false;
+        player.powers.push(power);
+        draft.pending = draft.pending.filter(id => id !== seat);
+        if (!draft.pending.length) {
+          delete game.adventure.draft;
+          encounter.nextWave();
+        }
+        return true;
+      };
+    }
 
     function placeBomb(p) {
       const { x, y } = at(p);
-      if (p.trapped || !p.alive || bombAt(x, y) ||
+      if (p.trapped || !p.alive || bombBlocks(x, y) ||
           game.bombs.filter(b => b.owner === p.id).length >= p.capacity) return false;
       const inSplash = game.blasts.some(b => b.x === x && b.y === y);
-      game.bombs.push({ x, y, owner: p.id, power: p.power, timer: inSplash ? 0 : FUSE });
+      const bomb = { x, y, owner:p.id, power:p.power, timer:inSplash ? 0 : FUSE };
+      for (const power of p.powers || []) bomb[power] = true;
+      game.bombs.push(bomb);
       p.action = 'place';
       p.actionTime = 0.24;
       sound('drop', p.id);
@@ -214,24 +237,33 @@
 
     function detonate() {
       const pending = game.bombs.filter(b => b.timer <= 0);
-      if (!pending.length) return;
+      const echoes = game.echoes?.filter(e => e.delay <= 0);
+      if (!pending.length && !echoes?.length) return;
       const exploded = new Set(pending);
       const covered = new Map();
-      for (let i = 0; i < pending.length; i++) {
-        const bomb = pending[i];
-        for (const cell of footprint(bomb)) {
+      function splash(cells, owner) {
+        for (const cell of cells) {
           const k = key(cell.x, cell.y);
           const overlap = covered.get(k);
           if (overlap) {
             overlap.edges |= cell.edges;
-            mergeExposure(overlap,bomb.owner,SPLASH_TIME);
-          } else covered.set(k, { ...cell, owner: bomb.owner, ttl: SPLASH_TIME });
+            mergeExposure(overlap,owner,SPLASH_TIME);
+          } else covered.set(k, { ...cell, owner, ttl:SPLASH_TIME });
           const next = bombAt(cell.x, cell.y);
           if (next && !exploded.has(next)) {
             exploded.add(next);
             pending.push(next);
           }
         }
+      }
+      if (echoes?.length) {
+        game.echoes = game.echoes.filter(e => e.delay > 0);
+        for (const echo of echoes) splash(echo.cells, echo.owner);
+      }
+      for (let i = 0; i < pending.length; i++) {
+        const bomb = pending[i], cells = footprint(bomb);
+        if (bomb.echo) game.echoes.push({owner:bomb.owner, cells, delay:ECHO_DELAY});
+        splash(cells, bomb.owner);
       }
       game.bombs = game.bombs.filter(b => !exploded.has(b));
       game.blasts = game.blasts.filter(b => {
@@ -256,6 +288,36 @@
       sound('burst');
     }
 
+    function rollOneTile(b, dx, dy) {
+      const x = b.x + dx, y = b.y + dy;
+      const overlaps = entity => Math.abs(entity.x - x - .5) < .5 + RADIUS &&
+        Math.abs(entity.y - y - .5) < .5 + RADIUS;
+      if (!canEnter(x,y) || players.some(p => p.alive && overlaps(p)) || game.monsters.some(overlaps)) return false;
+      b.motion = {fromX:b.x, fromY:b.y, toX:x, toY:y, dx, dy, remaining:ROLL_STEP, duration:ROLL_STEP};
+      return true;
+    }
+
+    function advanceRoll(b, dt) {
+      // The drawn center and explosion both cross into the next cell halfway
+      // through the slide. Reserve both tiles until the centre arrives.
+      while (b.motion && dt > 0) {
+        const motion = b.motion;
+        const elapsed = Math.min(dt, motion.remaining);
+        motion.remaining -= elapsed;
+        dt -= elapsed;
+        if (motion.remaining <= ROLL_STEP / 2) {
+          b.x = motion.toX; b.y = motion.toY;
+          if (game.blasts.some(cell => cell.x === b.x && cell.y === b.y)) {
+            b.timer = 0;
+            return;
+          }
+        }
+        if (motion.remaining > 0) break;
+        delete b.motion;
+        rollOneTile(b, motion.dx, motion.dy);
+      }
+    }
+
     function move(p, dx, dy, distance) {
       if (!dx && !dy) return false;
       dx = Math.sign(dx);
@@ -269,7 +331,9 @@
       // Center into an open lane, or onto the face of a pushable crate. A
       // solid neighbor still allows the actor to approach its face off-center.
       const nextTile = tiles[start.y + dy][start.x + dx];
-      const align = centerOffset !== 0 && (nextTile === 'X' || canEnter(start.x + dx, start.y + dy));
+      const adjacent = p.powers?.includes('roll') && bombAt(start.x + dx, start.y + dy);
+      const kick = adjacent?.roll && adjacent.owner === p.id && !adjacent.motion;
+      const align = centerOffset !== 0 && (kick || nextTile === 'X' || canEnter(start.x + dx, start.y + dy));
       const correction = align ? Math.min(Math.abs(centerOffset), distance) : 0;
       p[offAxis] += Math.sign(centerOffset) * correction;
       distance -= correction;
@@ -279,6 +343,8 @@
       const nextY = dy ? Math.floor(forward) : start.y;
       if ((nextX !== start.x || nextY !== start.y) && !canEnter(nextX, nextY)) {
         p[axis] = sign > 0 ? start[axis] + 1 - RADIUS : start[axis] + RADIUS;
+        if (kick && Math.abs(p[offAxis] - start[offAxis] - .5) < .02 &&
+            rollOneTile(adjacent,dx,dy)) sound('push',p.id);
       } else {
         p[axis] += sign * distance;
       }
@@ -581,7 +647,11 @@
       game.blasts = game.blasts.filter(b => b.ttl > 0);
       for (const push of game.pushes) push.ttl -= dt;
       game.pushes = game.pushes.filter(push => push.ttl > 0);
-      for (const b of game.bombs) b.timer -= dt;
+      for (const e of game.echoes || []) e.delay -= dt;
+      for (const b of game.bombs) {
+        if (b.motion) advanceRoll(b, Math.min(dt, Math.max(0,b.timer)));
+        b.timer -= dt;
+      }
       detonate();
       // Existing splashes affect someone who starts a movement step on the tile.
       resolveContacts();
@@ -622,7 +692,7 @@
     }
 
     function update(dt, inputs = {}) {
-      if (!Number.isFinite(dt) || dt <= 0 || game.result) return;
+      if (!Number.isFinite(dt) || dt <= 0 || game.result || game.adventure?.draft) return;
       // Substeps keep collision and one-shot bomb inputs consistent across
       // frame rates; the UI owns pausing when a tab is hidden.
       let left = dt, first = true;
@@ -633,7 +703,7 @@
         left -= opening;
         first = false;
       }
-      while (left > 0.000001 && !game.result) {
+      while (left > 0.000001 && !game.result && !game.adventure?.draft) {
         const step = Math.min(left, 1 / 30);
         tick(step, inputs, first);
         first = false;

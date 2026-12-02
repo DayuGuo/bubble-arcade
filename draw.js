@@ -72,6 +72,17 @@
     const time = options.reducedMotion ? 0 : options.time || 0;
     const X = x => Math.round(left + x * tw);
     const Y = y => Math.round(top + y * th);
+    for (const echo of game.echoes || []) {
+      for (const cell of echo.cells) objects.echoTrace(ctx, cell.edges, X(cell.x), Y(cell.y), tw, th);
+    }
+    for (const m of game.monsters || []) {
+      if (m.kind !== 'hermit' || (m.phase !== 'warn' && m.phase !== 'charge')) continue;
+      for (const cell of m.trail) {
+        const dx = cell.x + .5 - m.x, dy = cell.y + .5 - m.y;
+        const ahead = m.dir === 'right' ? dx : m.dir === 'left' ? -dx : m.dir === 'up' ? -dy : dy;
+        if (ahead > 0) objects.clawPrint(ctx, m.dir, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion);
+      }
+    }
     for (const item of game.items) {
       const bob = options.reducedMotion ? 0 : Math.round(Math.sin(time * 3 + item.x) * 1.4);
       const lift = dropLift(item, game.stats.elapsed, options.reducedMotion);
@@ -97,8 +108,12 @@
       }
     }
     for (const bomb of game.bombs) {
-      objectsByRow.push({ y: bomb.y + 0.5, draw: () =>
-        objects.bubble(ctx, bomb, X(bomb.x + 0.5) - 28, Y(bomb.y + 0.92) - 56, 56, time, options.reducedMotion,
+      const motion = bomb.motion;
+      const fraction = motion ? Math.min(1, Math.max(0, motion.remaining / motion.duration)) : 0;
+      const x = motion ? motion.toX + (motion.fromX - motion.toX) * fraction : bomb.x;
+      const y = motion ? motion.toY + (motion.fromY - motion.toY) * fraction : bomb.y;
+      objectsByRow.push({ y: y + 0.5, draw: () =>
+        objects.bubble(ctx, bomb, X(x + 0.5) - 28, Y(y + 0.92) - 56, 56, time, options.reducedMotion,
           dropLift(bomb, game.stats.elapsed, options.reducedMotion)) });
     }
     for (const p of game.players) {
@@ -108,7 +123,7 @@
     for (const monster of game.monsters || []) {
       objectsByRow.push({ y: monster.y, draw: () => {
         const x = X(monster.x), feet = Y(monster.y + window.BubbleGame.PLAYER_RADIUS);
-        objects.actorShadow(ctx, 0, x, feet, 48);
+        objects.actorShadow(ctx, 0, x, feet, monster.kind === 'hermit' ? 83 : 48);
         actors.drawMonster(ctx, monster, x, feet, time, options.reducedMotion);
       } });
     }

@@ -47,6 +47,12 @@
     needle: ['自救针', '对战受困时按放泡键脱身。冒险中会自动消耗，保住最后一颗心。'],
   };
   const emoticons = {wave:'你好', heart:'比心', cheer:'加油', gg:'好局'};
+  const powerGuide = {
+    lure:['诱饵泡','叶子会吸引附近的小怪，让它们追着水泡走。'],
+    echo:['回声泡','水柱退去后，沿地上的亮痕再冲一次。'],
+    roll:['滚滚泡','离开放泡格，再迎着自己的水泡走，把它踢向前方。'],
+  };
+  const bossTells={stalk:'引它撞墙',warn:'避开爪印',charge:'冲锋中',stunned:'击中软腹'};
   const emotes = new Map();
   let inspectedSeat = null, volume = 65, reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let lastEmoteAt = -Infinity;
@@ -116,7 +122,7 @@
   }
 
   function syncMusic() {
-    const playing = phase === 'playing' && !game?.countdown && !document.hidden &&
+    const playing = phase === 'playing' && !game?.countdown && !game?.adventure?.draft && !document.hidden &&
       soundEnabled && audio?.state === 'running';
     music?.(playing, game?.stats.elapsed || 0, soundEnabled ? volume : 0);
   }
@@ -300,7 +306,7 @@
   function updatePocket() {
     const p=playerAtSeat(inspectedSeat??0) || game.players[0];
     const shield=Math.ceil(p.shield || 0);
-    const key=[p.id,p.bot,p.items,p.needles,shield,p.power,p.capacity,p.speed,...Object.keys(itemGuide).map(type=>p.pickups?.[type]||0)].join('|');
+    const key=[p.id,p.bot,p.items,p.needles,shield,p.power,p.capacity,p.speed,...(p.powers || []),...Object.keys(itemGuide).map(type=>p.pickups?.[type]||0)].join('|');
     if(key===inventoryState)return;
     inventoryState=key;
     $('inventory-label').textContent='P'+(p.id+1)+' '+names[p.id]+(p.bot?' · 机器人':' · 玩家');
@@ -314,6 +320,7 @@
     const active=[];
     if(shield)active.push('护盾 '+shield+' 秒');
     if(p.needles)active.push('可用自救针 ×'+p.needles);
+    for(const power of p.powers || [])active.push(powerGuide[power][0]);
     $('effect-state').hidden=!active.length;$('effect-state').textContent=active.join(' · ');
   }
 
@@ -325,8 +332,9 @@
     const label=adventure?'冒险进度':practice?'单人练习已用时间':'本局击败数和剩余时间';
     if(scoreboard.getAttribute('aria-label')!==label)scoreboard.setAttribute('aria-label',label);
     if(adventure) {
-      const wave='第 '+adventure.wave+' / '+adventure.totalWaves+' 波';
-      const progress='击退 '+adventure.waveKills+' / '+adventure.waveTarget;
+      const boss=game.monsters.find(m=>m.kind==='hermit');
+      const wave=boss?'花盆寄居蟹':'第 '+adventure.wave+' / '+adventure.totalWaves+' 波';
+      const progress=boss?boss.hp+'/'+boss.maxHp+' · '+bossTells[boss.phase]:'击退 '+adventure.waveKills+' / '+adventure.waveTarget;
       if($('wave-number').textContent!==wave)$('wave-number').textContent=wave;
       if($('wave-kills').textContent!==progress)$('wave-kills').textContent=progress;
       return;
@@ -477,6 +485,7 @@
   }
   function pause() {
     if(phase!=='playing')return;
+    if(powerDialog.open)powerDialog.close();
     changePhase('paused');$('overlay-primary').focus({preventScroll:true});
   }
   function returnLobby() {
@@ -499,18 +508,76 @@
     openPanel('guide-dialog');
   }
 
+  const powerDialog=$('power-dialog');
+  const powerButtons=Object.entries(powerGuide).map(([power,[name,description]])=>{
+    const button=document.createElement('button');
+    button.type='button';button.dataset.power=power;
+    const art=document.createElement('canvas');
+    art.width=art.height=64;art.setAttribute('aria-hidden','true');
+    BubbleObjects.drawPowerIcon(art,power);
+    const text=document.createElement('span'), label=document.createElement('b'), hint=document.createElement('small');
+    label.textContent=name;hint.textContent=description;text.append(label,hint);
+    button.append(art,text);$('power-options').append(button);
+    button.addEventListener('click',()=>{
+      const seat=game.adventure?.draft?.pending[0];
+      if(!game.choosePower(seat,power))return;
+      playSound('item',seat);
+      if(game.adventure.draft){showDraft();return;}
+      powerDialog.close();clearInput();lastTime=0;refreshHud();
+      announce('第 '+game.adventure.wave+' 波开始');
+    });
+    return button;
+  });
+
+  function showDraft(){
+    const {wave,pending}=game.adventure.draft, seat=pending[0], p=playerAtSeat(seat);
+    if(!powerDialog.open){
+      clearInput();powerDialog.showModal();
+    }
+    BubbleArt.drawPortrait($('power-portrait'),seat,{face:true});
+    $('power-turn').textContent='第 '+wave+' 波完成 · P'+(seat+1)+' '+names[seat];
+    const binding=sharedKeyboard()?dropKeyLabel(sharedActions[seat]):'空格';
+    const arrows=sharedKeyboard() && seat===0?'W / S':'↑ / ↓';
+    $('power-controls').textContent=canShareKeyboard()?arrows+' 选择 · '+binding+' 确认':'轻点选择，本局生效';
+    for(const button of powerButtons){
+      button.disabled=p.powers.includes(button.dataset.power);
+      button.querySelector('small').textContent=button.disabled?'本局已掌握':powerGuide[button.dataset.power][1];
+    }
+    powerButtons.find(b=>!b.disabled).focus({preventScroll:true});
+    announce($('power-turn').textContent+'，请选择水泡能力');
+  }
+  powerDialog.addEventListener('keydown',event=>{
+    if(event.metaKey || event.ctrlKey || event.altKey || event.isComposing)return;
+    if(event.repeat && (event.code==='Enter' || event.code==='Space')){event.preventDefault();return;}
+    const seat=game.adventure?.draft?.pending[0];
+    if(seat===undefined)return;
+    if(sharedKeyboard() && event.code===sharedActions[1-seat].code){event.preventDefault();return;}
+    const move=(sharedKeyboard()?duoKeys:teamKeys)[event.code];
+    const confirm=event.code===(sharedKeyboard()?sharedActions[seat].code:'Space');
+    if(!confirm && (!move || move[0]!==seat))return;
+    event.preventDefault();if(event.repeat)return;
+    if(confirm){document.activeElement?.closest('[data-power]')?.click();return;}
+    const choices=powerButtons.filter(b=>!b.disabled), i=choices.indexOf(document.activeElement);
+    choices[(i+move[1]+move[2]+choices.length)%choices.length].focus();
+  });
+  powerDialog.addEventListener('cancel',event=>{
+    event.preventDefault();powerDialog.close();pause();
+  });
+
   function frame(stamp) {
     // The local simulation subdivides elapsed time. Keep the clock and fuses
     // on time at low frame rates, while bounding catch-up after a device stalls.
     const dt=lastTime ? Math.min(1,(stamp-lastTime)/1000) : 1/60;
     lastTime=stamp;
-    if(phase==='playing') {
-      game.update(dt,[playerInput(0),playerInput(1)]);refreshHud();
+    if(phase==='playing' && !powerDialog.open) {
+      if(!game.adventure?.draft)game.update(dt,[playerInput(0),playerInput(1)]);
+      refreshHud();
       if(game.result){changePhase('ended');$('overlay-primary').focus({preventScroll:true});}
+      else if(game.adventure?.draft && !powerDialog.open)showDraft();
     }
     const paintInterval=phase==='playing'?1000/60:160;
     const intervals=Math.floor((stamp-lastPaint+.5)/paintInterval);
-    if ((phase==='playing' || phase==='ended' || phase==='ready') && intervals>0) {
+    if (!powerDialog.open && (phase==='playing' || phase==='ended' || phase==='ready') && intervals>0) {
       // Carry the remainder so a 75/90/144 Hz display still draws 60 frames a second.
       lastPaint+=intervals*paintInterval;
       paint(phase==='playing'?game.stats.elapsed:phase==='ready'?stamp/1000:game.stats.elapsed);
@@ -545,7 +612,7 @@
   }
   for(const dialog of document.querySelectorAll('dialog')){
     dialog.addEventListener('click',event=>{
-      if(event.target!==dialog)return;
+      if(event.target!==dialog || dialog===powerDialog)return;
       const {left,right,top,bottom}=dialog.getBoundingClientRect();
       if(event.clientX<left || event.clientX>right || event.clientY<top || event.clientY>bottom)dialog.close();
     });

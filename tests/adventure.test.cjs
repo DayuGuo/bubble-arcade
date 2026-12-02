@@ -137,7 +137,14 @@ test('new monsters keep arriving, three waves can be cleared and a surviving par
       assert.equal(game.result,null);
     }
     let revived = false;
-    for (let t=0; !game.result && t<1200; t++) {
+    for (let t=0; !game.result && t<1800; t++) {
+      if (game.adventure.draft) {
+        const {wave,pending} = game.adventure.draft;
+        for (const id of [...pending]) assert.ok(game.choosePower(id,wave === 1 ? 'lure' : 'echo'));
+        // This scenario exercises progression. Separate combat tests dodge
+        // real charges and defeat the boss with actual player bubbles.
+        game.players[0].shield = 180;
+      }
       for (const m of game.monsters) {
         encountered.add(m.id);
         kinds.add(m.kind);
@@ -155,7 +162,7 @@ test('new monsters keep arriving, three waves can be cleared and a surviving par
     assert.equal(game.adventure.target,game.adventure.kills);
     assert.equal(encountered.size,game.adventure.kills);
     assert.deepEqual([...waves],[1,2,3]);
-    assert.deepEqual(kinds,new Set(['moss','ember']));
+    assert.deepEqual(kinds,new Set(['moss','ember','hermit']));
     assert.equal(outcomeFor(game,0),'win');
     if (partner) assert.equal(outcomeFor(game,1),'win');
   }

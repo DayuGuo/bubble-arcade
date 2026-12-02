@@ -34,7 +34,7 @@ test('adventure camera follows a solo player, fits separated partners and preser
   assert.equal(phone.width,phone.height);
 });
 
-function drawScene(tile, player, pushes=[], monsters=[]) {
+function drawScene(tile, player, pushes=[], monsters=[], effects={}) {
   const records=[];
   const window={
     BubbleGame:rules, HudArt:{},
@@ -47,6 +47,9 @@ function drawScene(tile, player, pushes=[], monsters=[]) {
       prop(_ctx,name){records.push({name});},
       actorShadow(_ctx,_id,x,y){records.push({name:'feet',x,y});},
       shell(_ctx,x,y){records.push({name:'shell',x,y});},
+      echoTrace(_ctx,edges,x,y){records.push({name:'echo',edges,x,y});},
+      clawPrint(_ctx,dir,x,y){records.push({name:'track',dir,x,y});},
+      bubble(_ctx,b,x,y){records.push({name:'bubble',x,y});},
     },
   };
   vm.runInNewContext(source,{window});
@@ -55,7 +58,7 @@ function drawScene(tile, player, pushes=[], monsters=[]) {
   const canvas={getContext:()=>({save(){},restore(){}})};
   const p={id:0,alive:true,team:0,dir:'down',x:3-rules.PLAYER_RADIUS,y:3.5,...player};
   window.BubbleArt.drawBoard(canvas,{width:7,height:7,map:'sakura',tiles,players:[p],pushes,monsters,
-    bombs:[],blasts:[],items:[],stats:{elapsed:1}},{time:1});
+    bombs:[],blasts:[],items:[],stats:{elapsed:1},...effects},{time:1});
   return records;
 }
 
@@ -89,4 +92,23 @@ test('monsters use player ground coordinates and walk in front of or behind the 
     assert.deepEqual(creature,{name:'monster',id:2,x:336,feet:Math.round(74+(y+rules.PLAYER_RADIUS)*54)});
     assert.equal(records.indexOf(creature)>records.findIndex(r=>r.name==='stone'),y>3.5);
   }
+});
+
+test('echo lanes and crab tracks paint the affected tiles under actors, and omit passed charge tiles',()=>{
+  const m={id:4,kind:'hermit',x:2.8,y:3.5,phase:'charge',phaseTime:.3,dir:'right',
+    trail:[{x:2,y:3},{x:3,y:3},{x:4,y:3}]};
+  const paint=drawScene('.', {}, [], [m], {echoes:[{cells:[{x:4,y:3,edges:4}]}]});
+  assert.deepEqual(paint.slice(0,3),[
+    {name:'echo',edges:4,x:368,y:236},
+    {name:'track',dir:'right',x:304,y:236},
+    {name:'track',dir:'right',x:368,y:236},
+  ]);
+  m.phase='stunned';
+  assert.ok(!drawScene('.',{},[],[m]).some(r=>r.name==='track'));
+});
+
+test('rolling bubble visuals and depth follow their interpolated location',()=>{
+  const bomb={x:3,y:2,motion:{fromX:3,fromY:2,toX:3,toY:3,duration:.14,remaining:.07}};
+  const records=drawScene('.', {x:3.5,y:3.2}, [], [], {bombs:[bomb]});
+  assert.deepEqual(records[0],{name:'bubble',x:308,y:203});
 });

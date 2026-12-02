@@ -3,11 +3,12 @@
   'use strict';
   const CELL_WIDTH = 72;
   const CELL_HEIGHT = 96;
-  let image, monsters;
+  let image, monsters, hermit;
   const ready = Promise.all([
     window.loadBubblePNG('assets/art/actors.png'),
     window.loadBubblePNG('assets/art/monsters.png'),
-  ]).then(([players, creatures]) => { image = players; monsters = creatures; });
+    window.loadBubblePNG('assets/art/hermit.png'),
+  ]).then(([players, creatures, boss]) => { image = players; monsters = creatures; hermit = boss; });
 
   const actions = Object.freeze({victory:3, place:8, trapped:9, defeat:10, rescue:11});
 
@@ -36,6 +37,22 @@
 
   // Both species share the same ground anchor at (32,70) in each 64×72 cel.
   function drawMonster(ctx, monster, x, feet, time, reducedMotion) {
+    if (monster.kind === 'hermit') {
+      if (!hermit) return;
+      const stunned = monster.phase === 'stunned';
+      const side = monster.dir === 'left' || monster.dir === 'right';
+      const frame = stunned ? 3 : side ? 1 : monster.dir === 'up' ? 2 : 0;
+      // The crab scrapes its claws twice, then changes to a fast, low gait.
+      const beat = reducedMotion ? 0 : monster.phase === 'warn' ? Math.sin(monster.phaseTime * 12) :
+        monster.moving ? Math.sin(time * (monster.phase === 'charge' ? 26 : 13)) : 0;
+      ctx.save();
+      ctx.translate(x, feet);
+      if (monster.dir === 'left') ctx.scale(-1, 1);
+      ctx.rotate(.035 * beat);
+      ctx.drawImage(hermit, frame * 96, 0, 96, 96, -48, -93, 96, 96);
+      ctx.restore();
+      return;
+    }
     if (!monsters) return;
     const step = !reducedMotion && monster.moving && Math.floor(time * 6 + monster.id) % 2;
     const side = monster.dir === 'left' || monster.dir === 'right';

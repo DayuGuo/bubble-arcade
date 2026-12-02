@@ -5,6 +5,8 @@
   const stages = [5, 7, 9];
   const steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   const maxHearts = 3;
+  const heading = {up:[0,-1], down:[0,1], left:[-1,0], right:[1,0]};
+  const chargeRange = 6;
 
   function makeField(random) {
     const tiles = Array.from({length:HEIGHT}, (_, y) => Array.from({length:WIDTH}, (_, x) => {
@@ -34,37 +36,57 @@
     game.monsters ||= [];
     const cell = (x, y) => y * width + x;
     const distances = new Int16Array(width * height);
+    const lureDistances = new Int16Array(width * height);
     const queue = new Uint16Array(width * height);
     let routeIn = 0;
+    let haveLures = false;
 
-    // One distance field serves every monster and both players. Rebuild at
-    // most five times per second as players move and obstacles change.
-    function routes() {
-      distances.fill(-1);
-      let head = 0, tail = 0;
-      for (const player of players) {
-        if (!player.alive) continue;
-        const k = cell(Math.floor(player.x), Math.floor(player.y));
-        if (distances[k] !== -1) continue;
-        distances[k] = 0;
-        queue[tail++] = k;
-      }
+    function spread(field, tail, limit) {
+      let head = 0;
       while (head < tail) {
         const k = queue[head++], x = k % width, y = Math.floor(k / width);
+        if (field[k] >= limit) continue;
         for (const [dx, dy] of steps) {
           const nx = x + dx, ny = y + dy, next = cell(nx, ny);
-          if (distances[next] !== -1 || !canEnter(nx, ny)) continue;
-          distances[next] = distances[k] + 1;
+          if (field[next] !== -1 || !canEnter(nx, ny)) continue;
+          field[next] = field[k] + 1;
           queue[tail++] = next;
         }
       }
+    }
+
+    // Spawn paths always lead to a player. Ordinary monsters also smell
+    // leaves up to four passable tiles away, including around a corner.
+    function routes() {
+      distances.fill(-1);
+      let count = 0;
+      for (const player of players) {
+        if (!player.alive) continue;
+        const k = cell(Math.floor(player.x), Math.floor(player.y));
+        if (distances[k] === 0) continue;
+        queue[count++] = k;
+        distances[k] = 0;
+      }
+      spread(distances, count, Infinity);
+      count = 0;
+      for (const b of game.bombs) {
+        if (!b.lure) continue;
+        if (!count) lureDistances.fill(-1);
+        const k = cell(b.x,b.y);
+        queue[count++] = k;
+        lureDistances[k] = 0;
+      }
+      haveLures = count > 0;
+      if (haveLures) spread(lureDistances, count, 4);
       routeIn = .2;
     }
 
     function spawn() {
+      const boss = run.wave === run.totalWaves && run.spawned === run.waveTarget - 1;
+      if (boss && game.monsters.length) return false;
       const options = [];
       for (let k = 0; k < distances.length; k++) {
-        if (distances[k] < 6 || distances[k] > 14) continue;
+        if (boss ? distances[k] < 4 || distances[k] > 8 : distances[k] < 6 || distances[k] > 14) continue;
         const x = k % width, y = Math.floor(k / width);
         if (!canEnter(x, y) || game.blasts.some(b => b.x === x && b.y === y)) continue;
         if (game.monsters.some(m => Math.abs(m.x - x - .5) + Math.abs(m.y - y - .5) < 2)) continue;
@@ -72,9 +94,14 @@
       }
       if (!options.length) return false;
       const k = options[Math.floor(random() * options.length)];
-      const kind = run.wave > 1 && run.spawned % 3 === 1 ? 'ember' : 'moss';
-      game.monsters.push({id:run.nextId++, x:k % width + .5, y:Math.floor(k / width) + .5,
-        kind, dir:'down', moving:false, target:null});
+      const kind = boss ? 'hermit' : run.wave > 1 && run.spawned % 3 === 1 ? 'ember' : 'moss';
+      const monster = {id:run.nextId++, x:k % width + .5, y:Math.floor(k / width) + .5,
+        kind, dir:'down', moving:false, target:null};
+      if (boss) {
+        Object.assign(monster,{hp:3,maxHp:3,phase:'stalk',phaseTime:.45,trail:[]});
+        run.bossId = monster.id;
+      }
+      game.monsters.push(monster);
       run.spawned++;
       return true;
     }
@@ -82,7 +109,13 @@
     function chase(m, dt) {
       const x = Math.floor(m.x), y = Math.floor(m.y);
       const speed = (m.kind === 'ember' ? 1.85 : 1.24) + run.wave * .12;
-      const nearby = players.find(p=>p.alive && Math.floor(p.x) === x && Math.floor(p.y) === y);
+      const drawn = m.kind !== 'hermit' && haveLures && lureDistances[cell(x,y)] >= 0;
+      if (Boolean(m.lured) !== drawn) {
+        m.lured = drawn;
+        m.target = null;
+      }
+      const field = drawn ? lureDistances : distances;
+      const nearby = !drawn && players.find(p=>p.alive && Math.floor(p.x) === x && Math.floor(p.y) === y);
       if (nearby) {
         // Follow the player inside the final tile, including its open corners.
         const dx = nearby.x - m.x, dy = nearby.y - m.y, distance = Math.hypot(dx,dy);
@@ -97,11 +130,11 @@
         return;
       }
       if (!m.target) {
-        const here = distances[cell(x,y)];
+        const here = field[cell(x,y)];
         for (let i=0; i<steps.length; i++) {
           const [dx,dy] = steps[(i + m.id) % steps.length];
           const nx = x + dx, ny = y + dy;
-          const distance = distances[cell(nx,ny)];
+          const distance = field[cell(nx,ny)];
           if (distance < 0 || (here >= 0 && distance >= here) || !canEnter(nx,ny)) continue;
           if (game.monsters.some(other => other !== m && other.target?.x === nx && other.target.y === ny)) continue;
           m.target = {x:nx,y:ny};
@@ -131,10 +164,82 @@
       p.push = null;
     }
 
-    function wetMonster(m) {
+    function waterAt(m) {
+      return game.blasts.find(b => b.x === Math.floor(m.x) && b.y === Math.floor(m.y));
+    }
+
+    function warnHermit(crab) {
+      const x = Math.floor(crab.x), y = Math.floor(crab.y);
+      let aim = null, nearest = Infinity;
+      for (const p of players) {
+        if (!p.alive) continue;
+        const dx = Math.floor(p.x)-x, dy = Math.floor(p.y)-y;
+        if (dx && dy) continue;
+        const distance = Math.abs(dx)+Math.abs(dy);
+        if (distance > chargeRange || distance >= nearest) continue;
+        const dir = dx ? (dx>0?'right':'left') : dy ? (dy>0?'down':'up') : crab.dir;
+        const [sx,sy] = heading[dir];
+        const trail = [];
+        for (let n=1; n<=chargeRange; n++) {
+          const nx = x+sx*n, ny = y+sy*n;
+          if (game.tiles[ny]?.[nx] !== '.') break;
+          trail.push({x:nx,y:ny});
+        }
+        if (trail.length < distance) continue;
+        aim = {dir,trail};
+        nearest = distance;
+      }
+      if (!aim) return false;
+      Object.assign(crab,aim,{phase:'warn',phaseTime:1.1,target:null,moving:false});
+      return true;
+    }
+
+    function advanceHermit(crab,dt) {
+      crab.phaseTime = Math.max(0,crab.phaseTime-dt);
+      if (crab.phase === 'stunned') {
+        const blast = waterAt(crab);
+        if (blast && !crab.hitThisCrash) {
+          crab.hp--;
+          if (!crab.hp) return blast;
+          crab.hitThisCrash = true;
+          crab.phaseTime = Math.min(crab.phaseTime,.6);
+          sound('ko',blast.owner);
+        }
+        if (!crab.phaseTime) { crab.phase = 'stalk'; crab.phaseTime = .7; }
+        return null;
+      }
+      if (crab.phase === 'stalk') {
+        if (crab.phaseTime || !warnHermit(crab)) chase(crab,dt);
+        return null;
+      }
+      if (crab.phase === 'warn') {
+        // Ease to the printed lane's center before charging. The attack never
+        // turns to follow a player who has already stepped off the claw marks.
+        const cross = heading[crab.dir][0] ? 'y' : 'x';
+        const offset = Math.floor(crab[cross])+.5-crab[cross];
+        crab[cross] += Math.sign(offset)*Math.min(Math.abs(offset),dt*2);
+        if (!crab.phaseTime) crab.phase='charge';
+        return null;
+      }
+      const [dx,dy] = heading[crab.dir];
+      const end = crab.trail.at(-1) || {x:Math.floor(crab.x),y:Math.floor(crab.y)};
+      const axis = dx ? 'x' : 'y', sign = dx || dy;
+      // The crab tramples bubbles so a bubble planted by a wall can catch it
+      // on impact. The locked trail ends at six tiles even if a wall opens.
+      const remaining = Math.max(0,(end[axis]+.5-crab[axis])*sign);
+      const distance = Math.min(remaining,dt*6.5);
+      crab[axis] += sign*distance;
+      crab.moving = distance>0;
+      for (const p of players) if (Math.hypot(p.x-crab.x,p.y-crab.y)<.64) hurt(p);
+      if (distance < remaining) return null;
+      const hitWall = game.tiles[end.y+dy]?.[end.x+dx] !== '.';
+      Object.assign(crab,{phase:hitWall?'stunned':'stalk',phaseTime:hitWall?3.4:.7,
+        hitThisCrash:false,trail:[],moving:false});
+      return null;
+    }
+
+    function defeat(m, blast) {
       const x = Math.floor(m.x), y = Math.floor(m.y);
-      const blast = game.blasts.find(b => b.x === x && b.y === y);
-      if (!blast) return false;
       run.waveKills++;
       run.kills++;
       const attacker = players.find(p=>p.id === blast.owner);
@@ -146,7 +251,6 @@
         game.items.push({x,y,type:loot[Math.floor(random()*loot.length)]});
       }
       sound('ko',attacker?.id);
-      return true;
     }
 
     function nextWave() {
@@ -171,16 +275,29 @@
         const m = game.monsters[i];
         // Water remains lethal for its entire visible lifetime, including
         // a monster that enters an already bursting lane on this step.
-        let defeated = wetMonster(m);
-        if (!defeated) { chase(m,dt); defeated = wetMonster(m); }
-        if (defeated) { game.monsters.splice(i,1); continue; }
-        for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<.56) hurt(p);
+        let blast;
+        if (m.kind === 'hermit') blast = advanceHermit(m,dt);
+        else {
+          blast = waterAt(m);
+          if (!blast) { chase(m,dt); blast = waterAt(m); }
+          if (!blast) for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<.56) hurt(p);
+        }
+        if (blast) { defeat(m,blast); game.monsters.splice(i,1); }
       }
       if (!players.some(p=>p.alive)) {
         game.result = {outcome:'lose',winner:null};
       } else if (run.waveKills === run.waveTarget) {
-        if (run.wave === run.totalWaves) game.result = {outcome:'win',winner:0};
-        else nextWave();
+        if (run.wave < run.totalWaves) {
+          run.draft = {wave:run.wave,pending:players.map(p=>p.id)};
+          return;
+        }
+        if (run.bossId != null) game.result = {outcome:'win',winner:0};
+        else {
+          // A checkpoint from the previous edition may have already spawned
+          // every regular monster in wave three. Give it one final boss slot.
+          run.waveTarget++;
+          run.target++;
+        }
       }
       if (game.result) { sound('end',game.result.outcome); return; }
       run.spawnIn = Math.max(0, run.spawnIn-dt);
@@ -199,7 +316,7 @@
       spawn();
       run.spawnIn = 2;
     }
-    return {update,hurt};
+    return {update,hurt,nextWave};
   }
 
   const api = {makeField,startEncounter,maxHearts};

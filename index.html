@@ -169,6 +169,17 @@
         <button id="play-start" class="button-primary" type="submit">开始游戏</button>
       </form>
     </dialog>
+    <dialog id="power-dialog" aria-labelledby="power-title" aria-describedby="power-turn">
+      <div class="power-head">
+        <canvas id="power-portrait" width="80" height="80" aria-hidden="true"></canvas>
+        <div>
+          <p id="power-turn"></p>
+          <h2 id="power-title">选择水泡能力</h2>
+        </div>
+      </div>
+      <div id="power-options"></div>
+      <p id="power-controls"></p>
+    </dialog>
     <dialog id="map-dialog" aria-labelledby="map-title">
       <header class="dialog-head">
         <h2 id="map-title">选择地图</h2>
@@ -208,6 +219,7 @@
         <p>开局满 60 秒时，音乐切换，第一批空投落地。此后每 10 秒会在空地投下 3 至 4 件物品。捡起金框道具可以强化角色，落下的蓝色水泡会沿十字方向爆开。</p>
         <h3>泡泡冒险</h3>
         <p>在随机生成的大地图里，用水泡击退三波怪物。每位玩家带三颗红心出发，碰到怪物或自己的水柱会损失一颗。双人共用键盘合作，队友的水柱可以安全穿过。如果一人倒下，另一人撑过这波就能让队友带一颗心归队。</p>
+        <p>前两波结束后，每人各选一种水泡能力，本局可以搭配两种。末波的花盆寄居蟹会沿爪印冲锋。引它撞墙，趁它露出肚皮时用水柱命中。</p>
       </div>
     </dialog>
     <dialog id="pref-dialog" aria-labelledby="pref-title">

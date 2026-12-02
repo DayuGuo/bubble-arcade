@@ -19,7 +19,56 @@
   const biomes = loadSheet('assets/art/objects-biomes.png');
   const water = loadSheet('assets/art/water.png');
   const shadows = loadSheet('assets/art/objects-shadows.png');
-  const ready = Promise.all([objects.ready, biomes.ready, water.ready, shadows.ready]);
+  const powers = loadSheet('assets/art/adventure-powers.png');
+  const ready = Promise.all([objects.ready, biomes.ready, water.ready, shadows.ready, powers.ready]);
+  const powerIds = {lure:0, echo:1, roll:2};
+  const facingTurns = {right:0, down:1, left:2, up:3};
+
+  // This atlas uses 64px frames, independent of the older 128px object sheets.
+  function powerSprite(ctx, id, x, y, w, h) {
+    if (!powers.image.naturalWidth) return;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(powers.image, (id % 4) * 64, Math.floor(id / 4) * 64, 64, 64,
+      Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  }
+
+  function drawPowerIcon(canvas, id) {
+    if (!canvas || !Object.hasOwn(powerIds, id)) return;
+    if (!powers.image.naturalWidth) {
+      powers.ready.then(() => drawPowerIcon(canvas,id)).catch(() => {});
+      return;
+    }
+    const ctx = canvas.getContext('2d'), size = Math.min(canvas.width, canvas.height);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    powerSprite(ctx, powerIds[id], (canvas.width-size)/2, (canvas.height-size)/2, size, size);
+  }
+
+  function clawPrint(ctx, dir, x, y, w, h, countdown, reducedMotion) {
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.rotate(facingTurns[dir] * Math.PI / 2);
+    ctx.globalAlpha *= reducedMotion ? .95 : .78 + .18 * Math.cos(countdown * 10);
+    powerSprite(ctx, 4, -w * .31, -h * .40, w * .62, h * .80);
+    ctx.restore();
+  }
+
+  function echoTrace(ctx, edges, x, y, w, h) {
+    ctx.save();
+    ctx.globalAlpha *= .9;
+    ctx.translate(x + w / 2, y + h / 2);
+    // Use each edge's own half of the ripple, including bent junctions and
+    // endpoints. No preview pixels leak into a neighboring obstacle.
+    for (let i = 0; i < 4; i++) {
+      if (!(edges & (1 << i))) continue;
+      ctx.save();
+      ctx.rotate(i * Math.PI / 2);
+      const span = i % 2 ? h : w;
+      powerSprite(ctx, 5, 0, -span / 4, span / 2, span / 2);
+      ctx.restore();
+    }
+    if (edges !== 5 && edges !== 10) powerSprite(ctx, 6, -w * .21, -h * .22, w * .42, h * .44);
+    ctx.restore();
+  }
 
   function region(ctx, sheet, index, sx, sy, sw, sh, dx, dy, dw, dh) {
     if (!sheet.image.naturalWidth) return;
@@ -88,7 +137,23 @@
     const width = [0.92, 0.96, 0.98][frame] * size;
     const height = [1.01, .87, 1.07][frame] * size;
     groundShadow(ctx, 7, x + size / 2, y + size - 1, size * .94, size * .32);
+    if (bomb.echo) powerSprite(ctx, 6, x - size * .10, y + size * .50, size * 1.2, size * .66);
+    if (bomb.roll) {
+      ctx.save();
+      ctx.translate(x + size/2, y + size*.62 - lift);
+      if (bomb.motion) ctx.rotate(Math.atan2(bomb.motion.dy, bomb.motion.dx));
+      powerSprite(ctx, 7, -size*.61, -size*.25, size*.46, size*.60);
+      ctx.restore();
+    }
     sprite(ctx, water, frame, x + (size - width) / 2, y + size - height - lift, width, height);
+    if (bomb.lure) {
+      const sway = reducedMotion ? 0 : Math.sin(time * 5) * .15;
+      ctx.save();
+      ctx.translate(x + size * .51, y + size - height * .48 - lift);
+      ctx.rotate(sway);
+      powerSprite(ctx, 3, -width * .21, -height * .21, width * .42, height * .42);
+      ctx.restore();
+    }
   }
 
   function shell(ctx, x, y, width, height = width) {
@@ -125,5 +190,5 @@
     ctx.restore();
   }
 
-  window.BubbleObjects = {ready, prop, item, bubble, blast, shell, actorShadow};
+  window.BubbleObjects = {ready, prop, item, bubble, blast, shell, actorShadow, drawPowerIcon, clawPrint, echoTrace};
 })();
