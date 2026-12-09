@@ -26,6 +26,7 @@
   const steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   const maxHearts = 3;
   const dragonHearts = 9;
+  const escortInterval = 8;
   const summonKinds = [...Object.keys(bosses),'hermit'];
   const clearDefeatTime = .36;
   const heading = {up:[0,-1], down:[0,1], left:[-1,0], right:[1,0]};
@@ -147,8 +148,8 @@
       return options.length ? options[Math.floor(random() * options.length)] : null;
     }
 
-    function spawn() {
-      const stageBoss = !run.final && run.spawned === run.waveTarget - 1 && (!legacy || run.wave === run.totalWaves);
+    function spawn(escort = false) {
+      const stageBoss = !escort && !run.final && run.spawned === run.waveTarget - 1 && (!legacy || run.wave === run.totalWaves);
       const boss = stageBoss || run.final;
       if (boss && game.monsters.length) return false;
       const k = run.final ? cell(Math.floor(width/2),Math.floor(height/2)) : spawnCell(boss);
@@ -161,6 +162,7 @@
         kind, dir:'down', moving:false, target:null};
       if (stageBoss) {
         Object.assign(monster,{hp:3,maxHp:3,phase:'stalk',phaseTime:1.15});
+        if (!legacy) monster.escortIn = escortInterval;
         if (kind === 'hermit') Object.assign(monster,{phaseTime:.45,trail:[]});
         else monster.attackTiles = [];
         run.skill = null;
@@ -171,9 +173,19 @@
         monster.armored = true;
       }
       if (boss) run.bossId = monster.id;
+      if (escort) monster.escort = true;
+      else run.spawned++;
       game.monsters.push(monster);
-      run.spawned++;
       return true;
+    }
+
+    function advanceEscorts(boss, dt) {
+      // Older nine-map checkpoints can already be halfway through this fight.
+      boss.escortIn = (boss.escortIn ?? escortInterval) - dt;
+      if (boss.escortIn > 1e-8) return;
+      boss.escortIn = escortInterval;
+      const limit = 1 + players.filter(p=>p.alive).length;
+      if (game.monsters.filter(m=>m.escort).length < limit) spawn(true);
     }
 
     function pace(m,x,y) {
@@ -631,8 +643,8 @@
         if (attacker.id === 0) game.stats.kos++;
       }
       sound('ko',attacker?.id);
-      // A guardian is part of the dragon encounter, outside stage targets and loot.
-      if (m.summoned) return;
+      // Reinforcements count toward the player's KOs, but never toward stage targets or loot.
+      if (m.summoned || m.escort) return;
       if (run.skill?.sourceId === m.id && (run.skill.kind !== 'slime' || run.skill.phase === 'warn')) {
         run.skill = null;
         run.skillCooldown = 3;
@@ -713,7 +725,7 @@
 
     function update(dt) {
       routes();
-      const biomeSkill = !legacy && !run.final && skillMaps.has(game.map);
+      const biomeSkill = !legacy && !run.final && run.bossId == null && skillMaps.has(game.map);
       let defeated;
       for (let i=game.monsters.length-1; i>=0; i--) {
         const m = game.monsters[i];
@@ -749,8 +761,8 @@
         if (blast) {
           defeat(m,blast);
           game.monsters.splice(i,1);
-          if (!m.summoned) (defeated ||= []).push({...m,moving:false});
-          if (m.kind === 'leviathan') {
+          if (!m.summoned && !m.escort) (defeated ||= []).push({...m,moving:false});
+          if (m.kind === 'leviathan' || (m.id != null && m.id === run.bossId)) {
             game.monsters.length = 0;
             break;
           }
@@ -770,6 +782,11 @@
         // Older checkpoints can finish the last normal wave without a boss.
         run.waveTarget++;
         run.target++;
+      }
+      if (!legacy && !run.final && run.bossId != null) {
+        const boss = game.monsters.find(m=>m.id === run.bossId);
+        if (boss) advanceEscorts(boss,dt);
+        return;
       }
       run.spawnIn = Math.max(0, run.spawnIn-dt);
       const limit = legacy ? run.wave + players.length + 1 : players.length+2;

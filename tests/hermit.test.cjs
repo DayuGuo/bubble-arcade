@@ -38,6 +38,9 @@ test('the final spawn waits until its escorts are gone; the hermit gates victory
   game.update(2);
   assert.equal(game.monsters[0].kind,'hermit');
   assert.equal(game.result,null);
+  game.players[0].shield=30;
+  game.update(18);
+  assert.deepEqual(game.monsters.map(m=>m.kind),['hermit'],'three-wave checkpoints keep their original duel');
   const snapshot = JSON.parse(JSON.stringify(game));
   snapshot.monsters = [];
   delete snapshot.adventure.bossId;

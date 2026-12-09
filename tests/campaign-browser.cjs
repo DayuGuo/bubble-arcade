@@ -38,6 +38,7 @@ async function verify(browser, touch) {
     if (!touch) await page.locator('label:has(input[name="play-humans"][value="2"])').click();
     await page.locator('#play-start').click();
     const route = ['harbor','garden','market','reef','snow','ruins','orchard','lava','sakura'];
+    let clearedWithEscort=false;
     for (const [index, map] of route.entries()) {
       const entrance = await page.evaluate(key => {
         const run = round.adventure;
@@ -65,23 +66,41 @@ async function verify(browser, touch) {
       assert.deepEqual([entrance.hp,entrance.count,entrance.left],[3,1,1]);
       assert((await page.locator('#adventure-stage').innerText()).includes(entrance.name));
       assert.match(await page.locator('#wave-kills').innerText(),/3\s*\/\s*3/);
+      if(index===0){
+        const wave=await page.evaluate(()=>{
+          round.update(7.5);
+          const before=round.monsters.filter(m=>m.escort).length;
+          round.update(.6);
+          window.paintFrame();
+          return {before,after:round.monsters.filter(m=>m.escort).map(m=>m.kind)};
+        });
+        assert.deepEqual(wave,{before:0,after:['harbor']});
+        assert((await page.locator('#adventure-stage').innerText()).includes(entrance.name));
+        await capture('harbor-reinforcement');
+      }
       const visited = await page.evaluate(key => {
         const run=round.adventure;
+        let escortAtFinisher=false;
         for(let i=0;i<1000 && !round.result;i++){
-          const m=round.monsters[0];
+          const m=round.monsters.find(m=>m.id===run.bossId);
           if(m?.kind==='hermit')Object.assign(m,{phase:'stunned',phaseTime:1,hitThisCrash:false});
           if(m && (m.phase==='recover' || m.phase==='stunned')){
             round.blasts.push({x:Math.floor(m.x),y:Math.floor(m.y),owner:0,edges:0,ttl:.09});
           }
+          const hasEscort=round.monsters.some(e=>e.escort);
+          const kos=round.players.reduce((sum,p)=>sum+p.kos,0);
           round.update(.1);
+          if(m && run.clear && hasEscort && round.players.reduce((sum,p)=>sum+p.kos,0)===kos+1)escortAtFinisher=true;
           if(run.final || run.draft || round.map!==key)break;
         }
         window.paintFrame();
-        return {final:run.final,draft:!!run.draft,result:round.result};
+        return {final:run.final,draft:!!run.draft,result:round.result,escortAtFinisher,escorts:round.monsters.filter(m=>m.escort).length};
       }, map);
+      if(visited.escortAtFinisher)clearedWithEscort=true;
       assert.equal(visited.final, index === route.length-1);
       assert.equal(visited.result,null,'The adventure ended on '+map);
       assert.equal(visited.draft,index<3,'Unexpected reward state after '+map);
+      assert.equal(visited.escorts,0,'Surviving escorts carried over from '+map);
       if (visited.draft) {
         for (let i=0; i<(touch ? 1 : 2); i++) {
           await page.locator('#power-dialog [data-power]:enabled').first().click();
@@ -91,8 +110,10 @@ async function verify(browser, touch) {
       if (!visited.final) assert.match(await page.locator('#wave-number').innerText(), new RegExp((index+2) + '/9'));
     }
 
+    assert.ok(clearedWithEscort,'Finishing a map boss should clear the stage with an escort still on another tile');
     assert.match(await page.locator('#wave-number').innerText(), /深潮龙王/);
     assert.match(await page.locator('#wave-kills').innerText(), /9\s*\/\s*9/);
+    const stageKills=await page.evaluate(()=>round.players.reduce((sum,p)=>sum+p.kos,0));
     // Keep the test party alive while watching several full attack cycles.
     // Each hit is resolved by the normal water collision and boss cooldown.
     await page.evaluate(() => {
@@ -143,13 +164,13 @@ async function verify(browser, touch) {
     assert.match(await page.locator('#wave-kills').innerText(), /3\s*\/\s*9/);
     await capture('wounded-dragon');
     await page.evaluate(() => {
-      for(let n=0;n<3;n++)window.hitDragon();
+      window.hit(round.monsters.find(m=>m.summoned));
+      for(let n=0;n<3 && !round.adventure.clear;n++)window.hitDragon();
       for (let frame=0; frame<60 && !round.result; frame++) window.paintFrame();
     });
     assert.equal(await page.locator('#overlay-title').innerText(), '冒险通关！');
-    const totals=await page.evaluate(()=>({targets:round.adventure.kills,partner:round.players[1]?.kos}));
-    if(!touch)assert.equal(totals.partner,1);
-    assert.equal(await page.locator('#overlay-text').innerText(),'最终决战 · 共击退 '+(totals.targets+1)+' 只怪物');
+    if(!touch)assert.equal(await page.evaluate(()=>round.players[1].kos),1);
+    assert.equal(await page.locator('#overlay-text').innerText(),'最终决战 · 共击退 '+(stageKills+3)+' 只怪物');
     assert.deepEqual(errors,[]);
   } finally { await page.close(); }
 }

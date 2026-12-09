@@ -210,7 +210,7 @@ test('each route visits all nine habitats once, revives a partner and gates vict
         game.players[0].shield = 180;
       }
       for (const m of game.monsters) {
-        if (!m.summoned) {
+        if (!m.summoned && !m.escort) {
           encountered.add(m.id);
           kinds.add(m.kind);
         }
@@ -226,7 +226,7 @@ test('each route visits all nine habitats once, revives a partner and gates vict
           Object.assign(m,{phase:'stunned',phaseTime:.5,hitThisCrash:false});
         } else if (m.maxHp === 3) {
           assert.equal(m.kind,game.map+'Boss');
-          assert.equal(game.monsters.length,1);
+          assert.ok(game.monsters.every(other=>other===m || other.escort));
           Object.assign(m,{phase:'recover',phaseTime:.5,hitThisOpening:false});
         } else assert.equal(m.kind,game.map);
         game.blasts.push(splash(m));

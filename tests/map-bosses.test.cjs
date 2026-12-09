@@ -7,7 +7,7 @@ const tick = 1/30;
 const maps = mapIds.filter(id=>id!=='reef');
 const xy = ({x,y})=>[Math.floor(x),Math.floor(y)];
 
-function encounter(map, seats=[0]) {
+function encounter(map, seats=[0], openCourt=true) {
   const game = createGame({mode:'adventure',map,seats,seed:43,countdown:0});
   const run = game.adventure;
   // Leave the last minion alive at the deadline for the first boss spawn.
@@ -18,15 +18,15 @@ function encounter(map, seats=[0]) {
   const [minion]=game.monsters;
   minion.armored=false;
   game.blasts.push({x:Math.floor(minion.x),y:Math.floor(minion.y),owner:0,ttl:.15});
-  game.update(2);
+  until(game,()=>run.bossId!=null);
   assert.equal(game.monsters.length,1);
   const [boss]=game.monsters;
-  assert.equal(boss.kind,map+'Boss');
+  assert.equal(boss.kind,map==='reef'?'hermit':map+'Boss');
   assert.equal(boss.hp,3);
   assert.equal(boss.id,run.bossId);
   assert.equal(run.spawned,run.waveTarget);
   // A shared open courtyard allows each attack's unoccluded footprint to be checked.
-  for (const row of game.tiles.slice(1,-1)) row.fill('.',1,-1);
+  if (openCourt) for (const row of game.tiles.slice(1,-1)) row.fill('.',1,-1);
   game.items.length=0;
   return {game,boss};
 }
@@ -42,6 +42,132 @@ function steer(p,[x,y]) {
   if (Math.abs(dy)>.1) return {dy:Math.sign(dy)};
   return {};
 }
+
+test('all nine map guardians call a native escort after eight seconds',()=>{
+  for (const map of mapIds) {
+    const {game,boss}=encounter(map,[0],false);
+    const run=game.adventure;
+    game.players[0].shield=30;
+    game.update(7.9);
+    assert.deepEqual(game.monsters,[boss],map);
+    game.update(.2);
+    assert.equal(game.monsters.length,2,map);
+    const [,escort]=game.monsters;
+    assert.ok(escort.escort);
+    assert.equal(escort.kind,map);
+    assert.equal(game.tiles[Math.floor(escort.y)][Math.floor(escort.x)],'.');
+    assert.ok(Math.abs(escort.x-game.players[0].x)+Math.abs(escort.y-game.players[0].y)>4);
+    if (map==='ruins') assert.equal(escort.armored,true);
+    assert.equal(run.waveKills,run.waveTarget-1);
+    assert.equal(run.spawned,run.waveTarget);
+    assert.equal(run.bossId,boss.id);
+  }
+});
+
+test('the party size bounds escorts and missed spawn windows do not accumulate',()=>{
+  for (const seats of [[0],[0,1]]) {
+    const {game,boss}=encounter('garden',seats,false);
+    const cap=seats.length+1, run=game.adventure;
+    for (const p of game.players) p.shield=120;
+    for (let n=1;n<=5;n++) {
+      game.update(8);
+      // Allow the substep that crosses the eight-second boundary.
+      if (n===1) game.update(.25);
+      assert.equal(game.monsters.filter(m=>m.escort).length,Math.min(n,cap));
+      assert.ok(!run.skill,'escorts keep the guardian’s attack readable');
+    }
+    const goals=[run.kills,run.waveKills,run.spawned];
+    const fighter=game.players.at(-1), previousKOs=fighter.kos;
+    // Separate the target from the other escorts, which have had time to
+    // converge on the party, and kill it through normal water contact.
+    const target=game.monsters.find(m=>m.escort);
+    Object.assign(target,{x:8.5,y:7.5,target:null});
+    game.blasts.push({x:8,y:7,owner:fighter.id,ttl:.12});
+    game.update(tick);
+    assert.equal(fighter.kos,previousKOs+1);
+    assert.deepEqual([run.kills,run.waveKills,run.spawned],goals);
+    assert.equal(game.items.length,0);
+    game.update(3);
+    assert.equal(game.monsters.length,cap);
+    const restored=createGame({snapshot:snapshot(game)});
+    for (const round of [game,restored]) {
+      round.update(4.3);
+      assert.equal(round.monsters.length,cap);
+      round.update(1);
+      assert.equal(round.monsters.length,cap+1);
+      assert.equal(round.adventure.bossId,boss.id);
+    }
+    assert.deepEqual(snapshot(game),snapshot(restored));
+    if (seats.length===2) {
+      game.players[1].alive=false;
+      const escort=game.monsters.find(m=>m.escort);
+      Object.assign(escort,{x:8.5,y:7.5,target:null});
+      game.blasts.push({x:8,y:7,owner:0,ttl:.12});
+      game.update(8);
+      assert.equal(game.monsters.filter(m=>m.escort).length,2,'one survivor faces the solo limit');
+    }
+  }
+});
+
+test('an older checkpoint starts its in-progress guardian on a fresh escort timer',()=>{
+  const {game,boss}=encounter('reef');
+  game.players[0].shield=60;
+  game.update(5);
+  const saved=snapshot(game);
+  delete saved.monsters.find(m=>m.id===boss.id).escortIn;
+  const restored=createGame({snapshot:saved});
+  restored.update(7.9);
+  assert.equal(restored.monsters.length,1);
+  restored.update(.2);
+  assert.equal(restored.monsters.length,2);
+  assert.equal(restored.monsters[1].kind,'reef');
+  assert.ok(restored.monsters[1].escort);
+});
+
+test('a guardian’s last hit clears surviving escorts and the next map starts with ordinary monsters',()=>{
+  const {game,boss}=encounter('sakura',[0,1]);
+  const run=game.adventure;
+  for (const p of game.players) p.shield=40;
+  game.update(16.1);
+  assert.equal(game.monsters.filter(m=>m.escort).length,2);
+  const totals=game.players.map(p=>p.kos);
+  Object.assign(boss,{x:8.5,y:7.5,hp:1,phase:'recover',phaseTime:1,hitThisOpening:false});
+  game.bombs.push({x:8,y:7,owner:1,power:1,timer:0});
+  game.update(tick);
+  assert.equal(game.monsters.length,0);
+  assert.deepEqual(run.clear.monsters.map(m=>m.id),[boss.id]);
+  assert.equal(run.waveKills,run.waveTarget);
+  assert.deepEqual(game.players.map(p=>p.kos),[totals[0],totals[1]+1]);
+  assert.ok(game.blasts.length);
+  until(game,()=>run.draft);
+  for (const id of [...run.draft.pending]) assert.ok(game.choosePower(id,'echo'));
+  game.update(3);
+  assert.equal(game.map,'harbor');
+  assert.ok(game.monsters.length && game.monsters.every(m=>m.kind==='harbor' && !m.escort));
+});
+
+test('one player can beat the courtyard from countdown through two escort spawns with ordinary inputs',()=>{
+  const game=createGame({mode:'adventure',map:'sakura',seed:136});
+  const player=game.players[0], escorts=new Set();
+  const path=[[5.5,1.5],[5.5,3.5],[1.5,3.5],[1.5,1.5]];
+  let next=0;
+  for (let frame=0;frame<90*30 && !game.adventure.clear && !game.result;frame++) {
+    for (const m of game.monsters) if (m.escort) escorts.add(m.id);
+    const boss=game.monsters.find(m=>m.id===game.adventure.bossId);
+    let [x,y]=path[next];
+    if (Math.abs(x-player.x)<.16 && Math.abs(y-player.y)<.16) {
+      next=(next+1)%path.length;
+      [x,y]=path[next];
+    }
+    const dir=Math.abs(x-player.x)>.15 ? {dx:Math.sign(x-player.x)} : {dy:Math.sign(y-player.y)};
+    const drop=!game.bombs.length && (boss ? boss.phase==='warn' : frame%80===0);
+    game.update(tick,{0:{...dir,drop}});
+  }
+  assert.equal(escorts.size,2);
+  assert.deepEqual(game.adventure.clear?.monsters.map(m=>m.kind),['sakuraBoss']);
+  assert.ok(player.alive);
+  until(game,()=>game.adventure.draft);
+});
 
 test('eight guardians each warn and resolve their own footprint; partners and checkpoints preserve the lock',()=>{
   const results=new Set();
@@ -81,6 +207,8 @@ test('eight guardians each warn and resolve their own footprint; partners and ch
 test('each guardian can be defeated with three timed player bubbles, including in local co-op',()=>{
   for (const seats of [[0],[0,1]]) for (const map of maps) {
     const {game,boss} = encounter(map,seats);
+    // Isolate the guardian's openings so the scripted route can test each dodge.
+    boss.escortIn=120;
     for(let turn=0;turn<3;turn++) {
       // Stage an approach in the open lane. All warning, attack, opening,
       // movement, bubble fuse and water damage transitions run normally.

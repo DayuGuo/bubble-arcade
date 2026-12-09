@@ -837,7 +837,7 @@
     if(boss)hint='每人带三颗心和三种水泡能力，直接进入最终决战。';
     else if(setupMode==='adventure'){
       const guardian=map==='reef'?'花盆寄居蟹':BubbleAdventure.bosses[map+'Boss'].name;
-      hint='每人三颗心。清完小怪后挑战'+guardian+'，闯过九关后迎战深潮龙王。';
+      hint='每人三颗心。清完小怪后挑战'+guardian+'。首领战中每 8 秒会有小怪增援，击败首领即可过关。';
     }
     else if(setupMode==='teams')hint=count===2?'你们两人一队，对阵两名电脑。':'你和一名电脑组队，对阵另外两名电脑。';
     else if(count===1 && !computerCount)hint='独自练习，熟悉水泡和道具，没有时间限制。';

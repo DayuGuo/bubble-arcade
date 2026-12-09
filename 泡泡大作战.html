@@ -2084,7 +2084,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         <div class="guide-items" id="guide-items"></div>
         <p>自由混战和组队对战开局满 30 秒（倒计时 1:30）时，音乐切换，第一批空投落地。此后每 5 秒空投一批水泡和道具，每批 3 至 4 件。金框道具可以捡，落下的蓝色水泡会沿十字方向爆开。单人练习在第 60 秒开始空投，之后每 10 秒一批。</p>
         <h3>冒险模式</h3>
-        <p>选一张地图开始冒险。每关清完小怪，该地图的首领就会单独登场。躲开地上的预警，趁它收招时放泡反击。打赢九位地图首领后迎战龙王，也可以在选图时点「深潮龙王」直接挑战。</p>
+        <p>清完一关的小怪，地图首领就会登场。从它登场起，每 8 秒会有一只本地小怪赶来增援，单人场上最多两只，双人最多三只。趁首领收招时放泡，打倒它，剩下的小怪就会撤退。</p>
+        <p>打赢九位地图首领后迎战龙王，也可以在选图时点「深潮龙王」直接挑战。</p>
         <p>每人带三颗心，碰到怪物或自己的水柱会受伤。可以安全穿过队友的水柱。受伤时拾取粉色自救针，立刻回复一颗心。满血时针会留在地上。倒下后，队友过关就能让你带一颗心归队。</p>
         <p>前三关结束后，每人各选一种水泡能力。看到锚壳蟹亮出双钳，往上或下躲。雪鸮落羽瞄准脚下，看准标记走开。薄荷蜗牛的黏液会让你慢下来。珊瑚浅滩的花盆寄居蟹沿爪印冲锋，引它撞墙后用水柱击中软腹。</p>
         <p>深潮龙王有九格血，打到六格和三格时会各召唤一位地图首领。召唤物只需一道水柱就能击散。看见「霜羽横潮」就离开落羽标记，上下移动躲开横扫。最后三格血时，环潮会从外向内收。</p>
@@ -2158,6 +2159,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   const steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   const maxHearts = 3;
   const dragonHearts = 9;
+  const escortInterval = 8;
   const summonKinds = [...Object.keys(bosses),'hermit'];
   const clearDefeatTime = .36;
   const heading = {up:[0,-1], down:[0,1], left:[-1,0], right:[1,0]};
@@ -2279,8 +2281,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       return options.length ? options[Math.floor(random() * options.length)] : null;
     }
 
-    function spawn() {
-      const stageBoss = !run.final && run.spawned === run.waveTarget - 1 && (!legacy || run.wave === run.totalWaves);
+    function spawn(escort = false) {
+      const stageBoss = !escort && !run.final && run.spawned === run.waveTarget - 1 && (!legacy || run.wave === run.totalWaves);
       const boss = stageBoss || run.final;
       if (boss && game.monsters.length) return false;
       const k = run.final ? cell(Math.floor(width/2),Math.floor(height/2)) : spawnCell(boss);
@@ -2293,6 +2295,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         kind, dir:'down', moving:false, target:null};
       if (stageBoss) {
         Object.assign(monster,{hp:3,maxHp:3,phase:'stalk',phaseTime:1.15});
+        if (!legacy) monster.escortIn = escortInterval;
         if (kind === 'hermit') Object.assign(monster,{phaseTime:.45,trail:[]});
         else monster.attackTiles = [];
         run.skill = null;
@@ -2303,9 +2306,19 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         monster.armored = true;
       }
       if (boss) run.bossId = monster.id;
+      if (escort) monster.escort = true;
+      else run.spawned++;
       game.monsters.push(monster);
-      run.spawned++;
       return true;
+    }
+
+    function advanceEscorts(boss, dt) {
+      // Older nine-map checkpoints can already be halfway through this fight.
+      boss.escortIn = (boss.escortIn ?? escortInterval) - dt;
+      if (boss.escortIn > 1e-8) return;
+      boss.escortIn = escortInterval;
+      const limit = 1 + players.filter(p=>p.alive).length;
+      if (game.monsters.filter(m=>m.escort).length < limit) spawn(true);
     }
 
     function pace(m,x,y) {
@@ -2763,8 +2776,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         if (attacker.id === 0) game.stats.kos++;
       }
       sound('ko',attacker?.id);
-      // A guardian is part of the dragon encounter, outside stage targets and loot.
-      if (m.summoned) return;
+      // Reinforcements count toward the player's KOs, but never toward stage targets or loot.
+      if (m.summoned || m.escort) return;
       if (run.skill?.sourceId === m.id && (run.skill.kind !== 'slime' || run.skill.phase === 'warn')) {
         run.skill = null;
         run.skillCooldown = 3;
@@ -2845,7 +2858,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
 
     function update(dt) {
       routes();
-      const biomeSkill = !legacy && !run.final && skillMaps.has(game.map);
+      const biomeSkill = !legacy && !run.final && run.bossId == null && skillMaps.has(game.map);
       let defeated;
       for (let i=game.monsters.length-1; i>=0; i--) {
         const m = game.monsters[i];
@@ -2881,8 +2894,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         if (blast) {
           defeat(m,blast);
           game.monsters.splice(i,1);
-          if (!m.summoned) (defeated ||= []).push({...m,moving:false});
-          if (m.kind === 'leviathan') {
+          if (!m.summoned && !m.escort) (defeated ||= []).push({...m,moving:false});
+          if (m.kind === 'leviathan' || (m.id != null && m.id === run.bossId)) {
             game.monsters.length = 0;
             break;
           }
@@ -2902,6 +2915,11 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         // Older checkpoints can finish the last normal wave without a boss.
         run.waveTarget++;
         run.target++;
+      }
+      if (!legacy && !run.final && run.bossId != null) {
+        const boss = game.monsters.find(m=>m.id === run.bossId);
+        if (boss) advanceEscorts(boss,dt);
+        return;
       }
       run.spawnIn = Math.max(0, run.spawnIn-dt);
       const limit = legacy ? run.wave + players.length + 1 : players.length+2;
@@ -5521,7 +5539,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     if(boss)hint='每人带三颗心和三种水泡能力，直接进入最终决战。';
     else if(setupMode==='adventure'){
       const guardian=map==='reef'?'花盆寄居蟹':BubbleAdventure.bosses[map+'Boss'].name;
-      hint='每人三颗心。清完小怪后挑战'+guardian+'，闯过九关后迎战深潮龙王。';
+      hint='每人三颗心。清完小怪后挑战'+guardian+'。首领战中每 8 秒会有小怪增援，击败首领即可过关。';
     }
     else if(setupMode==='teams')hint=count===2?'你们两人一队，对阵两名电脑。':'你和一名电脑组队，对阵另外两名电脑。';
     else if(count===1 && !computerCount)hint='独自练习，熟悉水泡和道具，没有时间限制。';
