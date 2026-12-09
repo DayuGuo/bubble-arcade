@@ -807,6 +807,10 @@ body[data-mode="adventure"] .scoreboard > :not(.adventure-stage) { display: none
   gap: 1px;
   align-items: center;
 }
+.life-hearts[data-status]:not([data-status=""])::after {
+  content: attr(data-status);
+  white-space: nowrap;
+}
 .life-hearts canvas {
   width: clamp(10px,1.03cqw,17px);
   height: auto;

@@ -45,6 +45,8 @@ async function play(browser, url, pair, touch) {
     if (pair) await capture(page, 'play-options');
     await setup.locator('#play-start').click();
     assert(await page.locator('#adventure-stage').isVisible());
+    const playerNames=pair?['卷卷','一一']:['卷卷'];
+    assert.deepEqual(await page.locator('#roster .player small').allInnerTexts(),playerNames);
     const hearts = page.locator('#roster .life-hearts canvas');
     assert.equal(await hearts.count(), pair ? 6 : 3);
     assert.equal(await page.locator('#roster .life-hearts .empty').count(), 0);
@@ -96,6 +98,7 @@ async function play(browser, url, pair, touch) {
     }
     assert.equal(await page.locator('#overlay-title').innerText(), '冒险结束');
     assert.equal(await page.locator('#roster .life-hearts .empty').count(), pair ? 6 : 3);
+    assert.deepEqual(await page.locator('#roster .player.dead small').allInnerTexts(),playerNames);
     await page.locator('#overlay-primary').click();
     assert.equal(await page.locator('#roster .life-hearts .empty').count(), 0);
     assert(await page.locator('#board-overlay').isHidden());

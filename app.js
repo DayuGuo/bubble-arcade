@@ -40,6 +40,7 @@
   };
   const teamNames=['红队','蓝队'];
   const names = ['卷卷', '一一', '泡泡', '嘿嘿'];
+  const playerLabel = seat => 'P'+(seat+1)+' '+names[seat];
   const itemGuide = {
     capacity: ['水泡 +1', '多放一个水泡，最多可同时放置 5 个。'],
     power: ['炸弹', '拾取后，水柱向四个方向各延伸 1 格，最远 8 格。'],
@@ -203,16 +204,18 @@
     const roster=$('roster');
     while(roster.children.length>game.players.length)roster.lastElementChild.remove();
     for(const [position,p] of game.players.entries()) {
-      const status=!p.alive?(game.adventure?'倒下':'出局'):p.trapped?'受困':p.shield>0?'护盾':p.bot?'电脑':names[p.id];
+      const status=!p.alive?(game.adventure?'倒下':'出局'):p.trapped?'受困':p.shield>0?'护盾':'';
       const teamLabel=mode==='teams' ? teamNames[p.team] : '';
       let el=roster.children[position];
       if(el?.dataset.seat!==String(p.id)) {
         const previous=el;
         el=document.createElement('button');el.type='button';el.dataset.seat=p.id;
         const av=document.createElement('canvas');av.width=96;av.height=96;av.className='avatar';av.setAttribute('aria-hidden','true');
-        const text=document.createElement('span'), name=document.createElement('b'), count=document.createElement('span');
+        const text=document.createElement('span'), seat=document.createElement('b'), name=document.createElement('small'), count=document.createElement('span');
+        seat.textContent='P'+(p.id+1);
+        name.textContent=names[p.id];
         count.className='picked';
-        el.setAttribute('aria-controls','bag-dialog');text.append(name,document.createElement('small'));
+        el.setAttribute('aria-controls','bag-dialog');text.append(seat,name);
         el.append(av,text,count);
         if(previous)previous.replaceWith(el);else roster.append(el);
         BubbleArt.drawPortrait(av,p.id,{face:true});
@@ -223,11 +226,10 @@
       el.dataset.bot=String(p.bot);
       el.className='player'+(!p.alive?' dead':p.trapped?' trapped':'');
       el.setAttribute('aria-pressed',String(p.id===selected));
-      el.querySelector('b').textContent='P'+(p.id+1);
-      el.querySelector('small').textContent=teamLabel || status;
       const detail=el.lastElementChild;
       if(game.adventure) {
         detail.className='picked life-hearts';
+        detail.dataset.status=status;
         if(detail.childElementCount!==p.maxHp) {
           detail.replaceChildren(...Array.from({length:p.maxHp}, ()=>{
             const heart=document.createElement('canvas');
@@ -244,14 +246,15 @@
       } else {
         detail.className='picked';
         delete detail.dataset.hp;
+        delete detail.dataset.status;
         detail.removeAttribute('aria-hidden');
-        detail.textContent=teamLabel && status!==names[p.id] ? status : '拾取 '+p.items;
+        detail.textContent=[teamLabel,status || (p.bot?'电脑':'')].filter(Boolean).join('·') || '拾取 '+p.items;
       }
-      const identity=['P'+(p.id+1)+' '+names[p.id]];
+      const identity=[playerLabel(p.id)];
       if(teamLabel)identity.push(teamLabel);
       if(game.adventure)identity.push('生命 '+p.hp+' / '+p.maxHp);
-      if(p.bot && status!=='电脑')identity.push('电脑');
-      if(!identity.includes(status))identity.push(status);
+      if(p.bot)identity.push('电脑');
+      if(status)identity.push(status);
       el.title=identity.concat('拾取 '+p.items+' 件','查看道具口袋').join(' · ');
       el.setAttribute('aria-label',el.title);
     }
@@ -272,7 +275,7 @@
     row.setAttribute('aria-haspopup','dialog');
     const owner=document.createElement('span'), seat=document.createElement('b'), label=document.createElement('small');
     owner.className='pickup-owner';seat.textContent='P'+(player.id+1);
-    label.textContent=player.bot?'电脑':'拾取';
+    label.textContent=names[player.id];
     owner.append(seat,label);row.append(owner);
     for(const [type,[name]] of Object.entries(itemGuide)) {
       const slot=document.createElement('span'), text=document.createElement('span');
@@ -303,13 +306,13 @@
         if(count)summary.push(name+' '+count+' 件');
         if(slot.dataset.count===String(count))continue;
         if(phase==='playing' && !player.bot && count>Number(slot.dataset.count)) {
-          collected.push('P'+(player.id+1)+' 拾取'+name+'，累计 '+count+' 件');
+          collected.push(playerLabel(player.id)+' 拾取'+name+'，累计 '+count+' 件');
         }
         slot.dataset.count=String(count);
         slot.lastElementChild.textContent=String(count);
         slot.title=name+' · 已拾取 '+count+' 件';
       }
-      row.setAttribute('aria-label','P'+(player.id+1)+' '+names[player.id]+(player.bot?'（机器人）':'')+'的道具口袋，'+(summary.join('，') || '尚未拾取'));
+      row.setAttribute('aria-label',playerLabel(player.id)+(player.bot?'（机器人）':'')+'的道具口袋，'+(summary.join('，') || '尚未拾取'));
     }
     if(collected.length)$('pickup-notice').textContent=collected.join('。');
   }
@@ -320,7 +323,7 @@
     const key=[p.id,p.bot,p.items,p.needles,shield,p.power,p.capacity,p.speed,...(p.powers || []),...Object.keys(itemGuide).map(type=>p.pickups?.[type]||0)].join('|');
     if(key===inventoryState)return;
     inventoryState=key;
-    $('inventory-label').textContent='P'+(p.id+1)+' '+names[p.id]+(p.bot?' · 机器人':' · 玩家');
+    $('inventory-label').textContent=playerLabel(p.id)+(p.bot?' · 机器人':' · 玩家');
     $('bag-total').textContent='共拾取 '+p.items+' 件';
     for(const tile of $('inventory').children) {
       const count=p.pickups?.[tile.dataset.item]||0;
@@ -387,7 +390,7 @@
     const leader=game.players.slice(1).reduce((best,p)=>p.kos>best.kos?p:best);
     const sides=teamPlay ? [0,1].map(team=>game.players.filter(p=>p.team===team).reduce((sum,p)=>sum+p.kos,0)) :
       [own.kos,leader.kos];
-    const labels=teamPlay?teamNames:['P1','P'+(leader.id+1)];
+    const labels=teamPlay?teamNames:[playerLabel(own.id),playerLabel(leader.id)];
     for(const [i,id] of ['score-home','score-away'].entries()) {
       const node=$(id);
       if(node.dataset.label===labels[i] && node.dataset.score===String(sides[i]))continue;
@@ -418,7 +421,7 @@
       [{transform:'scale(1.13)'},{transform:'scale(1)'}],
       {duration:170,easing:'ease-out'}
     );
-    const label=value==='GO!'?'开战！':sharedKeyboard()?duoKeyHint():'P1 · '+names[0];
+    const label=value==='GO!'?'开战！':sharedKeyboard()?duoKeyHint():playerLabel(0);
     $('round-call').textContent=label;
     announce(value==='GO!'?'开战':value==='3'?value+'，'+label:value);
     playSound(value==='GO!'?'go':'count');
@@ -505,8 +508,8 @@
         const victor=game.players.find(player=>player.team===winner);
         if(winner===null)title='平局！';
         else if(mode==='teams')title=teamNames[winner]+'获胜！';
-        else title=names[victor.id]+' · P'+(victor.id+1)+' 获胜！';
-        summary=game.players.map(p=>'P'+(p.id+1)+' 击败 '+p.kos+' 人').join(' · ');
+        else title=playerLabel(victor.id)+' 获胜！';
+        summary=game.players.map(p=>playerLabel(p.id)+' 击败 '+p.kos+' 人').join(' · ');
       }
       $('overlay-title').textContent=title;
       $('overlay-text').textContent=summary;
@@ -519,7 +522,9 @@
   function startGame() {
     unlockAudio();
     newGame();changePhase('playing');lastTime=0;
-    playSound('start');announce((game.adventure?.direct?'深潮龙王挑战':game.adventure?'冒险':game.timeLeft===null?'练习':'对战')+'开始。你是 P1 '+names[0]+'。');
+    const activity=game.adventure?.direct?'深潮龙王挑战':game.adventure?'冒险':game.timeLeft===null?'练习':'对战';
+    const players=sharedKeyboard()?playerLabel(0)+' 和 '+playerLabel(1):playerLabel(0);
+    playSound('start');announce(activity+'开始。本局玩家是 '+players+'。');
     $('board').focus({preventScroll:true});
     if(window.innerWidth<=740)$('arena').scrollIntoView({block:'start'});
   }
@@ -582,7 +587,7 @@
       clearInput();powerDialog.showModal();
     }
     BubbleArt.drawPortrait($('power-portrait'),seat,{face:true});
-    $('power-turn').textContent='第 '+wave+' 关完成 · P'+(seat+1)+' '+names[seat];
+    $('power-turn').textContent='第 '+wave+' 关完成 · '+playerLabel(seat);
     const binding=sharedKeyboard()?dropKeyLabel(sharedActions[seat]):'空格';
     const arrows=sharedKeyboard() && seat===0?'W / S':'↑ / ↓';
     $('power-controls').textContent=canShareKeyboard()?arrows+' 选择 · '+binding+' 确认':'轻点选择，本局生效';

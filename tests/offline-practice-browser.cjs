@@ -8,6 +8,16 @@ async function run() {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({offline:true,viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+    const seatNames=['卷卷','一一','泡泡','嘿嘿'];
+    async function checkNames(count) {
+      const expected=seatNames.slice(0,count);
+      assert.deepEqual(await page.locator('#roster .player small').allInnerTexts(),expected);
+      assert.deepEqual(await page.locator('.pickup-owner small').allInnerTexts(),expected);
+      const cards=page.locator('#roster .player');
+      for (const [seat,name] of expected.entries()) {
+        assert((await cards.nth(seat).getAttribute('aria-label')).includes('P'+(seat+1)+' '+name));
+      }
+    }
     await page.addInitScript(() => {
       window.requestAnimationFrame = callback => { window.advanceGameFrame = callback; return 1; };
     });
@@ -33,6 +43,7 @@ async function run() {
     await page.locator('[data-play-mode="battle"]').click();
     await page.locator('#play-bots').selectOption('0');
     await page.locator('#play-start').click();
+    await checkNames(1);
     for (const selector of ['#field-inventory [data-item=power] .pickup-name', '#inventory [data-item=power] span']) {
       assert.equal(await page.locator(selector).textContent(), '炸弹');
     }
@@ -60,6 +71,7 @@ async function run() {
       for (let i = 21; i <= 27; i++) window.advanceGameFrame(stamp + i * 100);
     }, start);
     assert(await page.evaluate(()=>practiceRound.players[0].trapped>0), 'Bubble fuse at 10 FPS');
+    await checkNames(1);
     const rescue=page.getByRole('button',{name:'用自救针',exact:true});
     assert(await rescue.isVisible());
     assert(!bubbleIcon.equals(await action.screenshot()), 'The rescue symbol differs from the bubble');
@@ -92,10 +104,17 @@ async function run() {
       await page.locator('#play-start').click();
       assert.deepEqual(await page.evaluate(()=>practiceRound.players.map(p=>p.bot)),
         [false,...Array(count).fill(true)]);
+      await checkNames(count+1);
       assert.equal(await page.locator('.pickup-row').count(),count+1);
       assert.equal(await page.evaluate(()=>typeof window.BubbleNet),'undefined');
     }
-    await page.locator('#field-pause').click();
+    await page.evaluate(stamp=>{
+      practiceRound.countdown=0;
+      for(const p of practiceRound.players)p.alive=p.id===3;
+      window.advanceGameFrame(stamp+9000);
+    },start);
+    const winner=await page.locator('#overlay-title').innerText();
+    assert(winner.includes('P4') && winner.includes('嘿嘿'));
     await page.locator('#back-lobby').click();
     await page.getByRole('button',{name:'组队 2v2',exact:true}).click();
     assert(await page.locator('#play-bots').isHidden());
@@ -103,6 +122,16 @@ async function run() {
     assert.deepEqual(await page.evaluate(()=>practiceRound.players.map(p=>[p.team,p.bot])),
       [[0,false],[0,true],[1,true],[1,true]]);
     assert.equal(await page.evaluate(()=>typeof window.BubbleNet),'undefined');
+    await checkNames(4);
+    // Finish the tied round through the match timer and check both teams' score lines.
+    await page.evaluate(stamp=>{
+      practiceRound.countdown=0;
+      practiceRound.timeLeft=.01;
+      window.advanceGameFrame(stamp+10000);
+    },start);
+    assert.equal(await page.locator('#overlay-title').innerText(),'平局！');
+    const scores=await page.locator('#overlay-text').innerText();
+    for(const [seat,name] of seatNames.entries())assert(scores.includes('P'+(seat+1)+' '+name));
   } finally {
     await browser.close();
   }
