@@ -64,7 +64,7 @@ function drawScene(tile, player, pushes=[], monsters=[], effects={}, options={})
   vm.runInNewContext(source,{window});
   const tiles=Array.from({length:7},()=>Array(7).fill('.'));
   tiles[3][3]=tile;
-  const canvas={getContext:()=>({save(){},restore(){},fillRect(x,y,w,h){records.push({name:'gauge',color:this.fillStyle,x,y,w,h});}})};
+  const canvas={getContext:()=>({setTransform(){},save(){},restore(){},fillRect(x,y,w,h){records.push({name:'gauge',color:this.fillStyle,x,y,w,h});}})};
   const p={id:0,alive:true,team:0,dir:'down',x:3-rules.PLAYER_RADIUS,y:3.5,...player};
   window.BubbleArt.drawBoard(canvas,{width:7,height:7,map:'sakura',tiles,players:[p],pushes,monsters,
     bombs:[],blasts:[],items:[],stats:{elapsed:1},...effects},{time:1,...options});
@@ -242,22 +242,47 @@ test('a leaping deer keeps its shadow on the floor and its health bar above the 
 });
 
 test('each map boss has a distinct warning and impact that fit the locked tile with reduced motion',()=>{
-  const window={};
+  const window={
+    BubbleAssets:{
+      objects(){},
+      sheet:name=>({image:{src:'assets/art/'+name+'.webp',naturalWidth:1254}}),
+    },
+  };
   const sheet=readFileSync(require.resolve('../object-art.js'),'utf8');
-  vm.runInNewContext(sheet,{window,Image:class {naturalWidth=384;}});
-  const kinds=['sakuraBoss','harborBoss','gardenBoss','marketBoss','snowBoss','ruinsBoss','orchardBoss','lavaBoss'];
+  vm.runInNewContext(sheet,{window});
+  const kinds=['sakuraBoss','harborBoss','gardenBoss','marketBoss','snowBoss','ruinsBoss','orchardBoss','lavaBoss',
+    'pincer','feather','slime','tide'];
   for(const [index,kind] of kinds.entries()) for(const phase of ['warn','strike']){
-    const draws=[];
-    const ctx={save(){},restore(){},globalAlpha:1,drawImage(...args){draws.push(args)}};
+    const draws=[],rings=[];
+    const ctx={save(){},restore(){},globalAlpha:1,drawImage(...args){draws.push(args)},
+      beginPath(){},fill(){},ellipse(...args){rings.push(args)},stroke(){this.strokeWidth=Math.max(this.strokeWidth||0,this.lineWidth);}};
     window.BubbleObjects.skillTile(ctx,kind,phase,100,80,64,54,.1,true);
     assert.equal(draws.length,1);
     const [atlas,sx,sy,sw,sh,dx,dy,dw,dh]=draws[0];
-    assert.equal(atlas.src,'assets/art/boss-skills.png');
-    assert.deepEqual([sx,sy,sw,sh],[index%4*96,(Math.floor(index/4)*2+Number(phase==='strike'))*96,96,96]);
+    assert.equal(atlas.src,'assets/art/boss-skills.webp');
+    const column=index%4,row=Math.floor(index/4);
+    const edge=n=>Math.round(n*atlas.naturalWidth/4);
+    assert.deepEqual([sx,sy,sx+sw,sy+sh],[edge(column),edge(row),edge(column+1),edge(row+1)]);
     assert.ok(dx>=100&&dx+dw<=164&&dy>=80&&dy+dh<=134);
+    assert.equal(rings.length, phase==='warn'?1:0);
+    if(phase==='warn'){
+      const [cx,cy,rx,ry]=rings[0];
+      assert.deepEqual([cx,cy],[132,107]);
+      assert.ok(rx>dw/2&&ry>dh/2, 'Warning ring should remain visible around the emblem');
+      assert.ok(rx+ctx.strokeWidth/2<=32&&ry+ctx.strokeWidth/2<=27);
+    } else assert.ok(dw>=48&&dh>=48, 'Strike fills the marked tile');
     const staticAlpha=ctx.globalAlpha;
     ctx.globalAlpha=1;
     window.BubbleObjects.skillTile(ctx,kind,phase,100,80,64,54,.7,true);
     assert.equal(ctx.globalAlpha,staticAlpha);
   }
+  const rings=[],ticks=[],draws=[];
+  const ctx={save(){},restore(){},globalAlpha:1,drawImage(...args){draws.push(args)},
+    beginPath(){},fill(){},stroke(){},moveTo(){},lineTo(...args){ticks.push(args)},ellipse(...args){rings.push(args)}};
+  window.BubbleObjects.tideTile(ctx,'warn',100,80,64,54,.5,true,true);
+  assert.equal(rings.length,1);
+  assert.equal(ticks.length,4);
+  assert.equal(draws.length,0,'A locked warning keeps the player visible');
+  window.BubbleObjects.tideTile(ctx,'strike',100,80,64,54,.5,true,true);
+  assert.equal(draws.length,1,'The locked tile is still struck');
 });

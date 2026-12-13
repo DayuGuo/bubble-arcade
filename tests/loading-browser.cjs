@@ -77,10 +77,10 @@ async function checkDeferredArt(browser, origin) {
     const {pathname} = new URL(request.url());
     if (/\.(png|webp)$/.test(pathname)) art.push(pathname.split('/').pop());
   });
-  const core = ['hud-icons.png','objects-shadows.png','water.png','wordmark.webp',
-    'cast.webp','badges.webp','summer.webp','shore.webp','breaker.webp'];
+  const core = ['wordmark.webp',
+    'cast.webp','stride.webp','map-previews.webp','badges.webp','summer.webp','shore.webp','breaker.webp'];
   try {
-    for (const file of ['world-harbor.png', 'sea-dragon.webp']) {
+    for (const file of ['world-harbor.webp', 'sea-dragon.webp']) {
       await page.route('**/assets/art/' + file + '*', route =>
         route.fulfill({status:503, contentType:'text/plain', body:'Unavailable'}), {times:1});
     }
@@ -90,8 +90,9 @@ async function checkDeferredArt(browser, origin) {
     await page.locator('#map-open').click();
     const gallery = page.locator('#map-dialog');
     await gallery.waitFor();
-    await page.waitForFunction(() => BubbleAssets.sheet('map-previews').loaded);
-    assert.deepEqual([...new Set(art)].sort(), [...core,'map-previews.png'].sort());
+    const cards=await gallery.locator('.map-tile canvas').evaluateAll(list=>list.map(c=>c.toDataURL()));
+    assert.equal(new Set(cards).size,10,'Nine arenas and the dragon must have distinct postcards');
+    assert.deepEqual([...new Set(art)].sort(), core.sort());
     await gallery.locator('[data-map="harbor"]').click();
     const retry = page.locator('#asset-retry');
     await retry.waitFor({state:'visible'});
@@ -99,7 +100,7 @@ async function checkDeferredArt(browser, origin) {
     await retry.click();
     await gallery.waitFor({state:'hidden'});
     await page.waitForFunction(() => document.getElementById('map-name').textContent === '海风码头');
-    assert.equal(art.filter(name => name === 'world-harbor.png').length, 2);
+    assert.equal(art.filter(name => name === 'world-harbor.webp').length, 2);
     assert.equal(art.filter(name => name === 'objects-biomes.webp').length, 1);
     assert(!art.includes('sea-dragon.webp'));
     await page.locator('#map-open').click();
@@ -122,7 +123,7 @@ async function checkStageRetry(browser, origin) {
   const png = new Set();
   page.on('request', request => png.add(new URL(request.url()).pathname.split('/').pop()));
   try {
-    await page.route('**/world-harbor.png*', route => {
+    await page.route('**/world-harbor.webp*', route => {
       requests++;
       return blocked ? route.fulfill({status:503, body:'Unavailable'}) : route.continue();
     });
@@ -158,7 +159,7 @@ async function checkStageRetry(browser, origin) {
     await page.locator('#power-dialog [data-power="echo"]').click();
     assert.deepEqual(await page.evaluate(() => [round.map, round.adventure.wave, round.players[0].powers]),
       ['harbor', 2, ['echo']]);
-    assert(!png.has('sea-dragon.webp') && !png.has('monsters.png'));
+    assert(!png.has('sea-dragon.webp') && !png.has('monsters.webp'));
   } finally { await page.close(); }
 }
 

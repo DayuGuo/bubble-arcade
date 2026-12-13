@@ -12,85 +12,68 @@
   const dragon = sheet('sea-dragon').image, biomeBosses = sheet('biome-bosses').image;
   let legacyLoad;
 
-  // Irregular hand-drawn atlas. Each row records the four sole lines (front,
-  // running, back, celebrating) and the neckline of the profile illustration.
+  // One full drawing per pose. Each rectangle ends just below the sole.
+  // Front, profile in motion, back, jump. The companion sheet supplies
+  // the stable profile, two steps and a seated pose for the bubble.
+  const strideImage = sheet('stride').image;
   const cast = [
-    [351,349,350,338,225],
-    [692,686,690,672,560],
-    [1031,1027,1030,1008,901],
-    [1376,1372,1374,1361,1242],
+    [[27,29,252,326],[313,30,199,320],[557,29,240,326],[835,20,254,325]],
+    [[49,386,228,310],[301,385,214,305],[581,387,216,308],[863,371,229,307]],
+    [[37,714,232,313],[314,710,193,315],[563,716,228,310],[843,707,244,298]],
+    [[49,1055,206,322],[313,1052,196,322],[578,1059,201,318],[863,1043,215,313]],
   ];
-  const playerRow = id => cast[Math.max(0, Math.min(3, id | 0))];
-  const expression = new Path2D();
-  expression.ellipse(0,10,57,35,0,0,Math.PI*2);
-
-  // The authored ground contact sits at local (36,94). Keep this pivot fixed
-  // when reversing directions, lifting a shoe or bracing to place a bubble.
+  const strides = [
+    [[35,23,194,333],[290,24,245,332],[567,28,239,328],[838,43,253,305]],
+    [[42,372,194,324],[299,373,220,321],[584,377,210,315],[857,400,219,292]],
+    [[36,701,203,330],[292,701,240,332],[566,708,222,318],[839,723,247,296]],
+    [[38,1047,195,334],[307,1048,211,333],[573,1054,207,326],[855,1071,220,302]],
+  ];
   function draw(ctx, id, direction, stride, pose, x, y, width = CELL_WIDTH, height = CELL_HEIGHT) {
-    if (!image.naturalWidth) return false;
-    const [front,run,back,jump,neck] = playerRow(id);
+    if (!image.naturalWidth || !cast[id]) return false;
     const side = direction === 'left' || direction === 'right';
-    const step = stride === 1 ? 1 : stride === 3 ? -1 : 0;
+    const jump = pose === 'victory' || pose === 'rescue';
+    const seated = pose === 'trapped' || pose === 'defeat';
+    const step = !jump && !seated && (stride === 1 || stride === 3);
+    const alt = seated || (!jump && (side ? !step : step));
+    const column = seated || jump ? 3 : direction === 'up' ? 2 : step ? 1 : 0;
+    const cel = (alt ? strides : cast)[id][column];
+    const size = seated ? 71 : pose === 'place' ? 74 : pose === 'blink' ? 78 : 80;
+    const scale = Math.min(height * size / 92 / cel[3], width * .88 / cel[2]);
+    const w = Math.round(cel[2]*scale), h = Math.round(cel[3]*scale);
     ctx.save();
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'medium';
-    ctx.translate(Math.round(x+width/2), Math.round(y+height*94/CELL_HEIGHT));
-    ctx.scale(width/(4*CELL_WIDTH), height/(4*CELL_HEIGHT));
-    if (pose === 'victory' || pose === 'rescue') {
-      ctx.drawImage(image,805,jump-328,284,329,-142,-349,284,329);
-    } else if (pose === 'trapped' || pose === 'defeat') {
-      // Reuse the outstretched shoes for a seated pose inside the shell.
-      const lap = pose === 'trapped' ? 60 : 51;
-      ctx.drawImage(image,805,jump-98,284,99,-142,-98,284,99);
-      ctx.drawImage(image,16,front-334,274,279,-137,-lap-279,274,279);
-    } else if (pose === 'place') {
-      ctx.drawImage(image,82,front-52,148,53,-74,-52,148,53);
-      ctx.drawImage(image,16,front-334,274,283,-137,-321,274,283);
-    } else if (side) {
-      if (direction === 'left') ctx.scale(-1,1);
-      if (step) {
-        ctx.rotate(.024 * step);
-        ctx.drawImage(image,294,run-334,240,335,-112,-342,240,335);
-      } else {
-        // The side cel is a running leap. Pair its hood with grounded legs
-        // on both the passing beat and the idle frame.
-        const hood = neck - (run - 334);
-        // Wrap the blue scarf behind the shoulder; it extends past the neck.
-        ctx.scale(-1,1);
-        ctx.drawImage(image,82,front-125,180,126,-74,-125,180,126);
-        ctx.scale(-1,1);
-        ctx.drawImage(image,294,run-334,240,hood,-115,-124-hood,240,hood);
-      }
-    } else if (direction === 'up') {
-      // Only mirror below the backpack so the scarf stays on the same side.
-      ctx.drawImage(image,536,back-332,264,284,-132,-332,264,284);
-      if (step) {
-        if (step < 0) ctx.scale(-1,1);
-        ctx.drawImage(image,625,back-49,86,50,-43,-49,86,50);
-      } else {
-        const planted = id < 2 ? 46 : 42;
-        ctx.drawImage(image,674,back-49,43,planted,4,-49,43,50);
-        ctx.scale(-1,1);
-        ctx.drawImage(image,674,back-49,43,planted,4,-49,43,50);
-      }
-    } else if (step) {
-      // Alternate the planted foot without mirroring the scarf.
-      ctx.drawImage(image,84,front-59,72,60,-72,-59-(step>0?13:0),72,60);
-      ctx.drawImage(image,156,front-59,72,60,0,-59-(step<0?13:0),72,60);
-      ctx.rotate(-.022 * step);
-      ctx.drawImage(image,16,front-334,274,287,-137,-334,274,287);
-    } else {
-      ctx.drawImage(image,16,front-334,274,335,-137,-334,274,335);
-      if (pose === 'blink') {
-        // Fit the smiling expression from the tilted jump cel into the hood.
-        ctx.translate(2,-177);
-        ctx.clip(expression);
-        ctx.rotate(.11);
-        ctx.drawImage(image,888,jump-222,142,104,-73,-52,142,104);
-      }
-    }
+    ctx.translate(Math.round(x+width/2), Math.round(y+height)-1-(jump ? 8 : step ? 2 : 0));
+    if (direction === 'left' || (!side && step && stride === 3)) ctx.scale(-1,1);
+    ctx.drawImage(alt ? strideImage : image, ...cel, -Math.round(w/2), -h, w, h);
     ctx.restore();
     return true;
+  }
+
+  // Bounds include a small clear gutter. Use the bottom edge of each drawing
+  // as the foot line rather than the edge of the equally spaced atlas cells.
+  const creatureFrames = [
+    [37,36,368,371], [432,59,382,351], [854,84,362,318],
+    [23,433,389,396], [454,426,345,402], [832,476,397,353],
+    [26,852,380,382], [423,867,395,367], [841,879,387,350],
+  ];
+  const guardianFrames = [
+    [44,6,254,321], [330,32,282,295], [648,39,261,286], [935,14,311,313],
+    [14,367,295,260], [325,391,288,237], [629,363,296,265], [950,426,294,202],
+    [4,712,303,222], [317,674,299,257], [629,726,293,201], [951,661,293,272],
+    [5,1031,313,210], [319,1030,294,209], [617,1017,314,220], [939,1041,303,199],
+  ];
+  const hermitFrames = [
+    [61,133,418,479], [586,152,468,453], [1141,133,423,474], [1661,181,463,440],
+  ];
+  const legacyFrames = [
+    [63,5,323,421], [500,4,303,422], [941,4,312,420], [1373,4,317,423],
+    [44,460,352,391], [475,459,357,393], [921,462,353,389], [1367,463,345,388],
+  ];
+  function drawAtFeet(ctx, atlas, frame, size) {
+    const scale = size / Math.max(frame[2], frame[3]);
+    const w = Math.round(frame[2] * scale), h = Math.round(frame[3] * scale);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'medium';
+    ctx.drawImage(atlas, ...frame, -Math.round(w / 2), -h, w, h);
   }
 
   function drawCreature(ctx, m, slot, x, feet, time, reducedMotion) {
@@ -108,25 +91,24 @@
       ctx.scale(1.03, .9);
     }
     if (m.moving && !airborne) ctx.rotate(beat * .035);
-    ctx.drawImage(creatures, slot % 3 * 128, Math.floor(slot / 3) * 144, 128, 144,
-      -32, -70, 64, 72);
+    drawAtFeet(ctx, creatures, creatureFrames[slot], 54);
     ctx.restore();
   }
 
   // Same baseline for all three poses, including the lowered head at low HP.
-  const dragonFrames = [[10,6,708,689], [733,6,708,689], [1456,6,708,689]];
+  const dragonFrames = [[31,15,667,692], [755,15,667,692], [1480,15,667,692]];
   function drawDragon(ctx, m, x, feet, time, reducedMotion) {
     if (!dragon.naturalWidth) return;
     const stage = m.hp <= m.maxHp / 3 ? 2 : m.hp < m.maxHp ? 1 : 0;
     const preparing = m.phase === 'warn', striking = m.phase === 'strike';
     const beat = reducedMotion ? 0 : Math.sin(time * (preparing ? 14 : m.moving ? 8 : 3));
-    const w = 125 + (preparing ? 4 : 0), h = 117 + (striking ? 5 : preparing ? -4 : 0);
     ctx.save();
     ctx.translate(x, feet);
     if (m.dir === 'right') ctx.scale(-1, 1);
     ctx.rotate(beat * (preparing ? .025 : .012));
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(dragon, ...dragonFrames[stage], -Math.round(w / 2), -h + 2, w, h);
+    if (!reducedMotion && preparing) ctx.scale(1.04, .96);
+    if (!reducedMotion && striking) ctx.scale(1, 1.025);
+    drawAtFeet(ctx, dragon, dragonFrames[stage], 115);
     ctx.restore();
   }
 
@@ -139,7 +121,7 @@
     if (bossSlot >= 0) {
       if (!biomeBosses.naturalWidth) return;
       const recovering = monster.phase === 'recover';
-      const row = Math.floor(bossSlot / 4) + (recovering ? 2 : 0);
+      const frame = guardianFrames[bossSlot + (recovering ? 8 : 0)];
       ctx.save();
       ctx.translate(x, feet);
       if (monster.summoned) ctx.scale(.8, .8);
@@ -148,7 +130,7 @@
         if (monster.phase === 'warn') ctx.rotate(.023 * Math.sin(monster.phaseTime * 14));
         else if (monster.moving) ctx.rotate(.025 * Math.sin(time * 9));
       }
-      ctx.drawImage(biomeBosses, bossSlot % 4 * 128, row * 128, 128, 128, -48, -93, 96, 96);
+      drawAtFeet(ctx, biomeBosses, frame, 88);
       if (monster.hp < monster.maxHp) window.BubbleObjects.wound(ctx, monster.hp === 1, -9, -32, 18);
       ctx.restore();
       return;
@@ -166,10 +148,10 @@
       if (monster.summoned) ctx.scale(.8, .8);
       if (monster.dir === 'left') ctx.scale(-1, 1);
       ctx.rotate(.035 * beat);
-      ctx.drawImage(hermit, frame * 96, 0, 96, 96, -48, -93, 96, 96);
+      drawAtFeet(ctx, hermit, hermitFrames[frame], 88);
       if (monster.hp < monster.maxHp) {
         // Follow the shell as it turns and flips onto its back.
-        window.BubbleObjects.wound(ctx, monster.hp === 1, side ? -6 : 2, stunned ? -49 : -65, 24);
+        window.BubbleObjects.wound(ctx, monster.hp === 1, stunned ? 13 : side ? -18 : -9, stunned ? -66 : -61, 18);
       }
       ctx.restore();
       return;
@@ -191,7 +173,7 @@
     ctx.save();
     ctx.translate(x, feet - (step ? 2 : 0));
     if (monster.dir === 'left') ctx.scale(-1, 1);
-    ctx.drawImage(monsters, column * 64, row * 72, 64, 72, -32, -70, 64, 72);
+    drawAtFeet(ctx, monsters, legacyFrames[row * 4 + column], 54);
     ctx.restore();
   }
 
@@ -202,13 +184,13 @@
       return;
     }
     const ctx = canvas.getContext('2d');
-    const [front] = playerRow(id);
+    const [sx,sy,sw] = cast[id][0];
     const size = Math.min(canvas.width, canvas.height);
     // Keep the hood's ears, face rim and the top of the coat in the portrait.
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'medium';
-    ctx.drawImage(image, 19, front-334, 268, 268,
+    ctx.drawImage(image, sx, sy, sw, sw,
       Math.round((canvas.width-size)/2), Math.round((canvas.height-size)/2), size, size);
   }
 

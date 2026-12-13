@@ -89,18 +89,24 @@
     const { left, top, tileWidth: tw, tileHeight: th } = layout;
     const view = game.mode === 'adventure' ? worlds.adventureView(game, layout) : null;
     const {width, height} = view || layout;
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
+    // Keep collision and camera units independent of the display resolution.
+    const fit = Math.min(window.innerWidth/width, window.innerHeight/height);
+    const density = Math.min(2, Math.max(1, Math.ceil(fit*(window.devicePixelRatio || 1)*2)/2 || 1));
+    const pixelsX = Math.round(width*density), pixelsY = Math.round(height*density);
+    if (canvas.width !== pixelsX || canvas.height !== pixelsY) {
+      canvas.width = pixelsX;
+      canvas.height = pixelsY;
     }
     const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
+    ctx.setTransform(density,0,0,density,0,0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'medium';
     if (view) {
       ctx.save();
       ctx.scale(view.scale, view.scale);
       ctx.translate(-view.x, -view.y);
     }
-    worlds.drawBackground(ctx, game, layout);
+    worlds.drawBackground(ctx, game, layout, density);
     const time = options.reducedMotion ? 0 : options.time || 0;
     const X = x => Math.round(left + x * tw);
     const Y = y => Math.round(top + y * th);
@@ -262,20 +268,13 @@
   }
 
   function drawItemIcon(canvas, type, mode) {
-    canvas.width = canvas.height = 64;
-    objects.item(canvas.getContext('2d'), itemSprite(type, mode), 0, 0, 64);
+    canvas.width = canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    objects.item(ctx, itemSprite(type, mode), 0, 0, 96);
   }
 
-  function drawMapThumb(canvas, key) {
-    worlds.drawMapThumb(canvas, key);
-    if (!canvas || key !== 'leviathan') return;
-    const ctx = canvas.getContext('2d'), scale = canvas.height / 120;
-    const hp = window.BubbleAdventure.dragonHearts;
-    ctx.save();
-    ctx.scale(scale, scale);
-    actors.drawMonster(ctx, {kind:'leviathan', hp, maxHp:hp}, canvas.width / (2 * scale), 117, 0, true);
-    ctx.restore();
-  }
-
-  window.BubbleArt = { ready, drawBoard, drawItemIcon, drawPortrait: actors.portrait, drawMapThumb };
+  window.BubbleArt = {
+    ready, drawBoard, drawItemIcon, drawPortrait: actors.portrait, drawMapThumb: worlds.drawMapThumb,
+  };
 })();

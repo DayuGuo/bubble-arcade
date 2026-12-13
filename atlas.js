@@ -22,13 +22,12 @@
   // A thumbnail, a stage prefetch and a live game may all request the same
   // sheet. Only a failed request is discarded, so retries reuse completed work.
   const sheets = new Map();
-  const webp = new Set(['cast', 'summer', 'shore', 'badges', 'objects-biomes', 'sea-dragon']);
   function sheet(name) {
     if (!sheets.has(name)) {
       const image = new Image();
       let pending, loaded = false;
       function load() {
-        return pending ??= loadImage('assets/art/' + name + (webp.has(name) ? '.webp' : '.png'), image)
+        return pending ??= loadImage('assets/art/' + name + '.webp', image)
           .then(() => { loaded = true; })
           .catch(error => { pending = null; throw error; });
       }
@@ -36,17 +35,15 @@
     }
     return sheets.get(name);
   }
-  const guardians = ['biome-bosses', 'boss-skills'];
-  const effects = ['adventure-powers', 'tide-effects', 'biome-skills'];
   function required(map, mode) {
     const final = map === 'leviathan';
     const scene = final ? 'reef' : map;
     const names = [scene === 'sakura' ? 'shore' : 'world-' + scene];
     if (scene !== 'sakura') names.push('objects-biomes');
     if (final || mode === 'adventure') {
-      names.push(...effects, final ? 'sea-dragon' : 'biome-creatures');
+      names.push('boss-skills', final ? 'sea-dragon' : 'biome-creatures');
       if (scene === 'reef') names.push('hermit');
-      if (final || scene !== 'reef') names.push(...guardians);
+      if (final || scene !== 'reef') names.push('biome-bosses');
     }
     return names;
   }
@@ -54,9 +51,8 @@
   window.BubbleAssets = {
     sheet, load,
     actors: () => load(window.BubbleEmbeddedArt ?
-      ['cast', 'biome-creatures', 'monsters', 'sea-dragon', 'hermit', ...guardians] : ['cast']),
-    objects: () => load(['summer', 'water', 'objects-shadows',
-      ...(window.BubbleEmbeddedArt ? ['objects-biomes', ...effects] : [])]),
+      ['cast', 'stride', 'biome-creatures', 'monsters', 'sea-dragon', 'hermit', 'biome-bosses'] : ['cast','stride']),
+    objects: () => load(window.BubbleEmbeddedArt ? ['summer','objects-biomes','boss-skills'] : ['summer']),
     ensure: (map, mode) => load(required(map, mode)),
     has: (map, mode) => required(map, mode).every(name => sheet(name).loaded),
   };

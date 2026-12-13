@@ -1,6 +1,6 @@
 # 部署网页版
 
-游戏逻辑在玩家的浏览器里运行。部署只需要提供 HTML、JavaScript、PNG 和 WebP 图片、CSS 样式表和音乐文件。
+游戏逻辑在玩家的浏览器里运行。部署只需要提供 HTML、JavaScript、WebP 图片、CSS 样式表和音乐文件。
 
 ## 更新现有站点
 

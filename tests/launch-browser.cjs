@@ -62,7 +62,7 @@ const engines=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await focus(),'board');
     await press('Escape');await page.locator('#back-lobby').click();
     await page.setViewportSize({width:390,height:844});
-    await page.waitForFunction(()=>{const c=document.getElementById('cover-art');return c.complete&&c.naturalHeight>c.naturalWidth;});
+    await page.waitForFunction(()=>{const c=document.getElementById('cover-art');return c.complete&&c.naturalHeight===c.naturalWidth&&c.naturalWidth>0;});
     assert.deepEqual(errors,[]);
     assert.deepEqual(requests,[]);
     console.log('Offline cover rotation, bubble pop, party preview, dice and keyboard launch passed');

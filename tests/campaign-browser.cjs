@@ -35,7 +35,7 @@ async function verify(browser, touch) {
     await page.locator('#map-open').click();
     assert(await page.locator('#map-gallery canvas').evaluateAll(canvases=>
       canvases.length===10 && canvases.every(c=>c.getContext('2d').getImageData(40,32,1,1).data[3])),
-      'All ten offline previews are painted from the embedded maps');
+      'All ten offline previews are painted from the embedded postcard atlas');
     await page.locator('[data-map="harbor"]').click();
     await page.locator('[data-play-mode="adventure"]').click();
     if (!touch) await page.locator('label:has(input[name="play-humans"][value="2"])').click();

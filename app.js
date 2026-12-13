@@ -200,7 +200,8 @@
       const [name]=maps[key];
       const button=document.createElement('button');
       button.type='button'; button.className='map-tile'; button.dataset.map=key;
-      const art=document.createElement('canvas'); art.width=192; art.height=108; art.setAttribute('aria-hidden','true');
+      const art=document.createElement('canvas'); art.width=320; art.height=180; art.setAttribute('aria-hidden','true');
+      BubbleArt.drawMapThumb(art,key);
       const title=document.createElement('span');title.textContent=name;
       if(key==='leviathan'){
         const detail=document.createElement('small');detail.textContent='直接挑战最终首领';
@@ -211,30 +212,6 @@
       button.addEventListener('click',()=>selectMap(key));
     }
   }
-  let galleryReady=false;
-  async function drawGallery() {
-    if(galleryReady)return;
-    const tiles=[...$('map-gallery').children];
-    if(window.BubbleEmbeddedArt){
-      for(const tile of tiles)BubbleArt.drawMapThumb(tile.firstElementChild,tile.dataset.map);
-      galleryReady=true;
-      return;
-    }
-    const previews=BubbleAssets.sheet('map-previews');
-    try {
-      await previews.load();
-    } catch {
-      // Map names remain actionable, and reopening the chooser retries the previews.
-      $('map-count').textContent='预览暂不可用，仍可选图';
-      return;
-    }
-    for(const [i,tile] of tiles.entries()){
-      const art=tile.firstElementChild, {width:w,height:h}=art;
-      art.getContext('2d').drawImage(previews.image,(i%2)*w,Math.floor(i/2)*h,w,h,0,0,w,h);
-    }
-    galleryReady=true;
-  }
-
   function newGame() {
     const {map,mode,humans,bots}=config;
     const seats = Array.from({length:humans}, (_, i) => i);
@@ -680,7 +657,6 @@
     // Keep setup underneath so closing the chooser restores the caller.
     event.currentTarget.focus({preventScroll:true});
     dialog.showModal();
-    drawGallery();
     dialog.querySelector('.map-tile[aria-pressed="true"]:enabled')?.focus();
   });
   const setup=$('play-setup');

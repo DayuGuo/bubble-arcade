@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-    <meta name="theme-color" content="#10cff5">
+    <meta name="theme-color" content="#fffef9">
     <title>泡泡大作战 · Bubble Arcade</title>
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="match.css">
@@ -12,7 +12,7 @@
   <body>
     <section id="loading-art" class="loading-art" aria-labelledby="loading-title">
       <div class="loading-card">
-        <img id="loading-garden" width="360" height="240" alt="">
+        <img id="loading-garden" width="1681" height="935" alt="">
         <div class="loading-caption">
           <h2 id="loading-title">泡泡大作战</h2>
           <div class="loading-line">
@@ -65,7 +65,7 @@
             <img id="cover-art" alt="" fetchpriority="high" draggable="false">
             <div id="foam" aria-hidden="true"></div>
             <div class="start-menu">
-              <h1><img data-game-logo alt="泡泡大作战 · Bubble Arcade" width="480" height="320" draggable="false"></h1>
+              <h1><img data-game-logo alt="泡泡大作战 · Bubble Arcade" width="1681" height="935" draggable="false"></h1>
               <div class="ready-actions" role="group" aria-label="选择游戏模式">
                 <button data-play-mode="battle" type="button" aria-haspopup="dialog" aria-controls="play-dialog"><canvas aria-hidden="true"></canvas><strong>自由混战</strong></button>
                 <button data-play-mode="teams" type="button" aria-haspopup="dialog" aria-controls="play-dialog"><canvas aria-hidden="true"></canvas><strong>组队 2v2</strong></button>
@@ -74,7 +74,7 @@
             </div>
             <div class="map-dock">
               <button id="map-open" aria-label="切换地图" aria-describedby="arena-title" type="button" aria-haspopup="dialog" aria-controls="map-dialog">
-                <canvas id="map-open-thumb" width="144" height="90" aria-hidden="true"></canvas>
+                <canvas id="map-open-thumb" width="288" height="162" aria-hidden="true"></canvas>
                 <span><small>切换地图</small><b id="lobby-map-name">春日庭院</b></span>
                 <span class="chevron" aria-hidden="true"></span>
               </button>
@@ -201,7 +201,7 @@
         <div>
           <span class="field-label" id="play-map-label">地图</span>
           <button class="map-select" id="play-map-open" type="button" aria-haspopup="dialog" aria-controls="map-dialog">
-            <canvas id="map-thumb" width="144" height="90" aria-hidden="true"></canvas>
+            <canvas id="map-thumb" width="288" height="162" aria-hidden="true"></canvas>
             <span class="map-names"><b id="map-name">春日庭院</b><small id="map-en" lang="en">Spring Courtyard</small></span>
             <span class="chevron" aria-hidden="true"></span>
           </button>

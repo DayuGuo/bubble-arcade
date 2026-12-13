@@ -92,12 +92,8 @@ async function play(browser, url, pair, touch) {
     }
     await card.click();
     const heart = await healingIcon(page,'红心');
-    assert.equal(heart,await page.evaluate(()=>{
-      const icon=document.createElement('canvas');
-      icon.width=icon.height=64;
-      HudArt.draw(icon.getContext('2d'),'heart',0,0,64);
-      return icon.toDataURL();
-    }),'The healing pickup should use the life meter artwork');
+    assert.equal(heart,await hearts.first().evaluate(icon=>icon.toDataURL()),
+      'The healing pickup should use the life meter artwork');
     assert.equal(await page.locator('#inventory [data-item="needle"] b').textContent(),'0');
     await page.locator('[data-close="bag-dialog"]').click();
     await page.locator('body[data-phase="playing"]').waitFor();

@@ -1,12 +1,12 @@
 # 夏日水战 · 美术制作记录
 
-本版使用内置 ImageGen 生成九张原画，保留透明图层，用 FFmpeg 编码成 WebP。下方列出游戏里实际加载的文件和原始生成提示词。角色的落脚点与帧位置由 [actors-art.js](../actors-art.js) 记录，水泡和道具的取图范围见 [object-art.js](../object-art.js)。首页横竖屏各有一幅构图，由 [hero.js](../hero.js) 根据窗口比例选择。
+本版使用内置 ImageGen 生成九张原画，保留透明图层，用 FFmpeg 编码成 WebP。下方是 d006b58 版原图与生成提示词的存档。最新的套色印刷版另见[夏日海岛](island-art.md)。
 
 主画面是四位队员、庭院和通用道具的风格参考。八组主题障碍以[旧版图集](classic-art/objects-biomes.png)为底稿，深潮龙王保留[原版](classic-art/sea-dragon.png)的轮廓和血量阶段。其他八张地图的底图、小怪、地图首领及部分水流和招式特效沿用经典版。地图缩略图与 README 里的道具图从游戏画布导出。
 
 ## 横屏主画面
 
-[breaker.webp](../assets/art/breaker.webp)
+[breaker.webp](classic-art/breaker.webp)
 
 ```text
 Use case: illustration-story
@@ -18,7 +18,7 @@ A powerful curving turquoise wave with stylized white spray sweeps in from lower
 
 ## 竖屏主画面
 
-[breaker-mobile.webp](../assets/art/breaker-mobile.webp)
+[breaker-mobile.webp](classic-art/breaker-mobile.webp)
 
 ```text
 Use case: illustration-story
@@ -28,7 +28,7 @@ Crucial positioning: Red kid's BIG face in TOP RIGHT third, center x=71% y=27%, 
 
 ## 标题字
 
-[wordmark.webp](../assets/art/wordmark.webp)
+[wordmark.webp](classic-art/wordmark.webp)
 
 ```text
 Use case: logo-brand
@@ -37,7 +37,7 @@ Draw an isolated, tight, stunning custom illustrated wordmark/logo for a modern 
 
 ## 四位队员
 
-[cast.webp](../assets/art/cast.webp)
+[cast.webp](classic-art/cast.webp)
 
 ```text
 Use case: stylized-concept
@@ -57,7 +57,7 @@ All figures HUMAN FACES. All four columns align exactly from top to bottom, regu
 
 ## 庭院机关与三种水泡状态
 
-[summer.webp](../assets/art/summer.webp)
+[summer.webp](classic-art/summer.webp)
 
 ```text
 Use case: stylized-concept
@@ -70,7 +70,7 @@ All 9 objects similar scale and independent. Exactly these 9. Transparent backgr
 
 ## 春日庭院
 
-[shore.webp](../assets/art/shore.webp)
+[shore.webp](classic-art/shore.webp)
 
 ```text
 Use case: stylized-concept
@@ -80,7 +80,7 @@ Scene ON THE BORDER ONLY, narrow frame around the whole grass field: continuous 
 
 ## 模式徽章与拾取道具
 
-[badges.webp](../assets/art/badges.webp)
+[badges.webp](classic-art/badges.webp)
 
 ```text
 Use case: stylized-concept
@@ -93,7 +93,7 @@ Clear gaps separating all items, 9 cute icons, all similar scale, perfectly alig
 
 ## 八张地图的主题障碍
 
-[objects-biomes.webp](../assets/art/objects-biomes.webp)
+[objects-biomes.webp](classic-art/objects-biomes.webp)
 
 ```text
 Use case: style-transfer
@@ -107,7 +107,7 @@ IMPORTANT separate pieces. Preserve regular exact 4x4 layout, no overlapping or 
 
 ## 深潮龙王的三种状态
 
-[sea-dragon.webp](../assets/art/sea-dragon.webp)
+[sea-dragon.webp](classic-art/sea-dragon.webp)
 
 ```text
 Use case: style-transfer

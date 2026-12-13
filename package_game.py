@@ -47,9 +47,8 @@ def build():
         js = files[match[1]].decode('utf-8')
         js = re.sub(r'</script', lambda _: r'<\/script', js, flags=re.IGNORECASE)
         if match[1] == 'atlas.js':
-            # The offline chooser can draw directly from the embedded full maps.
             embedded = {name: 'data:image/' + name.split('.')[-1] + ';base64,' + base64.b64encode(files[name]).decode('ascii')
-                        for name in assets if name != 'assets/art/map-previews.png'}
+                        for name in assets}
             js = 'window.BubbleEmbeddedArt=' + json.dumps(embedded, separators=(',', ':')) + ';\n' + js
         if match[1] == 'music.js':
             embedded = {Path(name).stem: 'data:audio/mpeg;base64,' + base64.b64encode(files[name]).decode('ascii')

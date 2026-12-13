@@ -6,9 +6,10 @@
   const TILE = 64;
   const PROJECTED_HEIGHT = 54;
   const narrowPortrait = window.matchMedia?.('(max-width:580px) and (orientation:portrait)');
+  const wide = window.matchMedia?.('(min-width:880px) and (min-height:540px) and (min-aspect-ratio:6/5)');
   const scenes = window.BubbleAdventure?.mapIds || ['sakura'];
   const assets = window.BubbleAssets;
-  const core = ['shore'];
+  const core = ['shore', 'map-previews'];
   if (window.BubbleEmbeddedArt) core.push(...scenes.slice(1).map(name => 'world-' + name));
   const ready = assets?.load(core);
   // Keep one full-size backing canvas for the active arena.
@@ -23,7 +24,7 @@
     const fieldHeight = (rows - 2) * PROJECTED_HEIGHT;
     return {
       map, columns, rows, width:176 + fieldWidth + 144, height:128 + fieldHeight + 70,
-      left:176 - TILE, top:128 - PROJECTED_HEIGHT, tileWidth:TILE, tileHeight:PROJECTED_HEIGHT,
+      left:(wide?.matches ? 124 : 176) - TILE, top:(wide?.matches ? 100 : 128) - PROJECTED_HEIGHT, tileWidth:TILE, tileHeight:PROJECTED_HEIGHT,
     };
   }
 
@@ -66,137 +67,52 @@
     return containsDefeat(expanded) ? expanded : frame(defeated);
   }
 
-  // Stretch the festival lawn independently of its four borders and corners.
-  // The inner edge of the paving always lands on the first/last playable cell.
-  function paintShore(ctx, field, plate) {
-    const {width, height, left, top, columns, rows, tileWidth:tw, tileHeight:th} = field;
-    const x0 = left + tw, y0 = top + th;
-    const w = (columns - 2) * tw, h = (rows - 2) * th;
-    // Crop the outer embankment to keep the stone lanterns in proportion.
-    const sx = [0, 186, 1350, 1536], sy = [0, 187, 870, 968];
-    const dx = [0, x0, x0 + w, width], dy = [0, y0, y0 + h, height];
-    ctx.imageSmoothingEnabled = true;
-    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
-      ctx.drawImage(plate, sx[i], sy[j], sx[i+1] - sx[i], sy[j+1] - sy[j],
-        dx[i], dy[j], dx[i+1] - dx[i], dy[j+1] - dy[j]);
-    }
-    // Cool the sunlit grass, keeping its painted flowers and leaf shadows.
-    ctx.fillStyle = 'rgba(18,184,212,.30)';
-    ctx.fillRect(x0, y0, w, h);
-  }
-
-  function shadeGrid(ctx, {left, top, columns, rows, tileWidth:tw, tileHeight:th}) {
-    for (let j = 0; j < rows - 2; j++) for (let i = 0; i < columns - 2; i++) {
-      const x = left + (i+1) * tw, y = top + (j+1) * th;
-      ctx.fillStyle = (i+j) % 2 ? 'rgba(16,125,112,.11)' : 'rgba(255,255,224,.07)';
-      ctx.fillRect(x, y, tw, th);
-      ctx.fillStyle = 'rgba(35,101,58,.16)';
-      ctx.fillRect(x, y, tw, 1);
-      ctx.fillRect(x, y + 1, 1, th - 1);
-    }
-  }
-
-  // Extend the shores with small samples of wall, foliage and water. Keep the
-  // bridge, temple, lanterns and corner trees at their original pixel density.
-  function borderSpans(native, size, near, far, first, second, sample) {
-    const spans = [];
-    let dest = 0;
-    function strip(src, length, interior, drawn = length, flip = false) {
-      spans.push({src, length, dest, drawn, interior, flip});
-      dest += drawn;
-    }
-    strip(0, near, false);
-    if (size < native) {
-      strip(near, native-near-far, true, size-near-far);
-    } else {
-      let prev = near;
-      const extra = size - native;
-      for (const [at, add] of [[first, Math.floor(extra/2)], [second, Math.ceil(extra/2)]]) {
-        strip(prev, at-prev, true);
-        if (add) {
-          const patch = Math.min(sample, Math.ceil(add/2));
-          strip(at-patch, patch, true, Math.floor(add/2), true);
-          strip(at-patch, patch, true, Math.ceil(add/2));
-        }
-        prev = at;
-      }
-      strip(prev, native-far-prev, true);
-    }
-    strip(native-far, far, false);
-    return spans;
-  }
-
-  function paintPerimeter(ctx, camera, plate) {
-    const nativeWidth = 1152;
-    const sourceScale = 2/3;
-    if (camera.width === nativeWidth && camera.height === 684) {
-      ctx.drawImage(plate, 0, 0, nativeWidth*sourceScale, 684*sourceScale, 0, 0, nativeWidth, 684);
-      return;
-    }
-    const xs = borderSpans(nativeWidth, camera.width, 176,144, 391,nativeWidth-265,96);
-    const ys = borderSpans(684, camera.height, 128,70, 339,554,32);
-    ctx.save();
-    for (const y of ys) for (const x of xs) {
-      if (x.interior && y.interior) continue;
-      ctx.setTransform(x.flip ? -1 : 1, 0, 0, y.flip ? -1 : 1,
-        x.dest + (x.flip ? x.drawn : 0), y.dest + (y.flip ? y.drawn : 0));
-      ctx.drawImage(plate, x.src*sourceScale,y.src*sourceScale,x.length*sourceScale,y.length*sourceScale,
-        0,0,x.drawn,y.drawn);
-    }
-    ctx.restore();
-  }
-
-  function sceneCanvas(camera) {
-    const {map, columns, rows, width, height, tileWidth, tileHeight} = camera;
-    const key = map + '/' + columns + '/' + rows;
+  // Register the printed white keyline to the edges of the playable grid.
+  // Only the middle spans grow when an adventure adds more rows and columns.
+  function sceneCanvas(field, density) {
+    const {map, columns, rows, width, height, left, top, tileWidth:tw, tileHeight:th} = field;
+    const key = [map, columns, rows, left, top, density].join('/');
     if (backdropKey === key) return backdrop;
-    const main = map === 'sakura';
-    const sheet = assets.sheet(main ? 'shore' : 'world-' + map);
+    const sheet = assets.sheet(map === 'sakura' ? 'shore' : 'world-' + map);
     if (!sheet.loaded) return null;
     const canvas = backdrop || (backdrop = document.createElement('canvas'));
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
+    canvas.width = width * density;
+    canvas.height = height * density;
     const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, width, height);
-    if (main) {
-      paintShore(ctx, camera, sheet.image);
-    } else {
-      // The painted ground below the perimeter has its own dark rim. Scale
-      // it once so larger adventure arenas never repeat the rim mid-field.
-      // Bleed one pixel under the left wall for WebKit's 1.5x rounding.
-      ctx.imageSmoothingEnabled = true;
-      const w = (columns-2) * tileWidth, h = (rows-2) * tileHeight;
-      ctx.drawImage(sheet.image, 0,456, 13*TILE,9*TILE, 175,128,w+1,h);
-      paintPerimeter(ctx, camera, sheet.image);
+    ctx.scale(density, density);
+    ctx.imageSmoothingQuality = 'high';
+    const sx = [0,159,map === 'market' ? 1218 : 1242,1536], sy = [0,145,875,1024];
+    const dx = [0,left+tw,left+(columns-1)*tw,width];
+    const dy = [0,top+th,top+(rows-1)*th,height];
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+      ctx.drawImage(sheet.image, sx[i], sy[j], sx[i+1] - sx[i], sy[j+1] - sy[j],
+        dx[i], dy[j], dx[i+1] - dx[i], dy[j+1] - dy[j]);
     }
-    shadeGrid(ctx,camera);
+    for (let j = 1; j < rows-1; j++) for (let i = 1; i < columns-1; i++) {
+      const x = left+i*tw, y = top+j*th;
+      ctx.fillStyle = (i+j)%2 ? '#007aa015' : '#ffffec23';
+      ctx.fillRect(x,y,tw,th);
+      ctx.fillStyle = '#10395814';
+      ctx.fillRect(x,y,tw,1);
+      ctx.fillRect(x,y+1,1,th-1);
+    }
     backdropKey = key;
     return canvas;
   }
 
-  function drawBackground(ctx, game, camera = layout(game)) {
-    const landscape = sceneCanvas(camera);
-    if (landscape) ctx.drawImage(landscape, 0, 0);
+  function drawBackground(ctx, game, camera = layout(game), density = 1) {
+    const landscape = sceneCanvas(camera,density);
+    if (landscape) ctx.drawImage(landscape,0,0,camera.width,camera.height);
   }
 
-  // The thumbnails show a distinctive landmark rather than reducing a full
-  // battlefield to a few grass pixels. Coordinates are in scene pixels.
-  const landmarks = {
-    sakura:[328,0,400,200], harbor:[0,0,405,200], garden:[175,0,610,174],
-    market:[0,25,360,222], reef:[0,0,399,178], snow:[105,0,525,175],
-    ruins:[0,0,400,233], orchard:[0,0,390,204], lava:[159,0,458,172],
-    leviathan:[486,505,216,122],
-  };
   function drawMapThumb(canvas, key) {
-    if (!canvas) return;
-    const camera = layout(key === 'leviathan' ? 'reef' : key), painted = sceneCanvas(camera);
-    if (!painted) return;
-    const [x,y,w,h] = landmarks[key] || landmarks[camera.map];
+    const sheet = assets.sheet('map-previews');
+    if (!canvas || !sheet.loaded) return;
+    const n = key === 'leviathan' ? scenes.length : scenes.indexOf(key);
+    const w = sheet.image.naturalWidth/2, h = sheet.image.naturalHeight/5;
     const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = camera.map === 'sakura';
-    const ratio = canvas.width / canvas.height;
-    const sw = Math.min(w, h * ratio), sh = sw / ratio;
-    ctx.drawImage(painted, x+(w-sw)/2, y+(h-sh)/2, sw, sh, 0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(sheet.image,(n%2)*w,Math.floor(n/2)*h,w,h,0,0,canvas.width,canvas.height);
   }
 
   window.WorldArt = {ready,layout,adventureView,drawBackground,drawMapThumb};

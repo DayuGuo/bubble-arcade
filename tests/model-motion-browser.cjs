@@ -21,11 +21,11 @@ async function prepare(page, origin) {
     const board=document.getElementById('board');
     const context=board.getContext('2d');
     const drawImage=context.drawImage.bind(context), prop=BubbleObjects.prop, draw=BubbleArt.drawBoard;
-    const cast=BubbleAssets.sheet('cast').image;
+    const cast=['cast','stride'].map(name=>BubbleAssets.sheet(name).image);
     let calls=[];
     context.drawImage=(image,...parts)=>{
-      if (image===cast) {
-        calls.push({name:'actor',parts,transform:context.getTransform()});
+      if (cast.includes(image)) {
+        calls.push({name:'actor',image,parts,transform:context.getTransform()});
       }
       return drawImage(image,...parts);
     };
@@ -57,7 +57,7 @@ async function prepare(page, origin) {
       const ctx=sample.getContext('2d');ctx.imageSmoothingQuality='medium';
       for(const call of calls)if(call.name==='actor'){
         ctx.setTransform(call.transform);
-        ctx.drawImage(cast,...call.parts);
+        ctx.drawImage(call.image,...call.parts);
       }
       const pixels=ctx.getImageData(0,0,sample.width,sample.height).data;
       let left=sample.width,top=sample.height,right=0,bottom=0;
@@ -66,7 +66,7 @@ async function prepare(page, origin) {
         left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x+1);bottom=y+1;
       }
       if(!bottom)throw Error('Player is missing from the field');
-      return {...p,box:[left,top,right-left,bottom-top],shell:shell?.box??null,bootBottom:bottom,
+      return {...p,box:[left,top,right-left,bottom-top],shell:shell?.box??null,bootBottom:bottom*layout.height/board.height,
         wallTop:Math.round(layout.top+tileY*layout.tileHeight),
         actorIndex,layerIndex};
     };

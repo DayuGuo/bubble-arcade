@@ -112,7 +112,7 @@ The THREE images depict the SAME character and same pose with near-identical pro
 
 ## 八张地图的小首领
 
-内置 ImageGen 以小怪图集和深潮龙王图集为风格参考，为每位首领生成独立的透明双帧图。前一帧用于追击和出招，后一帧用于收招后的破绽。两帧以同一比例缩放，对齐脚底，再打包进 [首领图集](../assets/art/biome-bosses.png)。每格 128×128 像素，前两行是备战，后两行是疲态。
+内置 ImageGen 以小怪图集和深潮龙王图集为风格参考，为每位首领生成独立的透明双帧图。前一帧用于追击和出招，后一帧用于收招后的破绽。两帧以同一比例缩放，对齐脚底，再打包进 [首领图集](classic-art/biome-bosses.png)。每格 128×128 像素，前两行是备战，后两行是疲态。
 
 以下是八次生成共用的提示词。每次将 `{name}` 与 `{description}` 替换为表中对应的英文原文。
 
@@ -132,4 +132,4 @@ Layout exactly TWO equal square cells side by side (landscape 2:1). Each cell co
 | 桃核野猪 | Peach Pit Boar | An orchard wild BOAR, mahogany fur cushions, two little cream tusks and broad peach-pink snout, low chunky silhouette. Blush-peach and rust brushed bristles on its back arranged as the unmistakable cleft of a ripe peach, one big orchard leaf curling over its crest. LEFT frame paws at the ground ready to rush; RIGHT frame skids to a stop with haunches seated and forehooves stretched ahead, ears and leafy peach crest drooped. |
 | 炉心蝾螈 | Forgeheart Salamander | A stocky low black-violet volcanic SALAMANDER with four short splayed limbs, broad blunt head and a stubby thick curled tail, clearly a salamander and NOT a dragon. A few broad smooth obsidian armor plates across its back with glowing orange-red gaps and bright warm amber forge-heart throat. No smoke/fire particle trails. LEFT frame proud raised head, heated seams glowing; RIGHT belly-down fatigued after discharging its heat, plates gaped apart, glowing amber throat and chest exposed, heavy-lidded eyes. |
 
-[首领招式图集](../assets/art/boss-skills.png) 也由内置 ImageGen 生成。4×4 格透明 PNG 为每位首领配备贴地预警和命中两帧。八种图案依次是樱瓣旋风、锚链浪、铃兰水花、太鼓震纹、碎冰、符石裂纹、桃核飞溅和炉火。
+[首领招式图集](classic-art/boss-skills.png) 也由内置 ImageGen 生成。4×4 格透明 PNG 为每位首领配备贴地预警和命中两帧。八种图案依次是樱瓣旋风、锚链浪、铃兰水花、太鼓震纹、碎冰、符石裂纹、桃核飞溅和炉火。

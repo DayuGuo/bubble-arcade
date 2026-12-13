@@ -2,8 +2,7 @@
 (() => {
   'use strict';
   const {sheet} = window.BubbleAssets;
-  const badge = sheet('badges'), emotes=sheet('hud-icons');
-  const cells = { home:6, away:7, wave:9, cheer:11, gg:0, logo:7, cup:11 };
+  const badge = sheet('badges');
   const ink='#102849';
   const glyphs = {
     volume: 'M3 9H7L12 5V19L7 15H3ZM16 8.5Q19 12 16 15.5M19 5Q25 12 19 19',
@@ -30,7 +29,7 @@
     try {await cover.decode();}
     catch(error){if(cover.src!==url)return coverReady();throw error;}
   }
-  const ready = Promise.all([emotes.load(),badge.load(), coverReady()]);
+  const ready = Promise.all([badge.load(),coverReady()]);
 
   function countdown(canvas, cue) {
     canvas.width=704; canvas.height=396;
@@ -44,17 +43,49 @@
     ctx.fillStyle='#ff8321';ctx.fillText(cue,0,130,578);
     ctx.fillStyle='#ffdf31';ctx.fillText(cue,0,115,578);
   }
+  // A droplet for each team, and three hand-drawn reactions. These paths
+  // also scale to the large, floating reactions on the title screen.
+  const droplet = new Path2D('M24 3C19 10 6 18 6 29C6 51 42 51 42 29C42 18 29 10 24 3Z');
+  const star = new Path2D('M21 6Q24 0 27 6L32 15L42 16Q48 17 43 22L36 29L38 40Q39 46 33 43L24 38L15 43Q9 46 10 40L12 29L5 22Q0 17 6 16L16 15Z');
+  const highFive = new Path2D('M12 31L6 21Q4 14 10 17L15 22L10 10Q9 5 15 7L21 18L18 6Q18 1 23 4L27 17L27 7Q29 2 33 7L34 20L37 14Q40 10 43 16L39 31C35 44 19 46 12 31Z');
+  const speech = new Path2D('M12 5H36Q44 5 44 14V29Q44 37 36 37H22L14 44V37H12Q4 37 4 29V14Q4 5 12 5Z');
+  const face = new Path2D('M18 24V27M30 24V27M21 31Q24 34 27 31');
+  const dance = new Path2D('M16 24L20 21L16 18M32 24L28 21L32 18M21 27Q24 30 27 27');
+  const blush = new Path2D('M13 30H15M33 30H35');
+  const palm = new Path2D('M18 25Q28 20 32 25M5 31L8 36M36 3L40 6');
+  const sparkle = new Path2D('M13 21L14 19M17 16L18 15');
   function draw(ctx, name, x, y, width, height = width) {
     if(name==='heart'){
+      ctx.save();
+      ctx.imageSmoothingQuality = 'high';
       window.BubbleObjects.drawBadge(ctx,8,x,y,width);
+      ctx.restore();
       return;
     }
-    const index = cells[name];
-    if(index === undefined)return;
-    ctx.drawImage(emotes.image, index%6*96, Math.floor(index/6)*96,96,96,
-      Math.round(x),Math.round(y),width,height);
+    ctx.save();
+    ctx.translate(x,y);ctx.scale(width/48,height/48);
+    ctx.lineJoin=ctx.lineCap='round';
+    const shape = name==='wave' ? highFive : name==='gg' ? speech :
+      name==='cheer' || name==='cup' ? star : droplet;
+    ctx.lineWidth=5;
+    ctx.strokeStyle='#fff';ctx.stroke(shape);
+    ctx.fillStyle=shape===droplet ? (name==='home' ? '#ff7463' : '#49daff') :
+      shape===speech ? '#fff' : '#ffdc4c';
+    ctx.fill(shape);
+    ctx.strokeStyle=ink;ctx.lineWidth=2.4;
+    ctx.stroke(shape);
+    ctx.stroke(shape===highFive ? palm : shape===speech ? dance : face);
+    if(shape===droplet) {
+      ctx.strokeStyle='#fff';ctx.stroke(sparkle);
+      ctx.strokeStyle=name==='home' ? '#bb2746' : '#087abc';ctx.stroke(blush);
+    }
+    ctx.restore();
   }
   function icon(canvas, name) {
+    if (name==='cup' && document.body.dataset.mode==='adventure') {
+      window.BubbleObjects.drawPowerIcon(canvas,'trophy');
+      return;
+    }
     canvas.width = canvas.height = 96;
     const ctx=canvas.getContext('2d');
     if(!glyphs[name] && name!=='clock'){draw(ctx,name,0,0,96);return;}
