@@ -2,7 +2,15 @@
 
 游戏逻辑在玩家的浏览器里运行。部署只需要提供 HTML、JavaScript、WebP 图片、CSS 样式表和音乐文件。
 
-## 更新现有站点
+## GitHub Pages 自动更新
+
+推送到 `main` 后，[Browser game](https://github.com/DayuGuo/bubble-arcade/actions/workflows/web.yml) 会打包游戏并运行单元测试和浏览器测试。全部通过后，工作流只发布 `bubble-arcade-web.zip` 解压出的静态文件。拉取请求只运行测试。需要手动重发时，在工作流页面选择 **Run workflow** 和 `main`。
+
+在仓库的 **Settings → Pages** 中选择 **GitHub Actions**，将自定义域名设为 `bubble-arcade.anotherdayu.com`。先在 GitHub 保存域名，再把 Cloudflare 中的 `bubble-arcade` 记录改为 CNAME，目标填 `dayuguo.github.io`，选择 **DNS only** 和自动 TTL。证书就绪后在 Pages 开启 **Enforce HTTPS**。后续更新无需修改 DNS。
+
+如需回到上一版，可在 `main` 上撤销出问题的提交并重新推送。若要切回 VPS，先恢复原 DNS 记录并验证旧站可用，再解除 Pages 的域名绑定。
+
+## 使用 VPS 自行部署
 
 如果现有 VPS 使用本仓库的 Dockerfile，在仓库目录运行以下命令，然后用新镜像重新创建原来的容器，沿用原来的端口映射和反向代理设置。
 
