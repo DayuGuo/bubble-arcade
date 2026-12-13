@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   const worlds = window.WorldArt, actors = window.ActorArt, objects = window.BubbleObjects;
+  const fx = window.SplashFx;
   const ready = Promise.all([worlds.ready, actors.ready, objects.ready, window.HudArt.ready]);
   // Authored flower beds frame the lanes; all three materials use the same
   // breakable-cover rule. Ordinary crates occupy the remaining cover tiles.
@@ -32,6 +33,7 @@
     if (!p.alive) ctx.globalAlpha = Math.min(1, p.actionTime * 3);
     else if (motion && p.immune && !p.trapped) ctx.globalAlpha = Math.floor(time * 7) % 2 ? 0.73 : 1;
     objects.actorShadow(ctx, p.id, x, feet, 61);
+    if (motion) fx?.wake(ctx, p, x, feet, time);
     actors.draw(ctx, p.id, direction, stride, pose, x - 36, feet - 91, 72, 92);
     ctx.restore();
     if (p.trapped || p.shield > 0) {
@@ -186,9 +188,12 @@
       const fraction = motion ? Math.min(1, Math.max(0, motion.remaining / motion.duration)) : 0;
       const x = motion ? motion.toX + (motion.fromX - motion.toX) * fraction : bomb.x;
       const y = motion ? motion.toY + (motion.fromY - motion.toY) * fraction : bomb.y;
-      objectsByRow.push({ y: y + 0.5, draw: () =>
-        objects.bubble(ctx, bomb, X(x + 0.5) - 28, Y(y + 0.92) - 56, 56, time, options.reducedMotion,
-          dropLift(bomb, game.stats.elapsed, options.reducedMotion)) });
+      objectsByRow.push({ y: y + 0.5, draw: () => {
+        const cx = X(x + 0.5), cy = Y(y + 0.92) - 28;
+        objects.bubble(ctx, bomb, cx - 28, cy - 28, 56, time, options.reducedMotion,
+          dropLift(bomb, game.stats.elapsed, options.reducedMotion));
+        if (!options.reducedMotion) fx?.fuse(ctx, bomb, cx, cy);
+      } });
     }
     const dragon = game.monsters?.find(m => m.kind === 'leviathan');
     for (const p of game.players) {
@@ -234,6 +239,7 @@
     for (const blast of game.blasts) {
       objectsByRow.push({ y: blast.y + 0.42, draw: () => {
         objects.blast(ctx, blast, X(blast.x), Y(blast.y), tw, th, time);
+        if (!options.reducedMotion) fx?.blast(ctx, blast, X(blast.x), Y(blast.y), tw, th);
         if (['crate','push'].includes(propFor(blast.broken, blast.x, blast.y, game.map, view))) {
           ctx.save();
           ctx.globalAlpha = Math.min(1, blast.ttl * 6);
@@ -245,6 +251,9 @@
     }
     objectsByRow.sort((a,b) => a.y - b.y);
     for (const layer of objectsByRow) layer.draw();
+    for (const p of game.players) {
+      fx?.pickup(ctx, p, X(p.x), Y(p.y + window.BubbleGame.PLAYER_RADIUS), game, options);
+    }
     // The center of a targeted attack must survive both character and splash occlusion.
     for (const draw of lockedTiles) draw();
     // The gauge remains legible when a tile of cover stands in front of the boss.

@@ -70,29 +70,28 @@ async function checkFileRetry(browser, origin, file, message) {
 
 async function checkDeferredArt(browser, origin) {
   const page = await browser.newPage({viewport:{width:1100,height:680}});
-  const png = [];
+  const art = [];
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => {
     const {pathname} = new URL(request.url());
-    if (pathname.endsWith('.png')) png.push(pathname.split('/').pop());
+    if (/\.(png|webp)$/.test(pathname)) art.push(pathname.split('/').pop());
   });
-  const core = ['actors', 'hud-action', 'hud-countdown', 'hud-dpad', 'hud-icons',
-    'hud-logo', 'hud-panels', 'hud-system', 'loading-garden', 'objects', 'objects-shadows',
-    'water', 'world-decor', 'world-grass', 'world-sakura'].map(name => name + '.png');
+  const core = ['hud-icons.png','objects-shadows.png','water.png','wordmark.webp',
+    'cast.webp','badges.webp','summer.webp','shore.webp','breaker.webp'];
   try {
-    for (const file of ['world-harbor', 'sea-dragon']) {
-      await page.route('**/assets/art/' + file + '.png*', route =>
+    for (const file of ['world-harbor.png', 'sea-dragon.webp']) {
+      await page.route('**/assets/art/' + file + '*', route =>
         route.fulfill({status:503, contentType:'text/plain', body:'Unavailable'}), {times:1});
     }
     await page.goto(origin);
     await page.locator('#loading-art').waitFor({state:'hidden'});
-    assert.deepEqual([...new Set(png)].sort(), core.sort(), 'Only default art should load at startup');
+    assert.deepEqual([...new Set(art)].sort(), core.sort(), 'Only default art should load at startup');
     await page.locator('#map-open').click();
     const gallery = page.locator('#map-dialog');
     await gallery.waitFor();
     await page.waitForFunction(() => BubbleAssets.sheet('map-previews').loaded);
-    assert.deepEqual([...new Set(png)].sort(), [...core,'map-previews.png'].sort());
+    assert.deepEqual([...new Set(art)].sort(), [...core,'map-previews.png'].sort());
     await gallery.locator('[data-map="harbor"]').click();
     const retry = page.locator('#asset-retry');
     await retry.waitFor({state:'visible'});
@@ -100,9 +99,9 @@ async function checkDeferredArt(browser, origin) {
     await retry.click();
     await gallery.waitFor({state:'hidden'});
     await page.waitForFunction(() => document.getElementById('map-name').textContent === '海风码头');
-    assert.equal(png.filter(name => name === 'world-harbor.png').length, 2);
-    assert.equal(png.filter(name => name === 'objects-biomes.png').length, 1);
-    assert(!png.includes('sea-dragon.png'));
+    assert.equal(art.filter(name => name === 'world-harbor.png').length, 2);
+    assert.equal(art.filter(name => name === 'objects-biomes.webp').length, 1);
+    assert(!art.includes('sea-dragon.webp'));
     await page.locator('#map-open').click();
     await gallery.locator('[data-map="leviathan"]').click();
     await retry.waitFor({state:'visible'});
@@ -112,7 +111,7 @@ async function checkDeferredArt(browser, origin) {
     await page.locator('[data-play-mode="battle"]').click();
     await page.locator('#play-start').click();
     await page.waitForFunction(() => document.body.dataset.phase === 'playing');
-    assert.equal(png.filter(name => name === 'sea-dragon.png').length, 1);
+    assert.equal(art.filter(name => name === 'sea-dragon.webp').length, 1);
     assert.deepEqual(errors, []);
   } finally { await page.close(); }
 }
@@ -159,7 +158,7 @@ async function checkStageRetry(browser, origin) {
     await page.locator('#power-dialog [data-power="echo"]').click();
     assert.deepEqual(await page.evaluate(() => [round.map, round.adventure.wave, round.players[0].powers]),
       ['harbor', 2, ['echo']]);
-    assert(!png.has('sea-dragon.png') && !png.has('monsters.png'));
+    assert(!png.has('sea-dragon.webp') && !png.has('monsters.png'));
   } finally { await page.close(); }
 }
 
@@ -170,9 +169,9 @@ async function run() {
     await once(server, 'listening');
     const origin = 'http://127.0.0.1:' + server.address().port;
     browser = await browsers[process.argv[2] || 'chromium'].launch();
-    await check(browser, origin, {width:1100,height:680}, 'actors.png', '角色');
-    await check(browser, origin, {width:390,height:844}, 'hud-dpad.png', '界面');
-    await checkFileRetry(browser, origin, 'style.css', /样式/);
+    await check(browser, origin, {width:1100,height:680}, 'cast.webp', '角色');
+    await check(browser, origin, {width:390,height:844}, 'breaker-mobile.webp', '界面');
+    for(const file of ['style.css','match.css','splash.css'])await checkFileRetry(browser, origin, file, /样式/);
     await checkFileRetry(browser, origin, 'app.js', /程序/);
     await checkDeferredArt(browser, origin);
     await checkStageRetry(browser, origin);

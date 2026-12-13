@@ -1,4 +1,6 @@
-# 春日庭院 · 实机美术校对
+# 经典版春日庭院 · 实机美术校对
+
+经典版双人冒险实战可查看[深潮龙王](dragon-battle.webp)、[海风码头增援](harbor-escort-duo.webp)及[选图入口](adventure-map-picker.webp)。夏日水战的素材另见[制作记录](summer-art.md)。
 
 v1.8.1 将触屏放泡键、暂停和右上角工具改为与十字键同色的掌机按键。右手圆键平时显示双气泡，持针受困时显示针筒。图中两种状态取自手机尺寸的 WebKit 练习局。[放泡与自救画面对照](https://github.com/DayuGuo/bubble-arcade/releases/download/v1.8.1/phone-controls.webp)
 
@@ -34,12 +36,12 @@ v1.6.0 修正了两名玩家从不同方向靠近滑动箱时可能穿入箱体�
 
 | 模块 | PNG 与规格 | 帧或变体 |
 | --- | --- | --- |
-| 角色 | [actors.png](../assets/art/actors.png)，1152 × 384 | 4 名角色，每人 16 格。含四向站立与步态、眨眼、放泡、受困、救援、落败和庆祝，可复用的步态格参与循环 |
-| 场景与地面 | [庭院](../assets/art/world-sakura.png)，1024 × 684；[草地](../assets/art/world-grass.png)，704 × 576 | 11 × 9 块草皮。另八张主题地图各有场景与地面图集 |
-| 独立装饰 | [world-decor.png](../assets/art/world-decor.png)，512 × 279 | 木桥、招财猫、两盏灯笼与左下樱枝分别绘制。建筑、水渠和其余大树冠在静态外围景片中 |
-| 障碍与道具 | [objects.png](../assets/art/objects.png)，单格 128 × 128；[主题障碍](../assets/art/objects-biomes.png) | 石块、两类木箱、花丛、碎木及五种道具。「+1」容量徽章在地图和道具栏共用同一张像素原画。八个其他主题另有各自的固定与可破坏障碍 |
+| 角色 | [actors.png](classic-art/actors.png)，1152 × 384 | 4 名角色，每人 16 格。含四向站立与步态、眨眼、放泡、受困、救援、落败和庆祝，可复用的步态格参与循环 |
+| 场景与地面 | [庭院](classic-art/world-sakura.png)，1024 × 684；[草地](classic-art/world-grass.png)，704 × 576 | 11 × 9 块草皮。另八张主题地图各有场景与地面图集 |
+| 独立装饰 | [world-decor.png](classic-art/world-decor.png)，512 × 279 | 木桥、招财猫、两盏灯笼与左下樱枝分别绘制。建筑、水渠和其余大树冠在静态外围景片中 |
+| 障碍与道具 | [objects.png](classic-art/objects.png)，单格 128 × 128；[主题障碍](classic-art/objects-biomes.png) | 石块、两类木箱、花丛、碎木及五种道具。「+1」容量徽章在地图和道具栏共用同一张像素原画。八个其他主题另有各自的固定与可破坏障碍 |
 | 水泡与水流 | [water.png](../assets/art/water.png)，单格 128 × 128 | 水泡呼吸、临爆预警、受困泡壳，以及水柱交汇、直段、端部和消散 |
-| 屏上界面 | [游戏图标](../assets/art/hud-icons.png)、[系统按键](../assets/art/hud-system.png)、[底板](../assets/art/hud-panels.png)、[标识](../assets/art/hud-logo.png) | 系统按键使用灰阶像素符号，实时数值单独排字 |
-| 触屏操作 | [方向十字键](../assets/art/hud-dpad.png)、[放水泡和自救针](../assets/art/hud-action.png) | 两侧采用相同的炭灰掌机按键配色，动作键随角色状态切换图案和文字 |
+| 屏上界面 | [游戏图标](../assets/art/hud-icons.png)、[系统按键](classic-art/hud-system.png)、[底板](classic-art/hud-panels.png)、[标识](classic-art/hud-logo.png) | 系统按键使用灰阶像素符号，实时数值单独排字 |
+| 触屏操作 | [方向十字键](classic-art/hud-dpad.png)、[放水泡和自救针](classic-art/hud-action.png) | 两侧采用相同的炭灰掌机按键配色，动作键随角色状态切换图案和文字 |
 
 美术使用内置 ImageGen 生成，再裁切、配准、整理透明边缘并打包。颜色校对、最近邻采样和对局截图针对浏览器内的最终尺寸进行。[生成提示词](art-prompts.md)

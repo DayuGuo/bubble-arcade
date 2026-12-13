@@ -30,9 +30,10 @@ def build():
     if not styles or not scripts:
         raise ValueError('index.html must link stylesheets and scripts')
 
-    assets = [path.relative_to(ROOT).as_posix() for path in sorted((ROOT / 'assets/art').glob('*.png'))]
+    assets = [path.relative_to(ROOT).as_posix() for path in sorted((ROOT / 'assets/art').iterdir())
+              if path.suffix in ('.png', '.webp')]
     if not assets:
-        raise ValueError('No PNG sprite atlases found')
+        raise ValueError('No artwork found')
     music = ['assets/music/garden.mp3', 'assets/music/rush.mp3']
     # Both distributions and their cache keys use the same byte snapshot.
     files = {name: (ROOT / name).read_bytes() for name in
@@ -47,7 +48,7 @@ def build():
         js = re.sub(r'</script', lambda _: r'<\/script', js, flags=re.IGNORECASE)
         if match[1] == 'atlas.js':
             # The offline chooser can draw directly from the embedded full maps.
-            embedded = {name: 'data:image/png;base64,' + base64.b64encode(files[name]).decode('ascii')
+            embedded = {name: 'data:image/' + name.split('.')[-1] + ';base64,' + base64.b64encode(files[name]).decode('ascii')
                         for name in assets if name != 'assets/art/map-previews.png'}
             js = 'window.BubbleEmbeddedArt=' + json.dumps(embedded, separators=(',', ':')) + ';\n' + js
         if match[1] == 'music.js':

@@ -2,10 +2,10 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
-const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const engines = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
 async function run() {
-  const browser = await chromium.launch();
+  const browser = await engines[process.argv[2] || 'chromium'].launch();
   try {
     const page = await browser.newPage({offline:true,viewport:{width:390,height:844},isMobile:true,hasTouch:true});
     const seatNames=['卷卷','一一','泡泡','嘿嘿'];
@@ -22,7 +22,8 @@ async function run() {
       window.requestAnimationFrame = callback => { window.advanceGameFrame = callback; return 1; };
     });
     await page.goto(pathToFileURL(path.resolve(__dirname, '../泡泡大作战.html')).href);
-    await page.waitForFunction(() => document.getElementById('loading-art').hidden);
+    // The simulated game clock above does not run until a match starts.
+    await page.locator('#loading-art').waitFor({state:'hidden'});
     const toolbarIcons=await page.locator('.system-buttons .system-btn canvas').evaluateAll(canvases=>
       canvases.map(canvas=>{
         const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
@@ -58,7 +59,7 @@ async function run() {
     assert(await action.evaluate(async el=>{
       const image=new Image();
       image.src=getComputedStyle(el).backgroundImage.slice(5,-2);
-      if(!image.src.startsWith('data:image/png;'))return false;
+      if(!image.src.startsWith('data:image/svg+xml,'))return false;
       await image.decode();
       return image.naturalWidth>0;
     }), 'The offline action artwork is embedded and decodes');

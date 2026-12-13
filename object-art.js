@@ -1,5 +1,4 @@
-// Painted garden objects and directional water. A sheet cell is 128 texture pixels;
-// the game places the artwork on 64px logical tiles and HUDs of any size.
+// Illustrated props, pickups and directional water on the same 64px ground grid.
 (() => {
   'use strict';
   const CELL = 128;
@@ -9,7 +8,7 @@
   const sheet = window.BubbleAssets?.sheet || (name => ({
     image: Object.assign(new Image(), {src:'assets/art/' + name + '.png'}),
   }));
-  const objects = sheet('objects'), biomes = sheet('objects-biomes');
+  const summer=sheet('summer'), stickers=sheet('badges'), biomes = sheet('objects-biomes');
   const water = sheet('water'), shadows = sheet('objects-shadows');
   const powers = sheet('adventure-powers'), tide = sheet('tide-effects');
   const skills = sheet('biome-skills'), bossSkills = sheet('boss-skills');
@@ -100,7 +99,33 @@
     stone: [0, .99, 1.11], crate: [1, .98, 1.08], push: [2, .98, 1.08],
     bushWhite: [3, 1, 1.06], bushPink: [4, .99, 1.08], chips: [5, .78, .72],
   };
-  const badges = {capacity: 6, power: 7, speed: 8, shield: 10, needle: 11};
+  const badges = {capacity:3, power:4, speed:5, shield:6, needle:7};
+  // Hand-drawn cels have different amounts of transparent padding.
+  const blocks = [
+    [66,41,325,354],[453,42,343,355],[860,43,334,353],
+    [52,441,349,339],[438,439,366,343],[850,465,356,316],
+    [43,812,365,420],[432,812,370,423],[820,813,395,422],
+  ];
+  const biomeCells = [
+    [22,30,284,306],[327,30,291,313],[631,21,300,320],[939,30,300,307],
+    [27,349,289,297],[318,351,301,295],[623,347,309,301],[937,346,306,302],
+    [11,649,304,299],[315,649,308,302],[626,650,296,298],[933,649,308,301],
+    [15,954,289,286],[313,953,309,288],[625,955,300,286],[936,954,302,287],
+  ];
+  const icons = [
+    [32,28,336,395],[394,72,403,355],[800,60,385,379],
+    [17,457,382,397],[406,457,383,397],[798,457,387,397],
+    [17,870,382,404],[406,870,383,404],[793,896,391,381],
+  ];
+  function illustration(ctx,atlas,source,x,y,w,h) {
+    const smooth=ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled=true;
+    ctx.drawImage(atlas.image,...source,Math.round(x),Math.round(y),Math.round(w),Math.round(h));
+    ctx.imageSmoothingEnabled=smooth;
+  }
+  function drawBadge(ctx,id,x,y,size) {
+    illustration(ctx,stickers,icons[id],x,y,size,size);
+  }
   // Each environment has one immovable landmark and one destructible prop.
   // Their breadth and height preserve the painted silhouettes at the same zoom.
   const biomeProps = {
@@ -132,8 +157,9 @@
     if (!data) return;
     const [id, width, height] = data;
     groundShadow(ctx, variant ? 12 + id : id, x + size / 2, y + size, size * (width + .13), size * .36);
-    sprite(ctx, variant ? biomes : objects, id, x + size * (1 - width) / 2, y + size * (1 - height),
-      size * width, size * height);
+    const left=x+size*(1-width)/2, top=y+size*(1-height);
+    illustration(ctx, variant ? biomes : summer, variant ? biomeCells[id] : blocks[id],
+      left, top, size * width, size * height);
   }
 
   // item() fills the supplied destination. The same source serves board and HUD.
@@ -147,16 +173,16 @@
     }
     if (!Object.hasOwn(badges, type)) return;
     if (onGround) groundShadow(ctx, 6, x + size / 2, y + size, size * 1.06, size * .28);
-    sprite(ctx, objects, badges[type], x, y - lift, size, size);
+    drawBadge(ctx,badges[type],x,y-lift,size);
   }
 
   function bubble(ctx, bomb, x, y, size = 64, time = 0, reducedMotion = false, lift = 0) {
     const hot = bomb.timer < .68;
     const beat = Math.floor(time * (hot ? 9 : 3)) % 4;
-    const frame = reducedMotion ? (hot ? 2 : 0) :
-      hot ? [2, 0, 2, 1][beat] : [0, 0, 1, 0][beat];
-    const width = [0.92, 0.96, 0.98][frame] * size;
-    const height = [1.01, .87, 1.07][frame] * size;
+    const frame = hot ? 2 : bomb.timer < 1.25 ? 1 : 0;
+    const stretch = reducedMotion ? 0 : [0,.035,0,-.035][beat];
+    const width = (hot ? .98 : .90) * size * (1+stretch);
+    const height = (hot ? 1.08 : 1.01) * size * (1-stretch);
     groundShadow(ctx, 7, x + size / 2, y + size - 1, size * .94, size * .32);
     if (bomb.echo) powerSprite(ctx, 6, x - size * .10, y + size * .50, size * 1.2, size * .66);
     if (bomb.roll) {
@@ -166,7 +192,7 @@
       powerSprite(ctx, 7, -size*.61, -size*.25, size*.46, size*.60);
       ctx.restore();
     }
-    sprite(ctx, water, frame, x + (size - width) / 2, y + size - height - lift, width, height);
+    illustration(ctx,summer,blocks[6+frame],x+(size-width)/2,y+size-height-lift,width,height);
     if (bomb.lure) {
       const sway = reducedMotion ? 0 : Math.sin(time * 5) * .15;
       ctx.save();
@@ -213,5 +239,5 @@
     ctx.restore();
   }
 
-  window.BubbleObjects = {ready, prop, item, bubble, blast, shell, actorShadow, drawPowerIcon, clawPrint, tideTile, skillTile, wound};
+  window.BubbleObjects = {ready, prop, item, bubble, blast, shell, actorShadow, drawBadge, drawPowerIcon, clawPrint, tideTile, skillTile, wound};
 })();

@@ -23,6 +23,6 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser/node_modules/playwright-core
         run: |
           for test in tests/*-browser.cjs; do node "$test" chromium; done
-          for test in local-keyboard touch-controls adventure map-chooser loading; do
+          for test in launch local-keyboard touch-controls adventure map-chooser loading; do
             node "tests/$test-browser.cjs" webkit
           done

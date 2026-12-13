@@ -1,0 +1,282 @@
+/* A pool deck frames the field. Camera, grip and hitbox sizing live in style.css. */
+:root { --deep: #102849; }
+body[data-phase]:not([data-phase="ready"]) {
+  --surf: #27c8f0;
+  --sun: #ffdc38;
+  --foam: #fffef6;
+  --edge: clamp(2px,.22cqw,4px);
+  --trim: 0 0 0 var(--edge) var(--deep), 0 var(--edge) 0 var(--edge) var(--deep);
+  --digits: "Arial Black", "Avenir Next", system-ui, sans-serif;
+  display: grid;
+  align-items: center;
+  min-height: 100svh;
+  background-color: var(--surf);
+  background-image:
+    radial-gradient(circle, #edffff40 1.45px, transparent 1.75px),
+    linear-gradient(145deg,#28b7ed 12%,#56e4ef 53%,#21b3ed 95%);
+  background-size: 13px 13px, cover;
+  #lobby, #arena .scene, .board-viewport, .roster-area, .touch-controls { background: transparent; }
+  #lobby { min-width: 0; }
+  .board-viewport { box-shadow: 0 0 0 3px var(--deep); }
+
+  /* Connect both scores to the clock with one ink outline. */
+  .scoreboard {
+    background: var(--deep);
+    font-family: var(--digits);
+    color: var(--deep);
+    text-shadow: none;
+    gap: 0;
+    justify-self: center;
+    border-radius: 3cqw;
+    box-shadow: var(--trim);
+  }
+  .score-side {
+    background: #ff695f;
+    border-radius: 3cqw .8cqw .8cqw 3cqw;
+    box-shadow: inset 0 .24cqw #fff7, inset 0 -.25cqw #a2102a42;
+  }
+  .score-side.away {
+    background: #58d5ff;
+    border-radius: .8cqw 3cqw 3cqw .8cqw;
+    box-shadow: inset 0 .24cqw #fff7, inset 0 -.25cqw #034ba942;
+  }
+  .clock {
+    background: var(--deep);
+    color: white;
+    letter-spacing: .02em;
+    white-space: nowrap;
+  }
+  .clock.urgent { color: var(--sun); }
+  .practice .clock {
+    background: var(--foam);
+    color: var(--deep);
+    border-radius: 99px;
+  }
+  .scoreboard.practice .practice-label { color: #14779b; }
+  .adventure-stage {
+    border: 0;
+    background: var(--foam);
+    border-radius: 1.25em;
+    font-family: var(--digits);
+    padding: .28em 1em .33em;
+    color: var(--deep);
+  }
+  .adventure-stage small { color: #096992; }
+  &[data-mode="adventure"] .scoreboard { border-radius: 1.25em; }
+
+  .system-btn, .match-pause {
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--foam);
+    border: var(--edge) solid var(--deep);
+    box-shadow: 0 var(--edge) var(--deep);
+    color: var(--deep);
+  }
+  .match-pause { background: var(--sun); }
+  :is(.system-btn,.match-pause) canvas { width: 62%; height: auto; image-rendering: auto; }
+  :is(.system-btn,.match-pause):is(:active,[aria-expanded="true"]) {
+    box-shadow: none;
+    transform: translateY(var(--edge));
+    background: var(--sun);
+  }
+  .popover, #spectate {
+    background: var(--foam);
+    border: 0;
+    border-radius: 16px;
+    box-shadow: var(--trim);
+    color: var(--deep);
+  }
+  .popover { top: calc(100% + 8px); }
+  .popover button, #spectate button {
+    color: inherit;
+    background: #d9f5ff;
+    border-radius: 12px;
+    font-weight: 800;
+  }
+  .popover button:active, #spectate #spectate-restart { background: var(--sun); }
+  #spectate { gap: 4px; }
+
+  /* The seat colour connects the portrait, bag and pickup strip. */
+  [data-seat="0"] { --seat-color: #ff7267; }
+  [data-seat="1"] { --seat-color: #55cfff; }
+  [data-seat="2"] { --seat-color: #ffce34; }
+  [data-seat="3"] { --seat-color: #71e0a0; }
+  .roster { gap: max(.95cqw,7px); }
+  .player {
+    background: linear-gradient(108deg, var(--seat-color) 39%, var(--foam) 39.5%);
+    border: 0;
+    border-radius: 3cqw 1.2cqw 1.2cqw 3cqw;
+    box-shadow: var(--trim);
+    color: var(--deep);
+    text-shadow: none;
+  }
+  .player[aria-pressed="true"] { filter: none; }
+  .player .avatar { align-self: center; width: 94%; }
+  .player b, .pickup-owner b, .pickup-slot b { font-family: var(--digits); font-weight: 900; }
+  .player .avatar + span, .player .avatar + span b { color: var(--deep); }
+  .player .picked { font-weight: 800; }
+  .player :is(small,.picked) { color: #364c66; }
+  &[data-mode="teams"] [data-seat="1"] { --seat-color: #ff7267; }
+  &[data-mode="teams"] [data-seat="2"], &[data-mode="teams"] [data-seat="3"] { --seat-color: #55cfff; }
+  .player.trapped { background: #9ce8ff; }
+  .player.dead { filter: grayscale(1); opacity: .82; }
+  .field-inventory { background: transparent; }
+  .pickup-row {
+    color: var(--deep);
+    background: var(--foam);
+    border-color: transparent;
+    border-radius: 12px;
+    box-shadow: var(--trim);
+  }
+  .pickup-owner { border: 0; }
+  .pickup-owner b {
+    background: var(--seat-color);
+    color: var(--deep);
+    border-radius: 5px;
+    padding-inline: 3px;
+  }
+  .pickup-name,.pickup-owner small { color: #354761; font-weight: 750; }
+  .pickup-slot[data-owned="false"] b { color: #6c7884; }
+  .pickup-slot[data-owned="true"]:not([data-count]) b { color: #087453; }
+  &.multi-inventory .field-inventory { background: var(--deep); gap: 3px; }
+  &.multi-inventory .pickup-row {
+    border-color: transparent;
+    box-shadow: none;
+    border-radius: 7px;
+  }
+  @container (min-width:1021px) {
+    &.multi-inventory .field-inventory:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  }
+  .round-intro:not(.go) {
+    background: radial-gradient(ellipse at center,#09254528,#001a4180);
+  }
+  #round-call {
+    padding: .4em 1.2em;
+    color: var(--deep);
+    font-weight: 900;
+    background: var(--sun);
+    border-radius: 99px;
+    box-shadow: var(--trim);
+  }
+  @media (hover:hover) {
+    :is(.system-btn,.match-pause,.player:not(.dead),.pickup-row,.popover button):hover {
+      background-color: var(--sun);
+      filter: brightness(1.03);
+      outline: 2px solid white;
+      outline-offset: 1px;
+    }
+  }
+
+  @container (max-width:750px) {
+    .field-inventory { background: var(--deep); }
+    .pickup-row { box-shadow: none; border-radius: 7px; }
+  }
+  @media (not (any-pointer:coarse)) and (min-width:581px), (not (any-pointer:coarse)) and (orientation:landscape) {
+    .player :is(small,.picked) { font-size: clamp(8px,.9cqw,15px); }
+    @container (max-width:900px) {
+      .roster-area { left: .9cqw; width: 13.2%; }
+      .player { height: max(23px,5.45cqw); }
+      .player b { font-size: clamp(9px,1.65cqw,13px); }
+      .player :is(small,.picked) { font-size: clamp(7px,1.33cqw,10px); }
+    }
+  }
+  @media (max-width:580px) and (orientation:portrait) {
+    .hud-head { background: transparent; }
+    .scoreboard { border-radius: 18px; }
+    .score-side { border-radius: 18px 5px 5px 18px; }
+    .score-side.away { border-radius: 5px 18px 18px 5px; }
+    .adventure-stage { padding: 3px 5px; border-radius: 12px; }
+    &[data-mode="adventure"] .scoreboard { border-radius: 12px; }
+    .system-btn,.match-pause { background: transparent; border: 0; box-shadow: none; }
+    :is(.system-btn,.match-pause) canvas {
+      width: 77%;
+      background: var(--foam);
+      border-radius: 50%;
+      padding: 6px;
+      border: 2px solid var(--deep);
+      box-shadow: 0 2px var(--deep);
+    }
+    .match-pause canvas { background: var(--sun); }
+    .roster { gap: 4px; }
+    .player { border-radius: 10px; }
+    .player .avatar { width: auto; max-width: 100%; max-height: 100%; }
+  }
+  @media (any-pointer:coarse) and (max-width:580px) and (orientation:portrait) {
+    #arena .roster-area { background: var(--deep); }
+    .player {
+      border: 1px solid transparent;
+      box-shadow: none;
+      background: var(--foam);
+    }
+    .player[aria-pressed="true"] { border-color: transparent; }
+    .player .avatar + span b {
+      background: var(--seat-color);
+      border-radius: 6px;
+      padding: 2px 4px;
+    }
+  }
+  @media (any-pointer:coarse) and (orientation:landscape) {
+    .roster { gap: 5px; }
+    .system-buttons { gap: 4px; }
+    .player { border-radius: 18px 9px 9px 18px; }
+    .score-side,.clock { gap: 1px; }
+  }
+
+  @media (any-pointer:coarse) {
+    /* The same cross is painted once. Pressing an arm lights only that chevron. */
+    .dpad {
+      --hud-dpad: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180' viewBox='0 0 180 180'%3E%3Cpath id='pad' fill='%23102849' stroke='%23102849' stroke-width='5' stroke-linejoin='round' d='M61 18Q61 6 73 6H107Q119 6 119 18V51Q119 57 125 57H158Q173 57 173 71V101Q173 115 158 115H125Q119 115 119 121V154Q119 166 107 166H73Q61 166 61 154V121Q61 115 55 115H22Q7 115 7 101V71Q7 57 22 57H55Q61 57 61 51Z'/%3E%3Cuse href='%23pad' y='8'/%3E%3Cpath fill='%23a9eafb' d='M64 18Q64 9 73 9H107Q116 9 116 18V51Q116 60 125 60H158Q170 60 170 71V101Q170 112 158 112H125Q116 112 116 121V154Q116 163 107 163H73Q64 163 64 154V121Q64 112 55 112H22Q10 112 10 101V71Q10 60 22 60H55Q64 60 64 51Z'/%3E%3Cpath fill='%23fffef6' d='M64 18Q64 9 73 9H107Q116 9 116 18V51Q116 60 125 60H158Q170 60 170 71V95Q170 106 158 106H125Q116 106 116 115V148Q116 157 107 157H73Q64 157 64 148V115Q64 106 55 106H22Q10 106 10 95V71Q10 60 22 60H55Q64 60 64 51Z'/%3E%3Ccircle cx='90' cy='83' r='13' fill='%23a9eafb'/%3E%3Ccircle cx='90' cy='85' r='11' fill='%23d6f5ff'/%3E%3C/svg%3E");
+      image-rendering: auto;
+    }
+    .dpad button { display: grid; place-items: center; }
+    .dpad [data-move="up"] { --offset: 12%; }
+    .dpad [data-move="right"] { --turn: 90deg; }
+    .dpad [data-move="down"] { --turn: 180deg; --offset: -42%; }
+    .dpad [data-move="left"] { --turn: 270deg; }
+    .dpad button::before {
+      content: "";
+      width: 32%;
+      aspect-ratio: 1;
+      transform: translateY(var(--offset,-30%)) rotate(var(--turn,0deg));
+      background: var(--deep);
+      clip-path: polygon(50% 0,100% 75%,0 75%);
+    }
+    .dpad button.held {
+      background: var(--sun);
+      border-radius: 12px;
+      box-shadow: inset 0 0 0 4px var(--deep);
+      filter: none;
+    }
+    .drop-button {
+      color: var(--deep);
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 900;
+    }
+    .drop-art {
+      width: clamp(74px,22vw,96px);
+      height: auto;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      border: 4px solid var(--deep);
+      box-shadow: 0 5px var(--deep), inset 0 -6px #f39d26, inset 0 5px #fff685;
+      background: var(--sun) center / 72% no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%2327c8f0' stroke='%23102849' stroke-width='4' d='M33 5Q50 16 54 33A22 22 0 1 1 10 33Q13 17 29 5Q31 3 33 5Z'/%3E%3Cpath fill='none' stroke='white' stroke-width='6' stroke-linecap='round' d='M20 30Q21 25 26 21'/%3E%3Cpath fill='none' stroke='%23102849' stroke-width='4' stroke-linecap='round' d='M24 37v2M40 37v2M29 42Q32 46 35 42'/%3E%3C/svg%3E");
+      image-rendering: auto;
+    }
+    .use-needle .drop-art {
+      background-color: #ff86a5;
+      background-position: center;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='white' stroke='%23102849' stroke-width='4' stroke-linejoin='round' d='M6 58L38 11C53 -5 69 11 53 26Z'/%3E%3Cpath fill='none' stroke='%23102849' stroke-width='5' stroke-linecap='round' d='M49 15l-5 5'/%3E%3C/svg%3E");
+      box-shadow: 0 5px var(--deep), inset 0 -6px #e64975, inset 0 5px #ffcde1;
+    }
+    .drop-button:is(:active,.held) .drop-art {
+      transform: translateY(5px);
+      box-shadow: none;
+      filter: none;
+    }
+  }
+  @media (any-pointer:coarse) and (orientation:landscape) {
+    .drop-art { width: 72px; }
+  }
+}

@@ -15,7 +15,7 @@ class StaticArchiveTest(unittest.TestCase):
     def test_media_change_versions_loader_and_preserves_offline_data(self):
         with TemporaryDirectory() as tmp, patch.object(package_game, 'ROOT', Path(tmp)):
             root = Path(tmp)
-            media = ['assets/art/tile.png', 'assets/art/map-previews.png',
+            media = ['assets/art/tile.png', 'assets/art/map-previews.png', 'assets/art/cover.webp',
                      'assets/music/garden.mp3', 'assets/music/rush.mp3']
             linked = ['style.css', 'atlas.js', 'music.js', 'new-module.js']
             for name in [*media, *linked, 'LICENSE', 'assets/music/CREDITS.md']:
@@ -29,6 +29,7 @@ class StaticArchiveTest(unittest.TestCase):
                 package_game.build()
                 standalone = (root / package_game.HTML).read_text()
                 self.assertEqual(standalone.count('data:image/png;base64,'), 1)
+                self.assertEqual(standalone.count('data:image/webp;base64,'), 1)
                 self.assertNotIn('map-previews.png', standalone)
                 self.assertEqual(standalone.count('data:audio/mpeg;base64,'), 2)
                 self.assertNotIn('BubbleArtVersions', standalone)

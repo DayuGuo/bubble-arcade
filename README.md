@@ -1,10 +1,12 @@
 # 泡泡大作战 · Bubble Arcade
 
-**[在线试玩](https://bubble-arcade.anotherdayu.com/)** · [下载离线网页版](https://github.com/DayuGuo/bubble-arcade/releases/latest/download/bubble-arcade.html) · [下载 VPS 静态部署包](https://github.com/DayuGuo/bubble-arcade/releases/latest/download/bubble-arcade-web.zip)
+**夏日水战** · [手机首页](docs/splash-phone.webp) · [双人组队实战](docs/splash-teams.webp) · [手机冒险实战](docs/splash-adventure.webp)
 
-一个人放水泡，或和朋友共用一把键盘。首页可直接选择 **自由混战**、**组队 2v2** 或 **冒险模式**。下载单文件 HTML 也可以断网玩。
+下载本分支的 [泡泡大作战.html](泡泡大作战.html)，用浏览器打开就能离线玩。按 ↑ ↓ 选模式，按 Enter 查看阵容，再按一次开局。想随机换张地图，点首页左下角的骰子。
 
-![双人冒险实战：深潮龙王剩 5/9 血，召来的樱冠鹿正用花瓣标出落点，两位玩家在水柱之间走位](docs/dragon-battle.webp)
+![夏日水战首页，戴着泳镜的卷卷从海浪中跃出](docs/splash-title.webp)
+
+[在线试玩](https://bubble-arcade.anotherdayu.com/) 和 [GitHub Release](https://github.com/DayuGuo/bubble-arcade/releases/latest) 提供已发布版本，可能与本分支不同。
 
 ## 选一种玩法
 
@@ -21,8 +23,6 @@
 ## 冒险选招与首领
 
 九张地图各有一位小首领。清完开场的小怪，首领就会登场。从这时起，**每 8 秒**会有一只本地图的小怪赶来增援，场上同时最多 **单人 2 只、双人 3 只**。满员时会跳过这一波。击散援兵会计入玩家的击退数，也可以绕过它们直接打首领。首领倒下，剩余援兵就会撤退。[九张地图的小怪实机图](docs/campaign-creatures.webp)
-
-![海风码头双人实战，锚壳蟹赶来增援，两位玩家的水柱击中了只剩一格血的铁锚海獭](docs/harbor-escort-duo.webp)
 
 过关时，存活的玩家恢复一颗心，倒下的队友带一颗心归队。
 
@@ -50,7 +50,9 @@
 | 蜜桃果园 | 桃核野猪 | 桃核向前方呈扇形散开，绕到侧后方。 |
 | 熔岩工坊 | 炉心蝾螈 | 喷火有两段，看第二次预警再走位。 |
 
-**深潮龙王**有九格血。在首页点「切换地图」→「深潮龙王」可以直接挑战，单人和双人都能玩。每人带满三颗心，并已学会三种水泡能力。[选图入口实机图](docs/adventure-map-picker.webp)
+**深潮龙王**有九格血。在首页点「切换地图」→「深潮龙王」可以直接挑战，单人和双人都能玩。每人带满三颗心，并已学会三种水泡能力。[选图入口实机图](docs/splash-picker.webp)
+
+![双人挑战深潮龙王，卷卷和一一的水柱交叉击中龙王](docs/splash-dragon.webp)
 
 龙王剩 **六格、三格血** 时各召唤一位不同的地图首领。场上最多一位援军，保留原来的招式，一道水柱就能击散。也可以绕过援军，直接打倒龙王通关。
 
@@ -80,4 +82,4 @@
 
 道具栏的数字表示**当前可用次数**。水泡放下后占一个名额，爆开后归还。自救针显示剩余枚数。红心即捡即用，无法储存，所以始终显示 0。炸弹、跑鞋和盾牌生效时会打勾。点角色卡或场边道具栏，可查看射程、速度等级和护盾剩余时间。
 
-[网站部署与更新](docs/deployment.md) · [MIT 许可证](LICENSE) · [CC0 背景音乐来源](assets/music/CREDITS.md)
+[网站部署与更新](docs/deployment.md) · [夏日水战美术记录](docs/summer-art.md) · [MIT 许可证](LICENSE) · [CC0 背景音乐来源](assets/music/CREDITS.md)

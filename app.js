@@ -80,6 +80,7 @@
   let resumeAfterPanels = false;
   let lastTime = 0, lastPaint = 0;
   const effects = {
+    pop: [[560,.045],[970,.08]], pick: [[540,.045],[720,.055]],
     start: [[420,.08], [580,.09], [810,.12]],
     drop: [[310,.065], [190,.05]], burst: [[155,.055], [98,.07]],
     push: [[145,.055],[118,.045]], count: [[450,.065]], go: [[780,.10]],
@@ -117,7 +118,7 @@
     let at = audio.currentTime;
     for (const [hz, duration] of notes) {
       const oscillator = audio.createOscillator(), gain = audio.createGain();
-      oscillator.type = event === 'burst' ? 'triangle' : 'square';
+      oscillator.type = event === 'burst' ? 'triangle' : ['pop','pick'].includes(event) ? 'sine' : 'square';
       oscillator.frequency.value = hz;
       gain.gain.setValueAtTime(.0001, at);
       gain.gain.exponentialRampToValueAtTime((event === 'drop' ? .018 : .034) * volume / 65, at + .008);
@@ -187,6 +188,7 @@
     BubbleArt.drawMapThumb($('map-thumb'), map);
     BubbleArt.drawMapThumb($('map-open-thumb'), map);
     $('map-name').textContent = maps[map][0];
+    $('lobby-map-name').textContent=maps[map][0];
     $('map-en').textContent = maps[map][1];
     $('arena-title').textContent=maps[map][0];
     document.querySelectorAll('.map-tile').forEach(button =>
@@ -242,10 +244,11 @@
     spectating=false;
     $('spectate').hidden=true;
     emotes.clear();
-    mapThumbnail(); refreshHud(); paint(0);
+    mapThumbnail();refreshHud();
   }
 
   const hud = createBubbleHud({maps, teamNames, names, playerLabel, powerGuide, announce});
+  const launch=createLaunch({names,chooseMap:selectMap,ready:()=>phase==='ready',playSound,unlockAudio});
 
   let introText='';
   function updateRoundIntro() {
@@ -349,7 +352,7 @@
 
   function startGame() {
     unlockAudio();
-    newGame();changePhase('playing');lastTime=0;
+    newGame();changePhase('playing');paint(0);lastTime=lastPaint=0;
     prefetchStage();
     const activity=game.adventure?.direct?'深潮龙王挑战':game.adventure?'冒险':game.timeLeft===null?'练习':'对战';
     const players=sharedKeyboard()?playerLabel(0)+' 和 '+playerLabel(1):playerLabel(0);
@@ -451,7 +454,7 @@
   let framePending=false;
   function scheduleFrame() {
     if(framePending || powerDialog.open || assetDialog.open)return;
-    if(phase!=='playing' && (phase!=='ready' || reducedMotion))return;
+    if(phase!=='playing')return;
     framePending=true;
     window.requestAnimationFrame(frame);
   }
@@ -478,13 +481,12 @@
       }
       else if(game.adventure?.draft && !powerDialog.open)showDraft();
     }
-    const paintInterval=phase==='playing'?1000/60:160;
+    const paintInterval=1000/60;
     const intervals=Math.floor((stamp-lastPaint+.5)/paintInterval);
-    const animating=phase==='playing' || (phase==='ready' && !reducedMotion);
-    if (!powerDialog.open && !assetDialog.open && animating && intervals>0) {
+    if (!powerDialog.open && !assetDialog.open && phase==='playing' && intervals>0) {
       // Carry the remainder so a 75/90/144 Hz display still draws 60 frames a second.
       lastPaint+=intervals*paintInterval;
-      paint(phase==='ready'?stamp/1000:game.stats.elapsed);
+      paint(game.stats.elapsed);
     }
     scheduleFrame();
   }
@@ -516,6 +518,7 @@
     withAssets(key,lobbyConfig(key).mode,()=>{
       $('map-dialog').close();
       previewMap(key);
+      announce('已选择'+maps[key][0]);
       if(key==='leviathan' && !$('play-dialog').open)openSetup('adventure');
       else if($('play-dialog').open)updateSetup();
     });
@@ -541,14 +544,17 @@
   }
   function showEmote({seat,id}) {
     if(!Object.hasOwn(emoticons,id) || !playerAtSeat(seat))return;
-    emotes.set(seat,{id,until:performance.now()+2300});
     announce(names[seat]+'：'+emoticons[id]);
-    if(phase!=='playing')paint(game.stats.elapsed);
+    if(phase==='ready'){
+      launch.toss(innerWidth*.73,innerHeight*.46,id);
+      return;
+    }
+    emotes.set(seat,{id,until:performance.now()+2300});
     const entry=emotes.get(seat);
     setTimeout(()=>{
       if(emotes.get(seat)!==entry)return;
       emotes.delete(seat);
-      if(phase!=='playing')paint(game.stats.elapsed);
+      if(phase==='paused')paint(game.stats.elapsed);
     },2300);
   }
   document.querySelectorAll('[data-icon]').forEach(c=>icon(c,c.dataset.icon));
@@ -617,9 +623,11 @@
   });
   $('volume').addEventListener('change',()=>{unlockAudio();playSound('count');});
   $('reduce-motion').checked=reducedMotion;
+  document.body.classList.toggle('still',reducedMotion);
   $('reduce-motion').addEventListener('change',()=>{
     reducedMotion=$('reduce-motion').checked;remember('reduce-motion',reducedMotion);
-    paint(game.stats.elapsed);
+    document.body.classList.toggle('still',reducedMotion);
+    if(phase!=='ready')paint(game.stats.elapsed);
     scheduleFrame();
   });
   const closeEmotes=()=>{$('emote-menu').hidden=true;$('emote-toggle').setAttribute('aria-expanded','false');};
@@ -693,12 +701,13 @@
     $('play-map-label').textContent=setupMode==='adventure'?'冒险起点':'地图';
     $('play-start').textContent=boss?'挑战深潮龙王':'开始游戏';
     const computerCount=Number(botChoice.value);
+    launch.lineup(setupMode,count,computerCount);
     let hint;
     if(boss)hint='每人带三颗心和三种水泡能力，直接进入最终决战。';
     else if(setupMode==='adventure'){
       const kind=BubbleAdventure.bossKind(map);
       const guardian=kind==='hermit'?'花盆寄居蟹':BubbleAdventure.bosses[kind].name;
-      hint='每人三颗心。清完小怪后挑战'+guardian+'。首领战中每 8 秒会有小怪增援，击败首领即可过关。';
+      hint='每人三颗心。清完小怪后挑战'+guardian+'，首领战中每 8 秒有小怪增援。';
     }
     else if(setupMode==='teams')hint=count===2?'你们两人一队，对阵两名电脑。':'你和一名电脑组队，对阵另外两名电脑。';
     else if(count===1 && !computerCount)hint='独自练习，熟悉水泡和道具，没有时间限制。';
@@ -717,6 +726,8 @@
     updateSetup();
     button.focus({preventScroll:true});
     openPanel('play-dialog');
+    $('play-start').focus({preventScroll:true});
+    unlockAudio();playSound('pick');
   }
   for(const button of document.querySelectorAll('[data-play-mode]')){
     button.addEventListener('click',()=>openSetup(button.dataset.playMode));
@@ -765,6 +776,7 @@
     }
     if(e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || document.querySelector('dialog[open]'))return;
     if(!$('emote-menu').hidden && e.code==='Escape'){e.preventDefault();closeEmotes();focusAfterEmotes();return;}
+    if(phase==='ready' && loading.hidden && $('emote-menu').hidden){launch.key(e);return;}
     if(e.code==='Escape' && (phase==='playing'||phase==='paused')){e.preventDefault();if(!e.repeat){if(phase==='playing')pause();else resume();}return;}
     if(phase!=='playing')return;
     BubbleInput.keydown(e, sharedKeyboard(), sharedActions);
@@ -775,7 +787,7 @@
   }
   window.addEventListener('blur',loseFocus);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)loseFocus();syncMusic();});
-  window.addEventListener('resize',()=>paint(game.stats.elapsed));
+  window.addEventListener('resize',()=>{if(phase!=='ready')paint(game.stats.elapsed);});
   for (const event of ['pointerdown','keydown']) document.addEventListener(event,()=>{
     if(phase==='playing' && audio?.state!=='running')unlockAudio();
   }, {capture:true, passive:true});

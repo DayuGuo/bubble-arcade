@@ -1,12 +1,11 @@
-/* The distributable HTML supplies the same paths as embedded PNG data URLs. */
+/* Both the versioned site and the offline edition share these media paths. */
 (() => {
   'use strict';
   const embedded = window.BubbleEmbeddedArt || {};
   const versions = window.BubbleArtVersions || {};
   window.BubbleAssetURL = path => embedded[path] || (versions[path] ? path + '?v=' + versions[path] : path);
-  const garden = document.getElementById('loading-garden');
-  garden.src = window.BubbleAssetURL('assets/art/loading-garden.png');
-  window.loadBubblePNG = async (path, image = new Image()) => {
+  document.getElementById('loading-garden').src = window.BubbleAssetURL('assets/art/wordmark.webp');
+  const loadImage = async (path, image) => {
     const url = window.BubbleAssetURL(path);
     // WebKit can retain a failed decode for the same URL, even after a 503.
     // Preserve the content version and bypass that entry only on explicit retry.
@@ -23,12 +22,13 @@
   // A thumbnail, a stage prefetch and a live game may all request the same
   // sheet. Only a failed request is discarded, so retries reuse completed work.
   const sheets = new Map();
+  const webp = new Set(['cast', 'summer', 'shore', 'badges', 'objects-biomes', 'sea-dragon']);
   function sheet(name) {
     if (!sheets.has(name)) {
       const image = new Image();
       let pending, loaded = false;
       function load() {
-        return pending ??= window.loadBubblePNG('assets/art/' + name + '.png', image)
+        return pending ??= loadImage('assets/art/' + name + (webp.has(name) ? '.webp' : '.png'), image)
           .then(() => { loaded = true; })
           .catch(error => { pending = null; throw error; });
       }
@@ -41,7 +41,7 @@
   function required(map, mode) {
     const final = map === 'leviathan';
     const scene = final ? 'reef' : map;
-    const names = ['world-' + scene];
+    const names = [scene === 'sakura' ? 'shore' : 'world-' + scene];
     if (scene !== 'sakura') names.push('objects-biomes');
     if (final || mode === 'adventure') {
       names.push(...effects, final ? 'sea-dragon' : 'biome-creatures');
@@ -54,8 +54,8 @@
   window.BubbleAssets = {
     sheet, load,
     actors: () => load(window.BubbleEmbeddedArt ?
-      ['actors', 'biome-creatures', 'monsters', 'sea-dragon', 'hermit', ...guardians] : ['actors']),
-    objects: () => load(['objects', 'water', 'objects-shadows',
+      ['cast', 'biome-creatures', 'monsters', 'sea-dragon', 'hermit', ...guardians] : ['cast']),
+    objects: () => load(['summer', 'water', 'objects-shadows',
       ...(window.BubbleEmbeddedArt ? ['objects-biomes', ...effects] : [])]),
     ensure: (map, mode) => load(required(map, mode)),
     has: (map, mode) => required(map, mode).every(name => sheet(name).loaded),

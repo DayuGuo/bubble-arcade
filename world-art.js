@@ -8,7 +8,7 @@
   const narrowPortrait = window.matchMedia?.('(max-width:580px) and (orientation:portrait)');
   const scenes = window.BubbleAdventure?.mapIds || ['sakura'];
   const assets = window.BubbleAssets;
-  const core = ['world-sakura', 'world-grass', 'world-decor'];
+  const core = ['shore'];
   if (window.BubbleEmbeddedArt) core.push(...scenes.slice(1).map(name => 'world-' + name));
   const ready = assets?.load(core);
   // Keep one full-size backing canvas for the active arena.
@@ -66,28 +66,34 @@
     return containsDefeat(expanded) ? expanded : frame(defeated);
   }
 
-  // Source rectangles in the alpha atlas, followed by their world anchors.
-  // Bridge, ceramic cat, two glowing lamps and the lower-left flowering
-  // cherry bough are separate layers of the painted scene.
-  const decorations = [
-    [0,0,119,150,0,346], [128,0,46,86,941,216],
-    [256,0,48,65,246,30], [384,0,45,65,777,29],
-    [0,170,147,109,0,575],
-  ];
-
-  function perimeterPlate(map) {
-    const plate = assets.sheet('world-' + map).image;
-    if (map !== 'sakura') return plate;
-    const decor = assets.sheet('world-decor').image;
-    const springPlate = document.createElement('canvas');
-    springPlate.width = 1024;
-    springPlate.height = 684;
-    const ctx = springPlate.getContext('2d');
-    ctx.drawImage(plate, 0, 0);
-    for (const [sx,sy,w,h,x,y] of decorations) {
-      ctx.drawImage(decor, sx,sy,w,h, x,y,w,h);
+  // Stretch the festival lawn independently of its four borders and corners.
+  // The inner edge of the paving always lands on the first/last playable cell.
+  function paintShore(ctx, field, plate) {
+    const {width, height, left, top, columns, rows, tileWidth:tw, tileHeight:th} = field;
+    const x0 = left + tw, y0 = top + th;
+    const w = (columns - 2) * tw, h = (rows - 2) * th;
+    // Crop the outer embankment to keep the stone lanterns in proportion.
+    const sx = [0, 186, 1350, 1536], sy = [0, 187, 870, 968];
+    const dx = [0, x0, x0 + w, width], dy = [0, y0, y0 + h, height];
+    ctx.imageSmoothingEnabled = true;
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+      ctx.drawImage(plate, sx[i], sy[j], sx[i+1] - sx[i], sy[j+1] - sy[j],
+        dx[i], dy[j], dx[i+1] - dx[i], dy[j+1] - dy[j]);
     }
-    return springPlate;
+    // Cool the sunlit grass, keeping its painted flowers and leaf shadows.
+    ctx.fillStyle = 'rgba(18,184,212,.30)';
+    ctx.fillRect(x0, y0, w, h);
+  }
+
+  function shadeGrid(ctx, {left, top, columns, rows, tileWidth:tw, tileHeight:th}) {
+    for (let j = 0; j < rows - 2; j++) for (let i = 0; i < columns - 2; i++) {
+      const x = left + (i+1) * tw, y = top + (j+1) * th;
+      ctx.fillStyle = (i+j) % 2 ? 'rgba(16,125,112,.11)' : 'rgba(255,255,224,.07)';
+      ctx.fillRect(x, y, tw, th);
+      ctx.fillStyle = 'rgba(35,101,58,.16)';
+      ctx.fillRect(x, y, tw, 1);
+      ctx.fillRect(x, y + 1, 1, th - 1);
+    }
   }
 
   // Extend the shores with small samples of wall, foliage and water. Keep the
@@ -120,10 +126,9 @@
     return spans;
   }
 
-  function paintPerimeter(ctx, camera, main) {
-    const plate = perimeterPlate(camera.map);
-    const nativeWidth = main ? 1024 : 1152;
-    const sourceScale = main ? 1 : 2/3;
+  function paintPerimeter(ctx, camera, plate) {
+    const nativeWidth = 1152;
+    const sourceScale = 2/3;
     if (camera.width === nativeWidth && camera.height === 684) {
       ctx.drawImage(plate, 0, 0, nativeWidth*sourceScale, 684*sourceScale, 0, 0, nativeWidth, 684);
       return;
@@ -145,26 +150,26 @@
     const {map, columns, rows, width, height, tileWidth, tileHeight} = camera;
     const key = map + '/' + columns + '/' + rows;
     if (backdropKey === key) return backdrop;
-    if (!assets.sheet('world-' + map).loaded) return null;
+    const main = map === 'sakura';
+    const sheet = assets.sheet(main ? 'shore' : 'world-' + map);
+    if (!sheet.loaded) return null;
     const canvas = backdrop || (backdrop = document.createElement('canvas'));
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
-    const ctx = canvas.getContext('2d'), main = map === 'sakura';
+    const ctx = canvas.getContext('2d');
     ctx.clearRect(0, 0, width, height);
-    const tiles = assets.sheet(main ? 'world-grass' : 'world-' + map).image;
-    ctx.imageSmoothingEnabled = false;
-    const cols = columns - 2, fieldRows = rows - 2;
-
-    // Every position has its own painted 64px tile. Fallen petals, snow
-    // shadows and water reflections stay aligned across neighboring seams.
-    for (let row = 0; row < fieldRows; row++) {
-      for (let col = 0; col < cols; col++) {
-        const sx = (col % (main ? 11 : 13)) * TILE;
-        const sy = (row % 9) * TILE + (main ? 0 : 456);
-        ctx.drawImage(tiles, sx, sy, TILE, TILE, 176 + col * tileWidth, 128 + row * tileHeight, tileWidth, tileHeight);
-      }
+    if (main) {
+      paintShore(ctx, camera, sheet.image);
+    } else {
+      // The painted ground below the perimeter has its own dark rim. Scale
+      // it once so larger adventure arenas never repeat the rim mid-field.
+      // Bleed one pixel under the left wall for WebKit's 1.5x rounding.
+      ctx.imageSmoothingEnabled = true;
+      const w = (columns-2) * tileWidth, h = (rows-2) * tileHeight;
+      ctx.drawImage(sheet.image, 0,456, 13*TILE,9*TILE, 175,128,w+1,h);
+      paintPerimeter(ctx, camera, sheet.image);
     }
-    paintPerimeter(ctx,camera,main);
+    shadeGrid(ctx,camera);
     backdropKey = key;
     return canvas;
   }
@@ -177,7 +182,7 @@
   // The thumbnails show a distinctive landmark rather than reducing a full
   // battlefield to a few grass pixels. Coordinates are in scene pixels.
   const landmarks = {
-    sakura:[0,0,610,250], harbor:[0,0,405,200], garden:[175,0,610,174],
+    sakura:[328,0,400,200], harbor:[0,0,405,200], garden:[175,0,610,174],
     market:[0,25,360,222], reef:[0,0,399,178], snow:[105,0,525,175],
     ruins:[0,0,400,233], orchard:[0,0,390,204], lava:[159,0,458,172],
     leviathan:[486,505,216,122],
@@ -188,7 +193,7 @@
     if (!painted) return;
     const [x,y,w,h] = landmarks[key] || landmarks[camera.map];
     const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = camera.map === 'sakura';
     const ratio = canvas.width / canvas.height;
     const sw = Math.min(w, h * ratio), sh = sw / ratio;
     ctx.drawImage(painted, x+(w-sw)/2, y+(h-sh)/2, sw, sh, 0, 0, canvas.width, canvas.height);

@@ -11,6 +11,7 @@ const mime = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.mp3': 'audio/mpeg',
 };
 
@@ -52,7 +53,7 @@ function loadStatic(root, scripts = ['index.html']) {
   const files = new Map();
   const versions = {};
   const art = fs.readdirSync(path.join(root, 'assets/art')).sort()
-    .filter(name => /^[a-z][a-z0-9-]*\.png$/.test(name)).map(name => 'assets/art/' + name);
+    .filter(name => /^[a-z][a-z0-9-]*\.(png|webp)$/.test(name)).map(name => 'assets/art/' + name);
   for (const file of [...art, 'assets/music/garden.mp3', 'assets/music/rush.mp3']) {
     const body = fs.readFileSync(path.join(root, file));
     const tag = digest(body);

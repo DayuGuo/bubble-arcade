@@ -21,10 +21,11 @@ async function prepare(page, origin) {
     const board=document.getElementById('board');
     const context=board.getContext('2d');
     const drawImage=context.drawImage.bind(context), prop=BubbleObjects.prop, draw=BubbleArt.drawBoard;
+    const cast=BubbleAssets.sheet('cast').image;
     let calls=[];
     context.drawImage=(image,...parts)=>{
-      if (image.src && new URL(image.src).pathname.endsWith('/actors.png') && parts[1]===0) {
-        calls.push({name:'actor',image,parts});
+      if (image===cast) {
+        calls.push({name:'actor',parts,transform:context.getTransform()});
       }
       return drawImage(image,...parts);
     };
@@ -46,20 +47,26 @@ async function prepare(page, origin) {
     };
     window.readScene=(tileX,tileY)=>{
       const {layout,p}=lastScene;
-      const actor=calls.find(o=>o.name==='actor');
-      const actorIndex=calls.indexOf(actor);
+      const actorIndex=calls.findIndex(o=>o.name==='actor');
       const shell=calls.find(o=>o.name==='shell');
-      const box=actor.parts.slice(4);
       const layerIndex=calls.findIndex(o=>['stone','crate'].includes(o.name) &&
         Math.abs(o.x-layout.left-(tileX+.5)*layout.tileWidth)<3 &&
         Math.abs(o.bottom-layout.top-(tileY+1)*layout.tileHeight)<12);
-      const sample=document.createElement('canvas');sample.width=box[2];sample.height=box[3];
-      const ctx=sample.getContext('2d');ctx.imageSmoothingEnabled=false;
-      ctx.drawImage(actor.image,...actor.parts.slice(0,4),0,0,sample.width,sample.height);
+      // Replay all layers, including mirrored poses, with their real transforms.
+      const sample=document.createElement('canvas');sample.width=board.width;sample.height=board.height;
+      const ctx=sample.getContext('2d');ctx.imageSmoothingQuality='medium';
+      for(const call of calls)if(call.name==='actor'){
+        ctx.setTransform(call.transform);
+        ctx.drawImage(cast,...call.parts);
+      }
       const pixels=ctx.getImageData(0,0,sample.width,sample.height).data;
-      let bottom=0;
-      for (let i=3;i<pixels.length;i+=4) if(pixels[i]>=128)bottom=Math.floor((i-3)/4/sample.width)+1;
-      return {...p,box,shell:shell?.box??null,bootBottom:box[1]+bottom,
+      let left=sample.width,top=sample.height,right=0,bottom=0;
+      for(let i=0;i<pixels.length/4;i++)if(pixels[i*4+3]>=128){
+        const x=i%sample.width,y=Math.floor(i/sample.width);
+        left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x+1);bottom=y+1;
+      }
+      if(!bottom)throw Error('Player is missing from the field');
+      return {...p,box:[left,top,right-left,bottom-top],shell:shell?.box??null,bootBottom:bottom,
         wallTop:Math.round(layout.top+tileY*layout.tileHeight),
         actorIndex,layerIndex};
     };

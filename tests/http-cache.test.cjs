@@ -43,8 +43,9 @@ test('content versions cover scripts, styles, art and music and revalidate acros
   }});
   assert.equal(checked.status, 304);
   const versions = JSON.parse(source.split('\n')[0].slice('window.BubbleArtVersions='.length,-1));
-  for (const name of ['assets/art/water.png', 'assets/music/garden.mp3', 'assets/music/rush.mp3']) {
+  for (const name of ['assets/art/water.png', 'assets/art/cast.webp', 'assets/music/garden.mp3', 'assets/music/rush.mp3']) {
     const media = await fetch(origin + name + '?v=' + versions[name]);
+    if (name.endsWith('.webp')) assert.equal(media.headers.get('content-type'), 'image/webp');
     assert.match(media.headers.get('cache-control'), /immutable/);
     assert.deepEqual(Buffer.from(await media.arrayBuffer()), fs.readFileSync(path.join(root,name)));
     for (const suffix of ['', '?v=previous-release']) {
