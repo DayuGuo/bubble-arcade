@@ -21,13 +21,13 @@
 
   const pressed = new Map();
   const drops = new Set();
-  let padPointer = null, padButton = null, dropPointer = null, touchDrop, releaseNudge;
+  let padPointer = null, padButton = null, dropPointer = null, touchDrop, nudgeUntil = 0;
 
   function clearInput() {
     padPointer = null;
     steerPad(null);
     releaseDrop();
-    clearTimeout(releaseNudge);
+    nudgeUntil = 0;
     pressed.clear();
     drops.clear();
   }
@@ -37,6 +37,11 @@
     // Most recently pressed direction wins. Releasing it resumes the previous one.
     for (const [id,dx,dy] of pressed.values()) {
       if (id===seat) { input.dx=dx; input.dy=dy; }
+    }
+    // Expire after sampling so even a delayed frame receives a short activation.
+    if (seat===0 && nudgeUntil && performance.now()>=nudgeUntil) {
+      pressed.delete('direction-nudge');
+      nudgeUntil = 0;
     }
     return input;
   }
@@ -107,9 +112,8 @@
     dpad.addEventListener('click',event=>{
       const movement = offsets[event.target.dataset.move];
       if (event.detail!==0 || !movement || !isPlaying()) return;
-      clearTimeout(releaseNudge);
       pressed.set('direction-nudge',movement);
-      releaseNudge = setTimeout(()=>pressed.delete('direction-nudge'),150);
+      nudgeUntil = performance.now()+150;
     });
     touchDrop.addEventListener('click',event=>{
       if (event.detail===0 && isPlaying()) drops.add(0);

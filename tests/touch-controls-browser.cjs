@@ -178,9 +178,11 @@ async function checkPhone(browser, viewport, origin) {
       assert(clock.x+clock.width<=tools.x,'Timer remains visible next to system controls');
     }
     await page.locator('#dpad [data-move=right]').focus();
+    const startX=await page.evaluate(()=>phoneGame.players[0].x);
     await page.keyboard.press('Enter');
-    await page.waitForFunction(()=>phoneDirection?.[0]===1);
-    await page.waitForFunction(()=>phoneDirection?.[0]===0);
+    // A full nudge can fit between two Playwright polls. Verify its displacement
+    // and subsequent release even when the browser draws only one frame.
+    await page.waitForFunction(x=>phoneGame.players[0].x>x && phoneDirection[0]===0,startX);
 
     if (browser.browserType()===chromium) {
       const cdp=await page.context().newCDPSession(page);
