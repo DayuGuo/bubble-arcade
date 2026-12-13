@@ -19,6 +19,10 @@ docker build -t bubble-arcade .
 
 也可以在仓库根目录运行 `python3 package_game.py`，自行生成同样布局的部署包。
 
+静态包和 Node 服务都会给脚本、样式、图片和音乐的地址附上内容版本号。使用反向代理或 CDN 时，请让 `/` 和 `index.html` 每次重新验证，并让缓存区分不同的 `?v=` 参数。更新时整包替换，确保入口引用的文件都已上传。
+
+网页版先加载春日庭院和通用素材，打开选图时才加载预览。冒险中会提前下载下一关。如果过关时提示素材加载失败，恢复网络后点「重新载入」即可接着玩。
+
 ## 离线玩
 
 用电脑浏览器打开下载的单文件即可开始游戏。图片、音效和背景音乐均已内嵌。[下载 bubble-arcade.html](https://github.com/DayuGuo/bubble-arcade/releases/latest/download/bubble-arcade.html)

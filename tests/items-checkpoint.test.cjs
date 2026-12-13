@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createGame, itemTypes, mapIds } = require('../game.js');
+const { createGame, availableBubbles, itemTypes, mapIds } = require('../game.js');
 
 const duel = () => createGame({ mode: 'battle', seats:[0,1], countdown: 0, seed: 19 });
 const frame = 0.05;
@@ -12,17 +12,51 @@ function give(game, seat, type) {
   game.update(frame);
 }
 
-test('an adventure needle immediately restores one missing heart and stays on the floor at three', () => {
+test('adventure needles heal one heart and are consumed immediately even at full health', () => {
   const game = createGame({ mode: 'adventure', countdown: 0, seed: 19 });
   const p = game.players[0];
   p.hp = 1;
   give(game, 0, 'needle');
   assert.deepEqual([p.hp, p.needles, p.pickups.needle], [2, 0, 1]);
   give(game, 0, 'needle');
-  give(game, 0, 'needle');
-  const onFloor = game.items.filter(item => item.x === Math.floor(p.x) && item.y === Math.floor(p.y));
-  assert.deepEqual(onFloor.map(item => item.type), ['needle']);
-  assert.deepEqual([p.hp, p.needles, p.pickups.needle, p.items, game.stats.items], [3, 0, 2, 2, 2]);
+  assert.equal(p.hp, 3);
+  for (let i = 0; i < 3; i++) {
+    give(game, 0, 'needle');
+    assert.equal(game.items.some(item => item.x === 1 && item.y === 1), false);
+    assert.deepEqual([p.hp, p.needles, p.immune], [3, 0, 0]);
+  }
+  assert.deepEqual([p.pickups.needle, p.items, game.stats.items], [5, 5, 5]);
+  game.blasts.push({x:1,y:1,owner:0,ttl:.1});
+  game.update(frame);
+  assert.equal(p.hp, 2, 'Full-health pickups do not prevent or heal subsequent hits');
+});
+
+test('a retired spare needle in an adventure checkpoint cannot block the next hit', () => {
+  const game = createGame({mode:'adventure', countdown:0, seed:19});
+  game.players[0].spareNeedle = true;
+  const resumed = createGame({snapshot:snapshot(game)});
+  const p = resumed.players[0];
+  assert.equal(Object.hasOwn(p, 'spareNeedle'), false);
+  resumed.blasts.push({x:1,y:1,owner:0,ttl:.1});
+  resumed.update(frame);
+  assert.equal(p.hp, 2);
+});
+
+test('injured adventurers collect a needle by walking onto its tile, including during hit immunity', () => {
+  for (const map of mapIds) for (const id of [0, 1]) {
+    const game = createGame({ mode:'adventure', map, seats:[0,1], countdown:0, seed:83 });
+    const p = game.players[id];
+    const x = Math.floor(p.x), y = Math.floor(p.y);
+    const needle = {x:x+1, y, type:'needle'};
+    game.items.push(needle);
+    game.blasts.push({x, y, owner:id, ttl:.15});
+    game.update(frame);
+    assert.equal(p.hp, 2);
+    for (let i=0; i<12; i++) game.update(1/60, {[id]:{dx:1}});
+    assert.ok(p.immune > 0);
+    assert.deepEqual([game.items.includes(needle), p.hp, p.pickups.needle], [false, 3, 1], map);
+    assert.equal(game.players[1-id].pickups.needle, 0);
+  }
 });
 
 test('a full-health partner can leave the same needle for the wounded partner', () => {
@@ -86,6 +120,28 @@ test('pickup totals and per-type history belong to each seat, including capped u
   assert.equal(host.pickups.capacity, 0);
   assert.equal(host.pickups.needle, 1);
   assert.equal(game.stats.items, 1);
+});
+
+test('free bubble capacity follows owned bubbles, ignoring airdrops, opponents and spent slots', () => {
+  const game = duel(), [host, guest] = game.players;
+  const free = () => game.players.map(p => availableBubbles(game, p));
+  const drop = {drop:true};
+  assert.deepEqual(free(), [1, 1]);
+  give(game, 0, 'capacity');
+  game.bombs.push({x:5, y:5, owner:null, timer:5, power:2});
+  game.update(frame, [drop, drop]);
+  assert.deepEqual(free(), [1, 0]);
+  host.x++;
+  guest.x--;
+  game.update(frame, [drop, drop]);
+  assert.deepEqual(free(), [0, 0]);
+  assert.equal(game.bombs.length, 4);
+  game.bombs.find(b => b.owner === 0).timer = 0;
+  game.update(frame);
+  assert.deepEqual(free(), [2, 0], 'Both slots reopen immediately on a chain reaction');
+  host.alive = false;
+  game.bombs.push({owner:guest.id});
+  assert.deepEqual(free(), [0, 0], 'Dead players and excess bubbles cannot create negative counts');
 });
 
 test('old checkpoints retire lightning without changing the remaining inventory and upgrades', () => {

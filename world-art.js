@@ -6,27 +6,13 @@
   const TILE = 64;
   const PROJECTED_HEIGHT = 54;
   const narrowPortrait = window.matchMedia?.('(max-width:580px) and (orientation:portrait)');
-  const scenes = ['sakura', 'harbor', 'garden', 'market', 'reef', 'snow', 'ruins', 'orchard', 'lava'];
-  const images = new Map();
-  // Thumbnails copy their pixels synchronously. Only the active arena needs
-  // a full-size backing canvas after the gallery has been painted.
+  const scenes = window.BubbleAdventure?.mapIds || ['sakura'];
+  const assets = window.BubbleAssets;
+  const core = ['world-sakura', 'world-grass', 'world-decor'];
+  if (window.BubbleEmbeddedArt) core.push(...scenes.slice(1).map(name => 'world-' + name));
+  const ready = assets?.load(core);
+  // Keep one full-size backing canvas for the active arena.
   let backdrop, backdropKey;
-  let loaded = false;
-
-  function load(name) {
-    const path = 'assets/art/world-' + name + '.png';
-    const image = new Image();
-    images.set(name, image);
-    return new Promise((resolve, reject) => {
-      image.onload = resolve;
-      image.onerror = () => reject(new Error('无法加载场景素材 ' + path));
-      image.src = window.BubbleAssetURL?.(path) || path;
-    });
-  }
-
-  const ready = Promise.all([...scenes, 'grass', 'decor'].map(load)).then(() => {
-    loaded = true;
-  });
 
   function layout(gameOrMap = 'sakura') {
     const game = typeof gameOrMap === 'string' ? {map:gameOrMap} : gameOrMap;
@@ -90,9 +76,9 @@
   ];
 
   function perimeterPlate(map) {
-    const plate = images.get(map);
-    const decor = images.get('decor');
-    if (map !== 'sakura' || !decor) return plate;
+    const plate = assets.sheet('world-' + map).image;
+    if (map !== 'sakura') return plate;
+    const decor = assets.sheet('world-decor').image;
     const springPlate = document.createElement('canvas');
     springPlate.width = 1024;
     springPlate.height = 684;
@@ -101,8 +87,6 @@
     for (const [sx,sy,w,h,x,y] of decorations) {
       ctx.drawImage(decor, sx,sy,w,h, x,y,w,h);
     }
-    images.set(map, springPlate);
-    images.delete('decor');
     return springPlate;
   }
 
@@ -158,16 +142,16 @@
   }
 
   function sceneCanvas(camera) {
-    if (!loaded) return null;
     const {map, columns, rows, width, height, tileWidth, tileHeight} = camera;
     const key = map + '/' + columns + '/' + rows;
     if (backdropKey === key) return backdrop;
+    if (!assets.sheet('world-' + map).loaded) return null;
     const canvas = backdrop || (backdrop = document.createElement('canvas'));
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     const ctx = canvas.getContext('2d'), main = map === 'sakura';
     ctx.clearRect(0, 0, width, height);
-    const plate = images.get(map), tiles = main ? images.get('grass') : plate;
+    const tiles = assets.sheet(main ? 'world-grass' : 'world-' + map).image;
     ctx.imageSmoothingEnabled = false;
     const cols = columns - 2, fieldRows = rows - 2;
 
@@ -200,8 +184,8 @@
   };
   function drawMapThumb(canvas, key) {
     if (!canvas) return;
-    if (!loaded) { ready.then(() => drawMapThumb(canvas, key)).catch(() => {}); return; }
     const camera = layout(key === 'leviathan' ? 'reef' : key), painted = sceneCanvas(camera);
+    if (!painted) return;
     const [x,y,w,h] = landmarks[key] || landmarks[camera.map];
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;

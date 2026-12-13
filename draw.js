@@ -76,6 +76,11 @@
     return monster.kind === 'leviathan' ? 104 : monster.summoned ? 66 : monster.maxHp > 1 ? 83 : 48;
   }
 
+  // Checkpoints share one pickup ID. Show its immediate healing effect in adventure.
+  function itemSprite(type, mode) {
+    return type === 'needle' && mode === 'adventure' ? 'heart' : type;
+  }
+
   function drawBoard(canvas, game, options = {}) {
     if (!game?.tiles?.length) return;
     const layout = worlds.layout(game);
@@ -100,7 +105,7 @@
     for (const item of game.items) {
       const bob = options.reducedMotion ? 0 : Math.round(Math.sin(time * 3 + item.x) * 1.4);
       const lift = dropLift(item, game.stats.elapsed, options.reducedMotion);
-      objects.item(ctx, item.type, X(item.x + 0.5) - 23, Y(item.y + 0.5) - 26, 46, true, lift - bob);
+      objects.item(ctx, itemSprite(item.type, game.mode), X(item.x + 0.5) - 23, Y(item.y + 0.5) - 26, 46, true, lift - bob);
     }
     // A pickup can share the exact tile the hermit will charge or an echo
     // will hit. Keep its warning visible above the opaque badge.
@@ -121,7 +126,7 @@
         objects.blast(ctx, cell, X(cell.x), Y(cell.y), tw, th, 0, opacity);
       }
     }
-    const objectsByRow = [];
+    const objectsByRow = [], lockedTiles = [];
     // Put the cast at foot level so players standing on the locked tile can see it.
     function queueSkill(kind, phase, cells, countdown) {
       for (const cell of cells) {
@@ -136,7 +141,10 @@
         if (m.kind === 'leviathan' && m.attack !== 'frostPincer') {
           for (const cell of m.attackTiles) {
             const locked = m.anchors?.some(a => a.x === cell.x && a.y === cell.y);
-            objects.tideTile(ctx, m.phase, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion, locked);
+            const mark = () => objects.tideTile(ctx, m.phase, X(cell.x), Y(cell.y), tw, th,
+              m.phaseTime, options.reducedMotion, locked);
+            if (locked) lockedTiles.push(mark);
+            else mark();
           }
         } else {
           const kind = m.attack === 'frostPincer' ? (m.secondPulse ? 'pincer' : 'feather') : m.kind;
@@ -182,8 +190,11 @@
         objects.bubble(ctx, bomb, X(x + 0.5) - 28, Y(y + 0.92) - 56, 56, time, options.reducedMotion,
           dropLift(bomb, game.stats.elapsed, options.reducedMotion)) });
     }
+    const dragon = game.monsters?.find(m => m.kind === 'leviathan');
     for (const p of game.players) {
-      objectsByRow.push({ y: p.y, draw: () =>
+      // Its tall sprite can cover a whole player one row behind it.
+      const overlaps = dragon && Math.abs(dragon.x - p.x) < .9 && p.y <= dragon.y && dragon.y - p.y < 1.2;
+      objectsByRow.push({ y: overlaps ? dragon.y + .001 : p.y, draw: () =>
         actor(ctx, p, X(p.x), Y(p.y + window.BubbleGame.PLAYER_RADIUS), time, options, game) });
     }
     const healthBars = [];
@@ -234,14 +245,16 @@
     }
     objectsByRow.sort((a,b) => a.y - b.y);
     for (const layer of objectsByRow) layer.draw();
+    // The center of a targeted attack must survive both character and splash occlusion.
+    for (const draw of lockedTiles) draw();
     // The gauge remains legible when a tile of cover stands in front of the boss.
     for (const {monster,x,feet} of healthBars) bossHealth(ctx, monster, x, feet);
     if (view) ctx.restore();
   }
 
-  function drawItemIcon(canvas, type) {
+  function drawItemIcon(canvas, type, mode) {
     canvas.width = canvas.height = 64;
-    objects.item(canvas.getContext('2d'), type, 0, 0, 64);
+    objects.item(canvas.getContext('2d'), itemSprite(type, mode), 0, 0, 64);
   }
 
   function drawMapThumb(canvas, key) {

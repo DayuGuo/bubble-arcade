@@ -48,29 +48,35 @@ function startResponse(req, res, type, size, tag, immutable = false) {
 }
 
 // Cache the site and its compressed representations once for all visitors.
-function loadStatic(root, scripts) {
+function loadStatic(root, scripts = ['index.html']) {
   const files = new Map();
   const versions = {};
-  for (const file of ['assets/music/garden.mp3', 'assets/music/rush.mp3']) {
-    const body = fs.readFileSync(path.join(root, file));
-    files.set(file, {body, tag:digest(body), mime:mime['.mp3']});
-  }
-  for (const name of fs.readdirSync(path.join(root, 'assets/art'))) {
-    if (!/^[a-z][a-z0-9-]*\.png$/.test(name)) continue;
-    const file = 'assets/art/' + name;
+  const art = fs.readdirSync(path.join(root, 'assets/art')).sort()
+    .filter(name => /^[a-z][a-z0-9-]*\.png$/.test(name)).map(name => 'assets/art/' + name);
+  for (const file of [...art, 'assets/music/garden.mp3', 'assets/music/rush.mp3']) {
     const body = fs.readFileSync(path.join(root, file));
     const tag = digest(body);
     versions[file] = tag;
-    files.set(file, {body, tag, mime: mime['.png']});
+    files.set(file, {body, tag, mime: mime[path.extname(file)]});
   }
-  for (const file of scripts) {
+  function addText(file) {
+    if (files.has(file)) return files.get(file).tag;
     let body = fs.readFileSync(path.join(root, file));
-    if (file === 'atlas.js') {
+    if (file === 'index.html') {
+      const links = /<script src="([\w.-]+\.js)"><\/script>|<link rel="stylesheet" href="([\w.-]+\.css)">/g;
+      body = Buffer.from(body.toString().replace(links, (element, script, style) => {
+        const name = script || style;
+        return element.replace(name, name + '?v=' + addText(name));
+      }));
+    } else if (file === 'atlas.js') {
       const manifest = 'window.BubbleArtVersions=' + JSON.stringify(versions) + ';\n';
       body = Buffer.concat([Buffer.from(manifest), body]);
     }
-    files.set(file, {body, tag: digest(body), compressed: gzipSync(body), mime: mime[path.extname(file)]});
+    const tag = digest(body);
+    files.set(file, {body, tag, compressed: gzipSync(body), mime: mime[path.extname(file)]});
+    return tag;
   }
+  for (const file of scripts) addText(file);
   // The standalone download already contains all PNGs. Stream it from disk so
   // browsers sharing the online game do not also reserve a copy in memory.
   const standalone = '泡泡大作战.html';
@@ -85,7 +91,7 @@ function loadStatic(root, scripts) {
           res.setHeader('Content-Encoding', 'gzip');
         }
       }
-      const immutable = asset.mime === mime['.png'] && version === asset.tag;
+      const immutable = asset.mime !== mime['.html'] && version === asset.tag;
       if (startResponse(req,res,asset.mime,bytes.length,asset.tag,immutable)) res.end(bytes);
       return true;
     }

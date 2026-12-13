@@ -21,6 +21,36 @@ body {
   margin: 0;
 }
 
+#spectate {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 2%;
+  transform: translateX(-50%);
+  display: flex;
+  background: #282b41ee;
+  border-radius: 12px;
+  box-shadow: 0 2px 0 #191e36;
+  padding: 3px;
+}
+
+#spectate button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--paper);
+  background: transparent;
+}
+
+#spectate #spectate-restart { color: var(--ink); background: #ffe399; }
+#asset-dialog { width: min(300px, 90%); text-align: center; padding: 18px; }
+#asset-status { margin-bottom: 12px; }
+#asset-dialog button { min-height: 44px; }
+
 button,input,select {
   font: inherit;
   color: inherit;
@@ -65,6 +95,12 @@ h1,h2,h3,p {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+#announce {
+  position: fixed;
+  top: 0;
+  left: 0;
 }
 
 .page {
@@ -323,7 +359,7 @@ h1,h2,h3,p {
   align-self: end;
 }
 
-.player>span:not(.picked) {
+.player .avatar + span {
   align-self: end;
   display: flex;
   gap: .28cqw;
@@ -340,8 +376,10 @@ h1,h2,h3,p {
   font-size: clamp(9px,.67cqw,13px);
   color: #e5dcd8;
 }
-body[data-mode="teams"] .player:is([data-seat="0"],[data-seat="1"]) b { color: #ffc3ad; }
-body[data-mode="teams"] .player:is([data-seat="2"],[data-seat="3"]) b { color: #b9e2ff; }
+body[data-mode="teams"] .player:is([data-seat="0"],[data-seat="1"]) .avatar + span { color: #ffc3ad; }
+body[data-mode="teams"] .player:is([data-seat="2"],[data-seat="3"]) .avatar + span { color: #b9e2ff; }
+
+.rack { display: none; }
 
 .player .picked {
   grid-column: 2;
@@ -388,17 +426,15 @@ body[data-phase="ready"] .field-inventory {
   border-right: 1px solid #635b70;
 }
 
+[data-seat="0"] { --seat-color: #ffb2a7; }
+[data-seat="1"] { --seat-color: #9ed9ff; }
+[data-seat="2"] { --seat-color: #ffdc8c; }
+[data-seat="3"] { --seat-color: #a9ddb0; }
+
 .pickup-owner b {
   font: 800 clamp(12px,1.1cqw,17px)/1 var(--mono);
-  color: #ffb2a7;
+  color: var(--seat-color);
 }
-
-.pickup-row[data-seat="1"] .pickup-owner b {
-  color: #9ed9ff;
-}
-
-.pickup-row[data-seat="2"] .pickup-owner b { color: #ffdc8c; }
-.pickup-row[data-seat="3"] .pickup-owner b { color: #a9ddb0; }
 
 .pickup-name,.pickup-owner small {
   font-size: clamp(10px,.76cqw,12px);
@@ -425,13 +461,22 @@ body[data-phase="ready"] .field-inventory {
   font-variant-numeric: tabular-nums;
 }
 
-.pickup-slot[data-count="0"] canvas {
+.pickup-slot[data-owned="false"] canvas {
   opacity: .48;
   filter: saturate(.55);
 }
 
-.pickup-slot[data-count="0"] b {
+body[data-mode="adventure"] .pickup-slot[data-item="needle"] canvas {
+  opacity: 1;
+  filter: none;
+}
+
+.pickup-slot[data-owned="false"] b {
   color: #bdb8c7;
+}
+
+.pickup-slot[data-owned="true"]:not([data-count]) b {
+  color: #bce5b6;
 }
 
 @container (max-width: 1120px) {
@@ -600,11 +645,17 @@ body:not([data-phase="ready"]) .ready-actions,body:not([data-phase="ready"]) .ma
 }
 
 .overlay {
+  position: fixed;
+  place-items: safe center;
+  overflow: auto;
+  padding: max(8px,env(safe-area-inset-top)) 0 max(8px,env(safe-area-inset-bottom));
   background: #1d203960;
 }
 
+.overlay-card button { min-height: 44px; }
+
 .overlay-card {
-  width: min(290px,78%);
+  width: min(290px,calc(100% - 32px));
   background: var(--paper);
   border: 2px solid #514e5b;
   padding: 16px;
@@ -626,6 +677,19 @@ body:not([data-phase="ready"]) .ready-actions,body:not([data-phase="ready"]) .ma
   margin: 5px 0 12px;
   color: var(--muted);
   font-size: 13px;
+}
+
+.overlay-card .scores {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 2px 8px;
+  font-variant-numeric: tabular-nums;
+}
+.scores > span:last-child:nth-child(odd) { grid-column: 1/-1; }
+
+@media (max-height: 320px) {
+  .overlay-card { padding-block: 10px 6px; }
+  .overlay-card > canvas { width: 32px; height: 32px; }
 }
 
 .round-intro {
@@ -817,8 +881,8 @@ body[data-mode="adventure"] .scoreboard > :not(.adventure-stage) { display: none
   image-rendering: pixelated;
 }
 .life-hearts .empty { opacity: .36; filter: grayscale(1); }
-@media (max-width: 580px) and (orientation: portrait) {
-  body[data-mode="adventure"][data-phase="playing"] .player { width: min(45%,124px); }
+@media (not (any-pointer: coarse)) and (max-width: 580px) and (orientation: portrait) {
+  body[data-mode="adventure"]:not([data-phase="ready"]) .player { width: min(45%,124px); }
 }
 @media (any-pointer: coarse) {
   .play-setup .mode-options span,.play-bot-options select { min-height: 44px; }
@@ -1473,7 +1537,7 @@ dialog::backdrop {
 
   .ready-actions .rim-button { min-height: 44px; }
 
-  body[data-phase="playing"] .touch-controls {
+  body:not([data-phase="ready"]) .touch-controls {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -1541,16 +1605,101 @@ dialog::backdrop {
 }
 
 @media (any-pointer:coarse) and (max-width:580px) and (orientation:portrait) {
-  body[data-phase="playing"] .board-viewport { display: flex; justify-content: center; }
-  body[data-phase="playing"] #board {
-    --chrome-height: 170px;
-    width: min(128%,calc((100svh - 3 * var(--touch-key) - var(--chrome-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * var(--board-ratio,1.4971)));
+  .page { padding-top: env(safe-area-inset-top); }
+  #arena { scroll-margin-top: env(safe-area-inset-top); }
+
+  /* Budget one or two rows of seats before sizing the board. Keep this layout
+     behind the pause and result dialogs so the field doesn't move. */
+  body:not([data-phase="ready"]) #lobby {
+    --seat-height: 64px;
+    --roster-height: calc(var(--seat-height) + 12px);
+    --dock-height: calc(var(--pad-width) + 10px + max(12px,env(safe-area-inset-bottom)));
+    --tool-inset: clamp(1px,calc(12.5vw - 39px),6px);
+    display: grid;
+    grid-template-rows: max-content minmax(var(--dock-height),1fr);
+    min-height: 100svh;
+    width: 100%;
+    background: #303146;
+  }
+  body.multi-inventory #arena { --roster-height: calc(2 * var(--seat-height) + 16px); }
+  body:not([data-phase="ready"]) .board-viewport { display: flex; justify-content: center; }
+  body:not([data-phase="ready"]) #board {
+    --field-height: calc(100svh - env(safe-area-inset-top) - 50px - var(--roster-height) - var(--dock-height));
+    width: min(128%,calc(var(--field-height) * var(--board-ratio,1.4971)));
     flex: none;
     margin: 0;
   }
-  body.multi-inventory[data-phase="playing"] #board { --chrome-height: 232px; }
-  .page { padding-top: env(safe-area-inset-top); }
-  #arena { scroll-margin-top: env(safe-area-inset-top); }
+  body:not([data-phase="ready"]) :is(.brand,#field-inventory) { display: none; }
+  body:not([data-phase="ready"]) .hud-head {
+    padding-inline: calc(44px + var(--tool-inset)) var(--tool-inset);
+    grid-template-columns: 44px minmax(0,1fr) 44px 44px;
+    align-items: center;
+    gap: 0;
+  }
+  body:not([data-phase="ready"]) .system-buttons { display: contents; }
+  body:not([data-phase="ready"]) .emote-tool { order: -1; }
+  body:not([data-phase="ready"]) .popover { left: 0; right: auto; }
+  .match-pause {
+    inset: -47px auto auto var(--tool-inset);
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+  }
+  .match-pause canvas { width: 28px; height: 28px; }
+  .adventure-stage { padding: 3px 2px; max-width: 100%; }
+  .adventure-stage small { white-space: normal; }
+
+  body:not([data-phase="ready"]) .roster-area { padding: 6px; background: #28293e; }
+  body:not([data-phase="ready"]) .roster {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 4px;
+  }
+  body:not([data-phase="ready"]) .player {
+    --pickup-icon: clamp(17px,5.3vw,21px);
+    width: auto;
+    height: var(--seat-height);
+    grid-template-columns: 30px 1fr auto;
+    grid-template-rows: 30px 1fr;
+    gap: 1px 4px;
+    padding: 3px clamp(6px,calc(7.5vw - 18px),9px) 6px;
+    background: #383952;
+    border: 1px solid #535570;
+    border-radius: 7px;
+  }
+  body:not([data-phase="ready"]) .player:only-child { grid-column: 1/-1; --pickup-icon: 21px; }
+  body:not([data-phase="ready"]) .player[aria-pressed="true"] { border-color: var(--seat-color); }
+  body:not([data-phase="ready"]) .player .avatar { grid-row: 1; width: 29px; }
+  body:not([data-phase="ready"]) .player .avatar + span { align-self: center; gap: 4px; padding: 0; }
+  body:not([data-phase="ready"]) .player .avatar + span b { color: var(--seat-color); }
+  body:not([data-phase="ready"]) .player .picked { grid-column: 3; align-self: center; padding: 0; white-space: nowrap; }
+  body:not([data-phase="ready"]) .player :is(small,.picked) { font-size: clamp(10px,3vw,12px); color: #d9d5e2; }
+  body:not([data-phase="ready"]) .life-hearts canvas { width: clamp(10px,3.6vw,16px); }
+  body:not([data-phase="ready"]) .rack {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: space-between;
+  }
+  .rack .pickup-slot { display: flex; min-width: 0; gap: clamp(1px,calc(5vw - 15px),3px); }
+  .rack .pickup-slot canvas { min-width: 0; object-fit: contain; }
+  .rack .pickup-slot b { font-size: 11px; }
+  .rack .pickup-slot[data-owned="false"] canvas { opacity: .7; }
+  body:not([data-phase="ready"]) .touch-controls { padding-inline: clamp(18px,6vw,32px); }
+  .drop-button { min-width: 90px; }
+  .drop-art { width: 72px; height: 72px; }
+
+  @media (max-width:359px) {
+    .hud-head .score-side { width: 36px; gap: 1px; }
+    .hud-head .clock { width: 60px; }
+    .hud-head .clock canvas { display: none; }
+  }
+  @media (min-width:360px) {
+    .hud-head .score-side { width: 42px; }
+    .hud-head .clock { width: 70px; }
+    .hud-head .system-btn canvas,.match-pause canvas { width: 30px; height: 30px; }
+  }
 }
 
 .board-viewport {
@@ -1629,6 +1778,20 @@ body.multi-inventory .field-inventory .pickup-name { display: none; }
 @container (max-width: 550px) {
   body.multi-inventory .pickup-slot { grid-template-columns: auto; justify-items: center; gap: 1px; }
   body.multi-inventory .pickup-slot canvas { grid-row: auto; }
+
+  /* A small phone in landscape has two narrow grips beside the inventory.
+     Stack its icons over the counts as soon as a second seat joins. */
+  @media (any-pointer:coarse) and (orientation:landscape) {
+    .field-inventory:has(.pickup-row + .pickup-row) { --pickup-icon: 16px; }
+    .field-inventory:has(.pickup-row + .pickup-row) .pickup-row {
+      flex: 1;
+      justify-content: space-between;
+      gap: 2px;
+      padding-block: 1px;
+    }
+    .field-inventory:has(.pickup-row + .pickup-row) .pickup-slot { grid-template-columns: auto; justify-items: center; gap: 1px; }
+    .field-inventory:has(.pickup-row + .pickup-row) .pickup-slot canvas { grid-row: auto; }
+  }
 }
 
 @media (min-width: 581px), (orientation: landscape) {
@@ -1658,46 +1821,46 @@ body.multi-inventory .field-inventory .pickup-name { display: none; }
     --right-rail: calc(88px + env(safe-area-inset-right));
   }
 
-  body[data-phase="playing"] #lobby {
+  body:not([data-phase="ready"]) #lobby {
     width: 100%;
     padding-inline: var(--left-rail) var(--right-rail);
   }
 
-  body[data-phase="playing"] #arena {
+  body:not([data-phase="ready"]) #arena {
     --inventory-height: 36px;
     width: min(100%,calc((100svh - var(--inventory-height)) * var(--board-ratio,1.4971)));
     margin-inline: auto;
   }
 
-  body.multi-inventory[data-phase="playing"] #arena {
+  body.multi-inventory:not([data-phase="ready"]) #arena {
     --inventory-height: 96px;
   }
 
-  body[data-phase="playing"] .board-viewport { display: flex; justify-content: center; }
-  body[data-phase="playing"] #board {
+  body:not([data-phase="ready"]) .board-viewport { display: flex; justify-content: center; }
+  body:not([data-phase="ready"]) #board {
     flex: none;
     width: min(120%,calc((100svh - var(--inventory-height)) * var(--board-ratio,1.4971)));
   }
-  body[data-phase="playing"] .system-buttons {
+  body:not([data-phase="ready"]) .system-buttons {
     position: absolute; left: calc(100% + 6px); top: 6px;
     flex-direction: column;
   }
-  body[data-phase="playing"] .score-side,body[data-phase="playing"] .clock {
+  body:not([data-phase="ready"]) .score-side,body:not([data-phase="ready"]) .clock {
     min-width: 38px; min-height: 24px; font-size: clamp(12px,2.4cqw,17px);
   }
-  body[data-phase="playing"] .clock { min-width: 72px; }
-  body[data-phase="playing"] .roster-area {
+  body:not([data-phase="ready"]) .clock { min-width: 72px; }
+  body:not([data-phase="ready"]) .roster-area {
     left: auto; right: calc(100% + 6px); top: 6px; width: var(--pad-width);
   }
-  body[data-phase="playing"] .roster { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px; }
-  body[data-phase="playing"] .player { height: 32px; }
-  body[data-phase="playing"] .player b { font-size: 11px; }
-  body[data-phase="playing"] .player :is(small,.picked) { font-size: 8px; }
-  body[data-phase="playing"] .match-pause {
+  body:not([data-phase="ready"]) .roster { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px; }
+  body:not([data-phase="ready"]) .player { height: 32px; }
+  body:not([data-phase="ready"]) .player b { font-size: 11px; }
+  body:not([data-phase="ready"]) .player :is(small,.picked) { font-size: 8px; }
+  body:not([data-phase="ready"]) .match-pause {
     left: calc(100% + 6px); top: 128px; bottom: auto;
   }
 
-  body[data-phase="playing"] .touch-controls {
+  body:not([data-phase="ready"]) .touch-controls {
     position: fixed;
     inset: auto 0 max(12px,env(safe-area-inset-bottom));
     padding: 0 calc(6px + env(safe-area-inset-right)) 0 calc(6px + env(safe-area-inset-left));
@@ -1722,25 +1885,25 @@ body.multi-inventory .field-inventory .pickup-name { display: none; }
 
 /* Fit keyboard play to compact Mac windows, including narrow split views. */
 @media (any-pointer: fine) and (not (any-pointer: coarse)) {
-  body[data-phase="playing"]:not(.multi-inventory) { --below-board: 38px; }
+  body:not([data-phase="ready"]):not(.multi-inventory) { --below-board: 38px; }
   @media (max-height:446px),(max-width:550px) {
-    body.multi-inventory[data-phase="playing"] { --below-board: 108px; }
+    body.multi-inventory:not([data-phase="ready"]) { --below-board: 108px; }
   }
 }
 @media (any-pointer: fine) and (not (any-pointer: coarse)) and (max-width:580px) and (orientation:portrait) {
-  body[data-phase="playing"] .board-viewport { display: flex; justify-content: center; }
-  body[data-phase="playing"] #board {
+  body:not([data-phase="ready"]) .board-viewport { display: flex; justify-content: center; }
+  body:not([data-phase="ready"]) #board {
     --outside-board: 140px;
     flex: none;
     margin: 0;
     width: min(128%,calc((100svh - var(--outside-board)) * var(--board-ratio,1.4971)));
   }
-  body.multi-inventory[data-phase="playing"] #board { --outside-board: 206px; }
+  body.multi-inventory:not([data-phase="ready"]) #board { --outside-board: 206px; }
 }
 
 /* Tablet portraits keep the inventory and thumb controls next to the field. */
 @media (any-pointer: coarse) and (min-width:581px) and (orientation:portrait) {
-  body[data-phase="playing"] #lobby {
+  body:not([data-phase="ready"]) #lobby {
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -1748,51 +1911,51 @@ body.multi-inventory .field-inventory .pickup-name { display: none; }
     width: 100%;
     padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
   }
-  body[data-phase="playing"] #arena {
+  body:not([data-phase="ready"]) #arena {
     --inventory-height: 38px;
     --dock-height: calc(var(--pad-width) + 24px);
     --scene-height: calc(100svh - var(--dock-height) - 52px - var(--inventory-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
-  body.multi-inventory[data-phase="playing"] #arena { --inventory-height: 76px; }
+  body.multi-inventory:not([data-phase="ready"]) #arena { --inventory-height: 76px; }
 
-  body[data-phase="playing"] .scene {
+  body:not([data-phase="ready"]) .scene {
     display: grid;
     grid-template-columns: minmax(0,1fr) auto auto;
     background: #343447;
   }
-  body[data-phase="playing"] .board-viewport {
+  body:not([data-phase="ready"]) .board-viewport {
     grid-column: 1 / -1;
     display: flex;
     justify-content: center;
     background: #282736;
   }
-  body[data-phase="playing"] #board {
+  body:not([data-phase="ready"]) #board {
     flex: none;
     width: min(120%,calc(var(--scene-height) * var(--board-ratio,1.4971)));
   }
-  body[data-phase="playing"] .roster-area {
+  body:not([data-phase="ready"]) .roster-area {
     position: static;
     grid-area: 2 / 1;
     width: auto;
     padding: 4px;
   }
-  body[data-phase="playing"] .roster { display: flex; gap: 4px; }
-  body[data-phase="playing"] .player {
+  body:not([data-phase="ready"]) .roster { display: flex; gap: 4px; }
+  body:not([data-phase="ready"]) .player {
     width: min(25%,124px);
     min-width: 0;
     height: 44px;
     grid-template-columns: 36% 1fr;
   }
-  body[data-phase="playing"] .player b { font-size: 13px; }
-  body[data-phase="playing"] .player :is(small,.picked) { font-size: 10px; }
-  body[data-phase="playing"] .match-pause {
+  body:not([data-phase="ready"]) .player b { font-size: 13px; }
+  body:not([data-phase="ready"]) .player :is(small,.picked) { font-size: 10px; }
+  body:not([data-phase="ready"]) .match-pause {
     position: static;
     align-self: center;
     margin-right: 4px;
     min-height: 44px;
   }
-  body[data-phase="playing"] .match-pause { grid-area: 2 / 3; width: 44px; }
-  body[data-phase="playing"] .field-inventory {
+  body:not([data-phase="ready"]) .match-pause { grid-area: 2 / 3; width: 44px; }
+  body:not([data-phase="ready"]) .field-inventory {
     grid-area: 2 / 1;
     place-self: stretch;
     max-width: none;
@@ -1800,19 +1963,19 @@ body.multi-inventory .field-inventory .pickup-name { display: none; }
     padding: 3px;
     background: #2a293d;
   }
-  body[data-phase="playing"] .touch-controls { padding: 12px clamp(20px,6vw,64px); }
+  body:not([data-phase="ready"]) .touch-controls { padding: 12px clamp(20px,6vw,64px); }
 }
 
 /* On a landscape tablet the side space serves both the hands and the roster. */
 @media (any-pointer:coarse) and (orientation:landscape) and (min-height:601px) {
-  body[data-phase="playing"] #lobby { display: grid; align-items: center; min-height: 100svh; }
-  body[data-phase="playing"] .roster-area { width: min(var(--pad-width),154px); }
-  body[data-phase="playing"] .roster { grid-template-columns: 1fr; gap: 4px; }
-  body[data-phase="playing"] .player { height: 44px; }
-  body[data-phase="playing"] .player .avatar { width: auto; height: 40px; max-width: 100%; object-fit: contain; justify-self: center; }
-  body[data-phase="playing"] .player b { font-size: 14px; }
-  body[data-phase="playing"] .player :is(small,.picked) { font-size: 10px; }
-  body[data-phase="playing"] .match-pause { top: 162px; }
+  body:not([data-phase="ready"]) #lobby { display: grid; align-items: center; min-height: 100svh; }
+  body:not([data-phase="ready"]) .roster-area { width: min(var(--pad-width),154px); }
+  body:not([data-phase="ready"]) .roster { grid-template-columns: 1fr; gap: 4px; }
+  body:not([data-phase="ready"]) .player { height: 44px; }
+  body:not([data-phase="ready"]) .player .avatar { width: auto; height: 40px; max-width: 100%; object-fit: contain; justify-self: center; }
+  body:not([data-phase="ready"]) .player b { font-size: 14px; }
+  body:not([data-phase="ready"]) .player :is(small,.picked) { font-size: 10px; }
+  body:not([data-phase="ready"]) .match-pause { top: 162px; }
 }
 @media (any-pointer:coarse) and (min-width:581px) and (min-height:601px) {
   .system-btn,.match-pause { min-width: 44px; min-height: 44px; }

@@ -44,7 +44,7 @@ function drawScene(tile, player, pushes=[], monsters=[], effects={}, options={})
   const records=[];
   const window={
     BubbleGame:rules, HudArt:{},
-    WorldArt:{layout:()=>({left:112,top:74,width:1024,height:684,tileWidth:64,tileHeight:54}),drawBackground(){}},
+    WorldArt:{layout:()=>({left:112,top:74,width:1024,height:684,tileWidth:64,tileHeight:54}),adventureView:()=>null,drawBackground(){}},
     ActorArt:{
       draw(_ctx,_id,_direction,stride,pose){records.push({name:'actor',stride,pose});},
       drawMonster(_ctx,m,x,feet){records.push({name:'monster',id:m.id,x,feet});},
@@ -70,6 +70,26 @@ function drawScene(tile, player, pushes=[], monsters=[], effects={}, options={})
     bombs:[],blasts:[],items:[],stats:{elapsed:1},...effects},{time:1,...options});
   return records;
 }
+
+test('only adventure paints a heart for the shared needle pickup on the ground',()=>{
+  const items=[{type:'needle',x:1,y:1},{type:'shield',x:2,y:1}];
+  for(const mode of ['adventure','battle','teams']) {
+    const icons=drawScene('.',{},[],[],{mode,items}).filter(r=>r.name==='item').map(r=>r.type);
+    assert.deepEqual(icons,[mode==='adventure'?'heart':'needle','shield']);
+    assert.equal(items[0].type,'needle');
+  }
+});
+
+test('the dragon cannot hide a nearby player or their locked tile, even with motion reduced',()=>{
+  const boss={id:6,kind:'leviathan',x:3.5,y:4.1,phase:'warn',attack:'cross',phaseTime:.4,
+    attackTiles:[{x:3,y:3},{x:4,y:3}],anchors:[{x:3,y:3}]};
+  for(const reducedMotion of [false,true]){
+    const order=x=>drawScene('.',{x,y:3.5},[],[boss],{},{reducedMotion})
+      .filter(r=>r.name!=='feet').map(r=>r.name==='tide'?r.x:r.name);
+    assert.deepEqual(order(3.5),[368,'monster','actor',304]);
+    assert.deepEqual(order(1.5),[368,'actor','monster',304]);
+  }
+});
 
 test('actors beside cover stay visible at its centerline, and walk behind its far side',()=>{
   for(const tile of ['#','+','X']) {

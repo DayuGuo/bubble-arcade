@@ -53,6 +53,36 @@ body {
   margin: 0;
 }
 
+#spectate {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 2%;
+  transform: translateX(-50%);
+  display: flex;
+  background: #282b41ee;
+  border-radius: 12px;
+  box-shadow: 0 2px 0 #191e36;
+  padding: 3px;
+}
+
+#spectate button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--paper);
+  background: transparent;
+}
+
+#spectate #spectate-restart { color: var(--ink); background: #ffe399; }
+#asset-dialog { width: min(300px, 90%); text-align: center; padding: 18px; }
+#asset-status { margin-bottom: 12px; }
+#asset-dialog button { min-height: 44px; }
+
 button,input,select {
   font: inherit;
   color: inherit;
@@ -97,6 +127,12 @@ h1,h2,h3,p {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+#announce {
+  position: fixed;
+  top: 0;
+  left: 0;
 }
 
 .page {
@@ -355,7 +391,7 @@ h1,h2,h3,p {
   align-self: end;
 }
 
-.player>span:not(.picked) {
+.player .avatar + span {
   align-self: end;
   display: flex;
   gap: .28cqw;
@@ -372,8 +408,10 @@ h1,h2,h3,p {
   font-size: clamp(9px,.67cqw,13px);
   color: #e5dcd8;
 }
-body[data-mode="teams"] .player:is([data-seat="0"],[data-seat="1"]) b { color: #ffc3ad; }
-body[data-mode="teams"] .player:is([data-seat="2"],[data-seat="3"]) b { color: #b9e2ff; }
+body[data-mode="teams"] .player:is([data-seat="0"],[data-seat="1"]) .avatar + span { color: #ffc3ad; }
+body[data-mode="teams"] .player:is([data-seat="2"],[data-seat="3"]) .avatar + span { color: #b9e2ff; }
+
+.rack { display: none; }
 
 .player .picked {
   grid-column: 2;
@@ -420,17 +458,15 @@ body[data-phase="ready"] .field-inventory {
   border-right: 1px solid #635b70;
 }
 
+[data-seat="0"] { --seat-color: #ffb2a7; }
+[data-seat="1"] { --seat-color: #9ed9ff; }
+[data-seat="2"] { --seat-color: #ffdc8c; }
+[data-seat="3"] { --seat-color: #a9ddb0; }
+
 .pickup-owner b {
   font: 800 clamp(12px,1.1cqw,17px)/1 var(--mono);
-  color: #ffb2a7;
+  color: var(--seat-color);
 }
-
-.pickup-row[data-seat="1"] .pickup-owner b {
-  color: #9ed9ff;
-}
-
-.pickup-row[data-seat="2"] .pickup-owner b { color: #ffdc8c; }
-.pickup-row[data-seat="3"] .pickup-owner b { color: #a9ddb0; }
 
 .pickup-name,.pickup-owner small {
   font-size: clamp(10px,.76cqw,12px);
@@ -457,13 +493,22 @@ body[data-phase="ready"] .field-inventory {
   font-variant-numeric: tabular-nums;
 }
 
-.pickup-slot[data-count="0"] canvas {
+.pickup-slot[data-owned="false"] canvas {
   opacity: .48;
   filter: saturate(.55);
 }
 
-.pickup-slot[data-count="0"] b {
+body[data-mode="adventure"] .pickup-slot[data-item="needle"] canvas {
+  opacity: 1;
+  filter: none;
+}
+
+.pickup-slot[data-owned="false"] b {
   color: #bdb8c7;
+}
+
+.pickup-slot[data-owned="true"]:not([data-count]) b {
+  color: #bce5b6;
 }
 
 @container (max-width: 1120px) {
@@ -632,11 +677,17 @@ body:not([data-phase="ready"]) .ready-actions,body:not([data-phase="ready"]) .ma
 }
 
 .overlay {
+  position: fixed;
+  place-items: safe center;
+  overflow: auto;
+  padding: max(8px,env(safe-area-inset-top)) 0 max(8px,env(safe-area-inset-bottom));
   background: #1d203960;
 }
 
+.overlay-card button { min-height: 44px; }
+
 .overlay-card {
-  width: min(290px,78%);
+  width: min(290px,calc(100% - 32px));
   background: var(--paper);
   border: 2px solid #514e5b;
   padding: 16px;
@@ -658,6 +709,19 @@ body:not([data-phase="ready"]) .ready-actions,body:not([data-phase="ready"]) .ma
   margin: 5px 0 12px;
   color: var(--muted);
   font-size: 13px;
+}
+
+.overlay-card .scores {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 2px 8px;
+  font-variant-numeric: tabular-nums;
+}
+.scores > span:last-child:nth-child(odd) { grid-column: 1/-1; }
+
+@media (max-height: 320px) {
+  .overlay-card { padding-block: 10px 6px; }
+  .overlay-card > canvas { width: 32px; height: 32px; }
 }
 
 .round-intro {
@@ -849,8 +913,8 @@ body[data-mode="adventure"] .scoreboard > :not(.adventure-stage) { display: none
   image-rendering: pixelated;
 }
 .life-hearts .empty { opacity: .36; filter: grayscale(1); }
-@media (max-width: 580px) and (orientation: portrait) {
-  body[data-mode="adventure"][data-phase="playing"] .player { width: min(45%,124px); }
+@media (not (any-pointer: coarse)) and (max-width: 580px) and (orientation: portrait) {
+  body[data-mode="adventure"]:not([data-phase="ready"]) .player { width: min(45%,124px); }
 }
 @media (any-pointer: coarse) {
   .play-setup .mode-options span,.play-bot-options select { min-height: 44px; }
@@ -1505,7 +1569,7 @@ dialog::backdrop {
 
   .ready-actions .rim-button { min-height: 44px; }
 
-  body[data-phase="playing"] .touch-controls {
+  body:not([data-phase="ready"]) .touch-controls {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -1573,16 +1637,101 @@ dialog::backdrop {
 }
 
 @media (any-pointer:coarse) and (max-width:580px) and (orientation:portrait) {
-  body[data-phase="playing"] .board-viewport { display: flex; justify-content: center; }
-  body[data-phase="playing"] #board {
-    --chrome-height: 170px;
-    width: min(128%,calc((100svh - 3 * var(--touch-key) - var(--chrome-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * var(--board-ratio,1.4971)));
+  .page { padding-top: env(safe-area-inset-top); }
+  #arena { scroll-margin-top: env(safe-area-inset-top); }
+
+  /* Budget one or two rows of seats before sizing the board. Keep this layout
+     behind the pause and result dialogs so the field doesn't move. */
+  body:not([data-phase="ready"]) #lobby {
+    --seat-height: 64px;
+    --roster-height: calc(var(--seat-height) + 12px);
+    --dock-height: calc(var(--pad-width) + 10px + max(12px,env(safe-area-inset-bottom)));
+    --tool-inset: clamp(1px,calc(12.5vw - 39px),6px);
+    display: grid;
+    grid-template-rows: max-content minmax(var(--dock-height),1fr);
+    min-height: 100svh;
+    width: 100%;
+    background: #303146;
+  }
+  body.multi-inventory #arena { --roster-height: calc(2 * var(--seat-height) + 16px); }
+  body:not([data-phase="ready"]) .board-viewport { display: flex; justify-content: center; }
+  body:not([data-phase="ready"]) #board {
+    --field-height: calc(100svh - env(safe-area-inset-top) - 50px - var(--roster-height) - var(--dock-height));
+    width: min(128%,calc(var(--field-height) * var(--board-ratio,1.4971)));
     flex: none;
     margin: 0;
   }
-  body.multi-inventory[data-phase="playing"] #board { --chrome-height: 232px; }
-  .page { padding-top: env(safe-area-inset-top); }
-  #arena { scroll-margin-top: env(safe-area-inset-top); }
+  body:not([data-phase="ready"]) :is(.brand,#field-inventory) { display: none; }
+  body:not([data-phase="ready"]) .hud-head {
+    padding-inline: calc(44px + var(--tool-inset)) var(--tool-inset);
+    grid-template-columns: 44px minmax(0,1fr) 44px 44px;
+    align-items: center;
+    gap: 0;
+  }
+  body:not([data-phase="ready"]) .system-buttons { display: contents; }
+  body:not([data-phase="ready"]) .emote-tool { order: -1; }
+  body:not([data-phase="ready"]) .popover { left: 0; right: auto; }
+  .match-pause {
+    inset: -47px auto auto var(--tool-inset);
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+  }
+  .match-pause canvas { width: 28px; height: 28px; }
+  .adventure-stage { padding: 3px 2px; max-width: 100%; }
+  .adventure-stage small { white-space: normal; }
+
+  body:not([data-phase="ready"]) .roster-area { padding: 6px; background: #28293e; }
+  body:not([data-phase="ready"]) .roster {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 4px;
+  }
+  body:not([data-phase="ready"]) .player {
+    --pickup-icon: clamp(17px,5.3vw,21px);
+    width: auto;
+    height: var(--seat-height);
+    grid-template-columns: 30px 1fr auto;
+    grid-template-rows: 30px 1fr;
+    gap: 1px 4px;
+    padding: 3px clamp(6px,calc(7.5vw - 18px),9px) 6px;
+    background: #383952;
+    border: 1px solid #535570;
+    border-radius: 7px;
+  }
+  body:not([data-phase="ready"]) .player:only-child { grid-column: 1/-1; --pickup-icon: 21px; }
+  body:not([data-phase="ready"]) .player[aria-pressed="true"] { border-color: var(--seat-color); }
+  body:not([data-phase="ready"]) .player .avatar { grid-row: 1; width: 29px; }
+  body:not([data-phase="ready"]) .player .avatar + span { align-self: center; gap: 4px; padding: 0; }
+  body:not([data-phase="ready"]) .player .avatar + span b { color: var(--seat-color); }
+  body:not([data-phase="ready"]) .player .picked { grid-column: 3; align-self: center; padding: 0; white-space: nowrap; }
+  body:not([data-phase="ready"]) .player :is(small,.picked) { font-size: clamp(10px,3vw,12px); color: #d9d5e2; }
+  body:not([data-phase="ready"]) .life-hearts canvas { width: clamp(10px,3.6vw,16px); }
+  body:not([data-phase="ready"]) .rack {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: space-between;
+  }
+  .rack .pickup-slot { display: flex; min-width: 0; gap: clamp(1px,calc(5vw - 15px),3px); }
+  .rack .pickup-slot canvas { min-width: 0; object-fit: contain; }
+  .rack .pickup-slot b { font-size: 11px; }
+  .rack .pickup-slot[data-owned="false"] canvas { opacity: .7; }
+  body:not([data-phase="ready"]) .touch-controls { padding-inline: clamp(18px,6vw,32px); }
+  .drop-button { min-width: 90px; }
+  .drop-art { width: 72px; height: 72px; }
+
+  @media (max-width:359px) {
+    .hud-head .score-side { width: 36px; gap: 1px; }
+    .hud-head .clock { width: 60px; }
+    .hud-head .clock canvas { display: none; }
+  }
+  @media (min-width:360px) {
+    .hud-head .score-side { width: 42px; }
+    .hud-head .clock { width: 70px; }
+    .hud-head .system-btn canvas,.match-pause canvas { width: 30px; height: 30px; }
+  }
 }
 
 .board-viewport {
@@ -1661,6 +1810,20 @@ body.multi-inventory .field-inventory .pickup-name { display: none; }
 @container (max-width: 550px) {
   body.multi-inventory .pickup-slot { grid-template-columns: auto; justify-items: center; gap: 1px; }
   body.multi-inventory .pickup-slot canvas { grid-row: auto; }
+
+  /* A small phone in landscape has two narrow grips beside the inventory.
+     Stack its icons over the counts as soon as a second seat joins. */
+  @media (any-pointer:coarse) and (orientation:landscape) {
+    .field-inventory:has(.pickup-row + .pickup-row) { --pickup-icon: 16px; }
+    .field-inventory:has(.pickup-row + .pickup-row) .pickup-row {
+      flex: 1;
+      justify-content: space-between;
+      gap: 2px;
+      padding-block: 1px;
+    }
+    .field-inventory:has(.pickup-row + .pickup-row) .pickup-slot { grid-template-columns: auto; justify-items: center; gap: 1px; }
+    .field-inventory:has(.pickup-row + .pickup-row) .pickup-slot canvas { grid-row: auto; }
+  }
 }
 
 @media (min-width: 581px), (orientation: landscape) {
@@ -1690,46 +1853,46 @@ body.multi-inventory .field-inventory .pickup-name { display: none; }
     --right-rail: calc(88px + env(safe-area-inset-right));
   }
 
-  body[data-phase="playing"] #lobby {
+  body:not([data-phase="ready"]) #lobby {
     width: 100%;
     padding-inline: var(--left-rail) var(--right-rail);
   }
 
-  body[data-phase="playing"] #arena {
+  body:not([data-phase="ready"]) #arena {
     --inventory-height: 36px;
     width: min(100%,calc((100svh - var(--inventory-height)) * var(--board-ratio,1.4971)));
     margin-inline: auto;
   }
 
-  body.multi-inventory[data-phase="playing"] #arena {
+  body.multi-inventory:not([data-phase="ready"]) #arena {
     --inventory-height: 96px;
   }
 
-  body[data-phase="playing"] .board-viewport { display: flex; justify-content: center; }
-  body[data-phase="playing"] #board {
+  body:not([data-phase="ready"]) .board-viewport { display: flex; justify-content: center; }
+  body:not([data-phase="ready"]) #board {
     flex: none;
     width: min(120%,calc((100svh - var(--inventory-height)) * var(--board-ratio,1.4971)));
   }
-  body[data-phase="playing"] .system-buttons {
+  body:not([data-phase="ready"]) .system-buttons {
     position: absolute; left: calc(100% + 6px); top: 6px;
     flex-direction: column;
   }
-  body[data-phase="playing"] .score-side,body[data-phase="playing"] .clock {
+  body:not([data-phase="ready"]) .score-side,body:not([data-phase="ready"]) .clock {
     min-width: 38px; min-height: 24px; font-size: clamp(12px,2.4cqw,17px);
   }
-  body[data-phase="playing"] .clock { min-width: 72px; }
-  body[data-phase="playing"] .roster-area {
+  body:not([data-phase="ready"]) .clock { min-width: 72px; }
+  body:not([data-phase="ready"]) .roster-area {
     left: auto; right: calc(100% + 6px); top: 6px; width: var(--pad-width);
   }
-  body[data-phase="playing"] .roster { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px; }
-  body[data-phase="playing"] .player { height: 32px; }
-  body[data-phase="playing"] .player b { font-size: 11px; }
-  body[data-phase="playing"] .player :is(small,.picked) { font-size: 8px; }
-  body[data-phase="playing"] .match-pause {
+  body:not([data-phase="ready"]) .roster { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 3px; }
+  body:not([data-phase="ready"]) .player { height: 32px; }
+  body:not([data-phase="ready"]) .player b { font-size: 11px; }
+  body:not([data-phase="ready"]) .player :is(small,.picked) { font-size: 8px; }
+  body:not([data-phase="ready"]) .match-pause {
     left: calc(100% + 6px); top: 128px; bottom: auto;
   }
 
-  body[data-phase="playing"] .touch-controls {
+  body:not([data-phase="ready"]) .touch-controls {
     position: fixed;
     inset: auto 0 max(12px,env(safe-area-inset-bottom));
     padding: 0 calc(6px + env(safe-area-inset-right)) 0 calc(6px + env(safe-area-inset-left));
@@ -1754,25 +1917,25 @@ body.multi-inventory .field-inventory .pickup-name { display: none; }
 
 /* Fit keyboard play to compact Mac windows, including narrow split views. */
 @media (any-pointer: fine) and (not (any-pointer: coarse)) {
-  body[data-phase="playing"]:not(.multi-inventory) { --below-board: 38px; }
+  body:not([data-phase="ready"]):not(.multi-inventory) { --below-board: 38px; }
   @media (max-height:446px),(max-width:550px) {
-    body.multi-inventory[data-phase="playing"] { --below-board: 108px; }
+    body.multi-inventory:not([data-phase="ready"]) { --below-board: 108px; }
   }
 }
 @media (any-pointer: fine) and (not (any-pointer: coarse)) and (max-width:580px) and (orientation:portrait) {
-  body[data-phase="playing"] .board-viewport { display: flex; justify-content: center; }
-  body[data-phase="playing"] #board {
+  body:not([data-phase="ready"]) .board-viewport { display: flex; justify-content: center; }
+  body:not([data-phase="ready"]) #board {
     --outside-board: 140px;
     flex: none;
     margin: 0;
     width: min(128%,calc((100svh - var(--outside-board)) * var(--board-ratio,1.4971)));
   }
-  body.multi-inventory[data-phase="playing"] #board { --outside-board: 206px; }
+  body.multi-inventory:not([data-phase="ready"]) #board { --outside-board: 206px; }
 }
 
 /* Tablet portraits keep the inventory and thumb controls next to the field. */
 @media (any-pointer: coarse) and (min-width:581px) and (orientation:portrait) {
-  body[data-phase="playing"] #lobby {
+  body:not([data-phase="ready"]) #lobby {
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -1780,51 +1943,51 @@ body.multi-inventory .field-inventory .pickup-name { display: none; }
     width: 100%;
     padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
   }
-  body[data-phase="playing"] #arena {
+  body:not([data-phase="ready"]) #arena {
     --inventory-height: 38px;
     --dock-height: calc(var(--pad-width) + 24px);
     --scene-height: calc(100svh - var(--dock-height) - 52px - var(--inventory-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
-  body.multi-inventory[data-phase="playing"] #arena { --inventory-height: 76px; }
+  body.multi-inventory:not([data-phase="ready"]) #arena { --inventory-height: 76px; }
 
-  body[data-phase="playing"] .scene {
+  body:not([data-phase="ready"]) .scene {
     display: grid;
     grid-template-columns: minmax(0,1fr) auto auto;
     background: #343447;
   }
-  body[data-phase="playing"] .board-viewport {
+  body:not([data-phase="ready"]) .board-viewport {
     grid-column: 1 / -1;
     display: flex;
     justify-content: center;
     background: #282736;
   }
-  body[data-phase="playing"] #board {
+  body:not([data-phase="ready"]) #board {
     flex: none;
     width: min(120%,calc(var(--scene-height) * var(--board-ratio,1.4971)));
   }
-  body[data-phase="playing"] .roster-area {
+  body:not([data-phase="ready"]) .roster-area {
     position: static;
     grid-area: 2 / 1;
     width: auto;
     padding: 4px;
   }
-  body[data-phase="playing"] .roster { display: flex; gap: 4px; }
-  body[data-phase="playing"] .player {
+  body:not([data-phase="ready"]) .roster { display: flex; gap: 4px; }
+  body:not([data-phase="ready"]) .player {
     width: min(25%,124px);
     min-width: 0;
     height: 44px;
     grid-template-columns: 36% 1fr;
   }
-  body[data-phase="playing"] .player b { font-size: 13px; }
-  body[data-phase="playing"] .player :is(small,.picked) { font-size: 10px; }
-  body[data-phase="playing"] .match-pause {
+  body:not([data-phase="ready"]) .player b { font-size: 13px; }
+  body:not([data-phase="ready"]) .player :is(small,.picked) { font-size: 10px; }
+  body:not([data-phase="ready"]) .match-pause {
     position: static;
     align-self: center;
     margin-right: 4px;
     min-height: 44px;
   }
-  body[data-phase="playing"] .match-pause { grid-area: 2 / 3; width: 44px; }
-  body[data-phase="playing"] .field-inventory {
+  body:not([data-phase="ready"]) .match-pause { grid-area: 2 / 3; width: 44px; }
+  body:not([data-phase="ready"]) .field-inventory {
     grid-area: 2 / 1;
     place-self: stretch;
     max-width: none;
@@ -1832,19 +1995,19 @@ body.multi-inventory .field-inventory .pickup-name { display: none; }
     padding: 3px;
     background: #2a293d;
   }
-  body[data-phase="playing"] .touch-controls { padding: 12px clamp(20px,6vw,64px); }
+  body:not([data-phase="ready"]) .touch-controls { padding: 12px clamp(20px,6vw,64px); }
 }
 
 /* On a landscape tablet the side space serves both the hands and the roster. */
 @media (any-pointer:coarse) and (orientation:landscape) and (min-height:601px) {
-  body[data-phase="playing"] #lobby { display: grid; align-items: center; min-height: 100svh; }
-  body[data-phase="playing"] .roster-area { width: min(var(--pad-width),154px); }
-  body[data-phase="playing"] .roster { grid-template-columns: 1fr; gap: 4px; }
-  body[data-phase="playing"] .player { height: 44px; }
-  body[data-phase="playing"] .player .avatar { width: auto; height: 40px; max-width: 100%; object-fit: contain; justify-self: center; }
-  body[data-phase="playing"] .player b { font-size: 14px; }
-  body[data-phase="playing"] .player :is(small,.picked) { font-size: 10px; }
-  body[data-phase="playing"] .match-pause { top: 162px; }
+  body:not([data-phase="ready"]) #lobby { display: grid; align-items: center; min-height: 100svh; }
+  body:not([data-phase="ready"]) .roster-area { width: min(var(--pad-width),154px); }
+  body:not([data-phase="ready"]) .roster { grid-template-columns: 1fr; gap: 4px; }
+  body:not([data-phase="ready"]) .player { height: 44px; }
+  body:not([data-phase="ready"]) .player .avatar { width: auto; height: 40px; max-width: 100%; object-fit: contain; justify-self: center; }
+  body:not([data-phase="ready"]) .player b { font-size: 14px; }
+  body:not([data-phase="ready"]) .player :is(small,.picked) { font-size: 10px; }
+  body:not([data-phase="ready"]) .match-pause { top: 162px; }
 }
 @media (any-pointer:coarse) and (min-width:581px) and (min-height:601px) {
   .system-btn,.match-pause { min-width: 44px; min-height: 44px; }
@@ -1891,8 +2054,12 @@ body[data-mode="adventure"] .board-viewport #board { max-width: 100%; }
           failed('游戏界面样式未能载入，请重新载入。');
         }
         splash.addEventListener('booterror', event => failed(event.detail));
+        // Browser extensions and site analytics can also throw during startup.
+        const gameFiles = new Set(['atlas','adventure','game','hero','world-art','actors-art',
+          'object-art','draw','music','input','hud','app'].map(name => new URL(name+'.js',document.baseURI).href));
         window.addEventListener('error', event => {
-          if (!splash.hidden && (event.target instanceof HTMLScriptElement || event instanceof ErrorEvent)) {
+          const src = event.target instanceof HTMLScriptElement ? event.target.src : event.filename;
+          if (!splash.hidden && src && gameFiles.has(src.split(/[?#]/)[0])) {
             failed('游戏程序未能启动，请重新载入。');
           }
         }, true);
@@ -1909,15 +2076,59 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   window.BubbleAssetURL = path => embedded[path] || (versions[path] ? path + '?v=' + versions[path] : path);
   const garden = document.getElementById('loading-garden');
   garden.src = window.BubbleAssetURL('assets/art/loading-garden.png');
-  window.loadBubblePNG = async path => {
-    const image = new Image();
-    image.src = window.BubbleAssetURL(path);
+  window.loadBubblePNG = async (path, image = new Image()) => {
+    const url = window.BubbleAssetURL(path);
+    // WebKit can retain a failed decode for the same URL, even after a 503.
+    // Preserve the content version and bypass that entry only on explicit retry.
+    image.src = image.src && !embedded[path] ?
+      url + (url.includes('?') ? '&' : '?') + 'retry=' + Date.now() : url;
     try {
       await image.decode();
     } catch {
       throw new Error('无法载入游戏素材 ' + path);
     }
     return image;
+  };
+
+  // A thumbnail, a stage prefetch and a live game may all request the same
+  // sheet. Only a failed request is discarded, so retries reuse completed work.
+  const sheets = new Map();
+  function sheet(name) {
+    if (!sheets.has(name)) {
+      const image = new Image();
+      let pending, loaded = false;
+      function load() {
+        return pending ??= window.loadBubblePNG('assets/art/' + name + '.png', image)
+          .then(() => { loaded = true; })
+          .catch(error => { pending = null; throw error; });
+      }
+      sheets.set(name, {image, load, get loaded() { return loaded; }});
+    }
+    return sheets.get(name);
+  }
+  const guardians = ['biome-bosses', 'boss-skills'];
+  const effects = ['adventure-powers', 'tide-effects', 'biome-skills'];
+  function required(map, mode) {
+    const final = map === 'leviathan';
+    const scene = final ? 'reef' : map;
+    const names = ['world-' + scene];
+    if (scene !== 'sakura') names.push('objects-biomes');
+    if (final || mode === 'adventure') {
+      names.push(...effects, final ? 'sea-dragon' : 'biome-creatures');
+      if (scene === 'reef') names.push('hermit');
+      if (final || scene !== 'reef') names.push(...guardians);
+    }
+    return names;
+  }
+  const load = names => Promise.all(names.map(name => sheet(name).load()));
+  window.BubbleAssets = {
+    sheet, load,
+    actors: () => load(window.BubbleEmbeddedArt ?
+      ['actors', 'biome-creatures', 'monsters', 'sea-dragon', 'hermit', ...guardians] : ['actors']),
+    objects: () => load(['objects', 'water', 'objects-shadows',
+      ...(window.BubbleEmbeddedArt ? ['objects-biomes', ...effects] : [])]),
+    ensure: (map, mode) => load(required(map, mode)),
+    has: (map, mode) => required(map, mode).every(name => sheet(name).loaded),
   };
 })();
 
@@ -1928,6 +2139,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         <div class="scene">
           <div class="board-viewport">
             <canvas id="board" width="1024" height="684" tabindex="0" aria-label="游戏场地，方向键移动，空格放水泡或用自救针。"></canvas>
+            <div id="spectate" role="group" aria-label="玩家已出局" hidden>
+              <button type="button" id="spectate-restart">再来一局</button>
+              <button type="button" id="spectate-watch">继续观战</button>
+            </div>
             <div id="round-intro" class="round-intro" hidden>
               <div>
                 <canvas id="round-digit" width="128" height="72" aria-hidden="true"></canvas>
@@ -1970,7 +2185,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
             <canvas id="map-open-thumb" width="64" height="44" aria-hidden="true"></canvas>
             <span>切换地图</span>
           </button>
-          <div class="roster-area"><div class="roster" id="roster" aria-label="出场角色，选择角色查看拾取记录"></div></div>
+          <div class="roster-area"><div class="roster" id="roster" aria-label="出场角色，选择角色查看可用道具"></div></div>
           <div class="ready-actions" role="group" aria-label="选择游戏模式">
             <button class="rim-button" data-play-mode="battle" type="button" aria-haspopup="dialog" aria-controls="play-dialog">自由混战</button>
             <button class="rim-button" data-play-mode="teams" type="button" aria-haspopup="dialog" aria-controls="play-dialog">组队 2v2</button>
@@ -1979,18 +2194,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
           <button class="match-pause" id="field-pause" type="button" title="暂停对战" aria-label="暂停对战" hidden>
             <canvas data-icon="pause" aria-hidden="true"></canvas>
           </button>
-          <div id="board-overlay" class="overlay" hidden>
-            <div class="overlay-card">
-              <canvas id="overlay-icon" data-icon="pause" width="22" height="22" aria-hidden="true"></canvas>
-              <h3 id="overlay-title">对局暂停</h3>
-              <p id="overlay-text"></p>
-              <button class="button-primary" id="overlay-primary" type="button">继续对战</button>
-              <button class="text-btn" id="practice-restart" type="button" hidden>重新开局</button>
-              <button class="text-btn" id="back-lobby" type="button">返回大厅</button>
-            </div>
-          </div>
         </div>
-        <section id="field-inventory" class="field-inventory" aria-label="各玩家本局已拾取的道具"></section>
+        <section id="field-inventory" class="field-inventory" aria-label="各玩家的可用次数和生效中的道具"></section>
         <div id="pickup-notice" class="sr-only" role="status"></div>
         <h2 class="sr-only" id="arena-title">春日庭院</h2>
       </section>
@@ -2007,6 +2212,21 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         </button>
       </div>
     </main>
+    <div id="board-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="overlay-title" aria-describedby="overlay-text" hidden>
+      <div class="overlay-card">
+        <canvas id="overlay-icon" data-icon="pause" width="22" height="22" aria-hidden="true"></canvas>
+        <h3 id="overlay-title">对局暂停</h3>
+        <p id="overlay-text"></p>
+        <button class="button-primary" id="overlay-primary" type="button">继续对战</button>
+        <button class="text-btn" id="practice-restart" type="button" hidden>重新开局</button>
+        <button class="text-btn" id="back-lobby" type="button">返回大厅</button>
+      </div>
+    </div>
+    <dialog id="asset-dialog" aria-labelledby="asset-status">
+      <p id="asset-status" role="status"></p>
+      <button class="button-primary" type="button" id="asset-retry" hidden>重新载入</button>
+      <button class="text-btn" type="button" id="asset-cancel">取消</button>
+    </dialog>
     <dialog id="play-dialog" aria-labelledby="play-title">
       <header class="dialog-head">
         <h2 id="play-title">自由混战</h2>
@@ -2065,8 +2285,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
           <button class="close-dialog" data-close="bag-dialog" type="button" aria-label="关闭道具口袋">×</button>
         </header>
         <div class="bag-body">
-          <div class="bag-summary"><span id="inventory-label"></span><strong id="bag-total"></strong></div>
-          <div id="inventory" aria-label="各道具累计拾取数量"></div>
+          <div class="bag-summary"><span id="inventory-label"></span><strong>数字为可用次数 · ✓ 生效中</strong></div>
+          <div id="inventory" aria-label="道具可用次数和当前效果"></div>
           <p id="abilities"></p>
           <p id="effect-state" hidden></p>
         </div>
@@ -2085,12 +2305,13 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         <h3>混战与组队</h3>
         <p>被水柱击中后，角色会困在原地。有自救针时按放泡键脱身，队友碰到你也能救援。对手碰到或受困时间耗尽，角色就会出局。消灭其他队伍即可获胜。两分钟结束时，存活人数最多的一方获胜，并列则平局。</p>
         <h3>五种道具</h3>
+        <p>水泡旁的数字表示还能放几个，对战中自救针旁的数字表示还能用几次。冒险中的红心即捡即用。炸弹、跑鞋和盾牌生效时会打勾。点角色卡可以查看详细效果。</p>
         <div class="guide-items" id="guide-items"></div>
         <p>自由混战和组队对战开局满 30 秒（倒计时 1:30）时，音乐切换，第一批空投落地。此后每 5 秒空投一批水泡和道具，每批 3 至 4 件。金框道具可以捡，落下的蓝色水泡会沿十字方向爆开。单人练习在第 60 秒开始空投，之后每 10 秒一批。</p>
         <h3>冒险模式</h3>
         <p>清完一关的小怪，地图首领就会登场。从它登场起，每 8 秒会有一只本地小怪赶来增援，单人场上最多两只，双人最多三只。趁首领收招时放泡，打倒它，剩下的小怪就会撤退。</p>
         <p>打赢九位地图首领后迎战龙王，也可以在选图时点「深潮龙王」直接挑战。</p>
-        <p>每人带三颗心，碰到怪物或自己的水柱会受伤。可以安全穿过队友的水柱。受伤时拾取粉色自救针，立刻回复一颗心。满血时针会留在地上。倒下后，队友过关就能让你带一颗心归队。</p>
+        <p>每人带三颗心，碰到怪物或自己的水柱会受伤。可以安全穿过队友的水柱。捡到红心立即回复一颗心，满血时也会消耗，不会储存。倒下后，队友过关就能让你带一颗心归队。</p>
         <p>前三关结束后，每人各选一种水泡能力。看到锚壳蟹亮出双钳，往上或下躲。雪鸮落羽瞄准脚下，看准标记走开。薄荷蜗牛的黏液会让你慢下来。珊瑚浅滩的花盆寄居蟹沿爪印冲锋，引它撞墙后用水柱击中软腹。</p>
         <p>深潮龙王有九格血，打到六格和三格时会各召唤一位地图首领。召唤物只需一道水柱就能击散。看见「霜羽横潮」就离开落羽标记，上下移动躲开横扫。最后三格血时，环潮会从外向内收。</p>
       </div>
@@ -2160,6 +2381,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     orchardBoss:{name:'桃核野猪',attack:'飞核扇',hint:'站进扇形空隙'},
     lavaBoss:{name:'炉心蝾螈',attack:'双重炉火',hint:'侧移躲两道火线'},
   });
+  const mapIds = Object.freeze(Object.keys(habitats));
+  const bossKind = map => map === 'reef' ? 'hermit' : map+'Boss';
   const steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   const maxHearts = 3;
   const dragonHearts = 9;
@@ -2190,11 +2413,37 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     return tiles;
   }
 
+  function migrateCheckpoint(game) {
+    // Older expeditions stocked needles for lethal hits. Redeem them once.
+    for (const p of game.players) {
+      delete p.spareNeedle;
+      if (p.needles > 0) {
+        if (p.alive) p.hp = Math.min(maxHearts,p.hp+p.needles);
+        p.needles = 0;
+      }
+    }
+    const run = game.adventure;
+    if (!run?.route) return;
+    // Nine-map saves used to reserve a boss slot only at the reef. Upgrade
+    // unplayed stages once, respecting a reward a player has already earned.
+    if (!run.mapBosses) {
+      if (!run.final && !game.result) {
+        const firstUncleared = run.wave - (run.draft ? 0 : 1);
+        run.target += run.route.slice(firstUncleared).filter(map => map !== 'reef').length;
+        if (!run.draft && game.map !== 'reef') run.waveTarget++;
+      }
+      run.mapBosses = true;
+    }
+    if (!run.final && run.bossId != null) {
+      const boss = game.monsters?.find(m=>m.id === run.bossId);
+      if (boss) boss.escortIn ??= escortInterval;
+    }
+  }
+
   function startEncounter(game, random, sound, canEnter, move, eliminate, loot, seedItems, directFinal = false) {
     const {width, height, players} = game;
-    const maps = Object.keys(habitats);
-    const firstMap = maps.indexOf(game.map);
-    const route = maps.slice(firstMap).concat(maps.slice(0,firstMap));
+    const firstMap = mapIds.indexOf(game.map);
+    const route = mapIds.slice(firstMap).concat(mapIds.slice(0,firstMap));
     const stageSize = map => habitats[map].count + players.length; // One extra minion in co-op, then a boss.
     const fresh = !game.adventure;
     const run = game.adventure ||= {
@@ -2204,16 +2453,6 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     };
     // Existing three-wave checkpoints finish with their original encounters and rewards.
     const legacy = !run.route;
-    // Nine-map saves used to reserve a boss slot only at the reef. Upgrade
-    // unplayed stages once, respecting a reward a player has already earned.
-    if (!legacy && !run.mapBosses) {
-      if (!run.final && !game.result) {
-        const firstUncleared = run.wave - (run.draft ? 0 : 1);
-        run.target += run.route.slice(firstUncleared).filter(map => map !== 'reef').length;
-        if (!run.draft && game.map !== 'reef') run.waveTarget++;
-      }
-      run.mapBosses = true;
-    }
     game.monsters ||= [];
     const cell = (x, y) => y * width + x;
     const distances = new Int16Array(width * height);
@@ -2293,7 +2532,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       if (k === null) return false;
       let kind = game.map;
       if (run.final) kind = 'leviathan';
-      else if (stageBoss) kind = legacy || game.map === 'reef' ? 'hermit' : game.map+'Boss';
+      else if (stageBoss) kind = legacy ? 'hermit' : bossKind(game.map);
       else if (legacy) kind = run.wave > 1 && run.spawned % 3 === 1 ? 'ember' : 'moss';
       const monster = {id:run.nextId++, x:k % width + .5, y:Math.floor(k / width) + .5,
         kind, dir:'down', moving:false, target:null};
@@ -2317,8 +2556,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     }
 
     function advanceEscorts(boss, dt) {
-      // Older nine-map checkpoints can already be halfway through this fight.
-      boss.escortIn = (boss.escortIn ?? escortInterval) - dt;
+      boss.escortIn -= dt;
       if (boss.escortIn > 1e-8) return;
       boss.escortIn = escortInterval;
       const limit = 1 + players.filter(p=>p.alive).length;
@@ -2549,7 +2787,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       const distance = Math.min(remaining,dt*6.5);
       crab[axis] += sign*distance;
       crab.moving = distance>0;
-      for (const p of players) if (Math.hypot(p.x-crab.x,p.y-crab.y)<.64) hurt(p);
+      // The printed lane defines the width. Only the moving crab can deal damage.
+      for (const p of players) {
+        if (Math.abs(p[axis]-crab[axis]) < .64 && containsPlayer(crab.trail,p)) hurt(p);
+      }
       if (distance < remaining) return null;
       const hitWall = game.tiles[end.y+dy]?.[end.x+dx] !== '.';
       Object.assign(crab,{phase:hitWall?'stunned':'stalk',phaseTime:hitWall?3.4:.7,
@@ -2773,7 +3014,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       return null;
     }
 
-    function defeat(m, blast) {
+    function defeat(m, blast, boss) {
       const attacker = players.find(p=>p.id === blast.owner);
       if (attacker) {
         attacker.kos++;
@@ -2790,7 +3031,9 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       run.waveKills++;
       run.kills++;
       if (!game.items.some(i => i.x === x && i.y === y) && random() < .35) {
-        game.items.push({x,y,type:loot[Math.floor(random()*loot.length)]});
+        // Keep both seeded rolls for the next map. A boss kill freezes pickups immediately.
+        const type = loot[Math.floor(random()*loot.length)];
+        if (!boss) game.items.push({x,y,type});
       }
     }
 
@@ -2896,10 +3139,11 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
           if (!blast) for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<reach) hurt(p);
         }
         if (blast) {
-          defeat(m,blast);
+          const boss = m.kind === 'leviathan' || (m.id != null && m.id === run.bossId);
+          defeat(m,blast,boss);
           game.monsters.splice(i,1);
           if (!m.summoned && !m.escort) (defeated ||= []).push({...m,moving:false});
-          if (m.kind === 'leviathan' || (m.id != null && m.id === run.bossId)) {
+          if (boss) {
             game.monsters.length = 0;
             break;
           }
@@ -2944,7 +3188,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     return {update,hurt,nextWave,animateClear,movementScale,invalidateRoutes() { lastBlockers = null; }};
   }
 
-  const api = {makeField,startEncounter,maxHearts,dragonHearts,habitats,bosses,clearDefeatTime};
+  const api = {makeField,startEncounter,migrateCheckpoint,maxHearts,dragonHearts,mapIds,bossKind,habitats,bosses,clearDefeatTime};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleAdventure = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -2954,6 +3198,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
 (function (root) {
   'use strict';
 
+  const adventureRules = root.BubbleAdventure || require('./adventure.js');
   const ROUND_TIME = 120;
   const FUSE = 2.45;
   const SPLASH_TIME = 0.43;
@@ -2973,6 +3218,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   ];
   const ITEM_TYPES = Object.freeze(['capacity', 'power', 'speed', 'shield', 'needle']);
   const SHIELD_TIME = 6;
+  const BASE_POWER = 2, BASE_SPEED = 3.55, SPEED_STEP = .42;
   const TRAP_TIME = 4.5;
 
   // Each row describes the left half, including the centre. Mirror it so both
@@ -3029,28 +3275,39 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   const manhattan = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
   const isCrate = tile => tile === '+' || tile === 'X';
 
-  function createGame(options = {}) {
+  function availableBubbles(game, player) {
+    if (!player.alive) return 0;
+    let free = player.capacity;
+    for (const bubble of game.bombs) if (bubble.owner === player.id) free--;
+    return Math.max(0, free);
+  }
+
+  function restoreSnapshot(snapshot) {
     // Make a restored round independent of its original checkpoint.
-    const saved = options.snapshot ? JSON.parse(JSON.stringify(options.snapshot)) : null;
-    if (saved) {
-      // Restore only states supported by the current simulation.
-      saved.items = saved.items.filter(item => item.type !== 'lightning');
-      for (const p of saved.players) {
-        if (p.trapped) p.moving = false;
-        delete p.boost;
-        const removed = p.pickups?.lightning || 0;
-        if (removed) {
-          p.items -= removed;
-          if (p.id === 0) saved.stats.items -= removed;
-        }
+    const saved = JSON.parse(JSON.stringify(snapshot));
+    saved.tiles = saved.tiles.map(row => typeof row === 'string' ? [...row] : row);
+    saved.items = saved.items.filter(item => item.type !== 'lightning');
+    for (const p of saved.players) {
+      if (p.trapped) p.moving = false;
+      delete p.boost;
+      const removed = p.pickups?.lightning || 0;
+      if (removed) {
+        p.items -= removed;
+        if (p.id === 0) saved.stats.items -= removed;
       }
     }
+    if (saved.mode === 'adventure') adventureRules.migrateCheckpoint(saved);
+    return saved;
+  }
+
+  function createGame(options = {}) {
+    const saved = options.snapshot ? restoreSnapshot(options.snapshot) : null;
     const config = saved || options;
     const mode = ['adventure', 'teams'].includes(config.mode) ? config.mode : 'battle';
     const directFinal = mode === 'adventure' && config.map === 'leviathan';
     const map = directFinal ? 'reef' : Object.hasOwn(MAP_HALVES, config.map) ? config.map : 'sakura';
     const sound = typeof options.sound === 'function' ? options.sound : () => {};
-    const adventure = mode === 'adventure' ? root.BubbleAdventure || require('./adventure.js') : null;
+    const adventure = mode === 'adventure' ? adventureRules : null;
     const botSeats = Array.isArray(options.botSeats) ? options.botSeats : [];
     const humanSeats = options.seats || [0];
     let seats;
@@ -3075,7 +3332,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       t ^= t + Math.imul(t ^ t >>> 7, t | 61);
       return ((t ^ t >>> 14) >>> 0) / 0x100000000;
     });
-    const tiles = saved ? saved.tiles.map(row => [...row]) : adventure ? adventure.makeField(random,map,directFinal) :
+    const tiles = saved ? saved.tiles : adventure ? adventure.makeField(random,map,directFinal) :
       MAP_HALVES[map].map(half => [...half, ...half.slice(0, -1).split('').reverse()]);
     const height = tiles.length, width = tiles[0].length;
     Object.assign(game, {width,height,tiles});
@@ -3086,17 +3343,12 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     const players = seats.map((id, index) => {
       const [x, y] = corners[id];
       const previous = saved?.players[index];
-      // Older expeditions stocked needles for lethal hits. Redeem them once on restore.
-      if (adventure && previous?.needles > 0) {
-        if (previous.alive) previous.hp = Math.min(adventure.maxHearts, previous.hp + previous.needles);
-        previous.needles = 0;
-      }
       return {
         id, x: x + 0.5, y: y + 0.5, dir: 'down',
         team: freeForAll ? id : Math.floor(id / 2),
         bot: !adventure && id > 0 && (botSeats.includes(id) || (mode === 'teams' && !humanSeats.includes(id))),
         ...(adventure ? {hp:adventure.maxHearts, maxHp:adventure.maxHearts, powers:directFinal ? [...POWERS] : []} : {}),
-        alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
+        alive: true, trapped: 0, immune: 0, speed: BASE_SPEED, power: BASE_POWER, capacity: 1,
         shield: 0, needles: 0, action: null, actionTime: 0,
         target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
         moving: false, push: null, trappedBy: null, kos: 0, rescues: 0, crates: 0, items: 0,
@@ -3148,8 +3400,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
 
     function placeBomb(p) {
       const { x, y } = at(p);
-      if (p.trapped || !p.alive || bombBlocks(x, y) ||
-          game.bombs.filter(b => b.owner === p.id).length >= p.capacity) return false;
+      if (p.trapped || bombBlocks(x, y) || !availableBubbles(game, p)) return false;
       // Adventure chains bubbles when a wave arrives. Its lingering water can
       // still hurt players, but it has already passed a newly planted bubble.
       const instant = !encounter && game.blasts.some(b => b.x === x && b.y === y);
@@ -3452,7 +3703,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         .map(other => ({...at(other), trapped: other.trapped}));
       const trapped = players.filter(other => other.id !== p.id && other.alive && other.trapped)
         .map(other => ({...at(other), team: other.team}));
-      const canPlace = !p.cooldown && game.bombs.filter(b => b.owner === p.id).length < p.capacity;
+      const canPlace = !p.cooldown && availableBubbles(game, p) > 0;
       const enemyInRange = enemies.some(other => !other.trapped && inRange(current, other, p.power));
       if (canPlace && (enemyInRange || nearbyCrate(current)) && !trapped.some(t => manhattan(current, t) <= 2)) {
         const future = threatMap({ ...current, power: p.power, timer: FUSE });
@@ -3527,7 +3778,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       switch (type) {
         case 'capacity': p.capacity = Math.min(5, p.capacity + 1); break;
         case 'power': p.power = Math.min(8, p.power + 1); break;
-        case 'speed': p.speed = Math.min(5.6, p.speed + 0.42); break;
+        case 'speed': p.speed = Math.min(5.6, p.speed + SPEED_STEP); break;
         case 'shield': p.shield = SHIELD_TIME; break;
         case 'needle':
           if (encounter) p.hp = Math.min(p.maxHp, p.hp + 1);
@@ -3574,10 +3825,13 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
           }
         } else {
           const pos = at(p);
-          const leaveNeedle = encounter && p.hp >= p.maxHp;
-          const index = game.items.findIndex(item => item.x === pos.x && item.y === pos.y &&
-            !(leaveNeedle && item.type === 'needle'));
+          const index = game.items.findIndex(item => item.x === pos.x && item.y === pos.y);
           if (index < 0) continue;
+          if (encounter && game.items[index].type === 'needle' && p.hp >= p.maxHp) {
+            // On a shared tile the injured partner gets first choice, regardless of seat order.
+            if (players.some(other => other.alive && other.hp < other.maxHp &&
+              Math.floor(other.x) === pos.x && Math.floor(other.y) === pos.y)) continue;
+          }
           const { type } = game.items.splice(index, 1)[0];
           collect(p, type);
         }
@@ -3708,9 +3962,9 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     return player.team === game.result.winner ? 'win' : 'lose';
   }
 
-  const api = { createGame, outcomeFor, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
+  const api = { createGame, outcomeFor, availableBubbles, itemTypes: ITEM_TYPES, mapIds: adventureRules.mapIds,
     WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME, FIRST_DROP,
-    PLAYER_RADIUS: RADIUS, ECHO_WARNING_TIME };
+    PLAYER_RADIUS: RADIUS, ECHO_WARNING_TIME, BASE_POWER, BASE_SPEED, SPEED_STEP };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleGame = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -3774,27 +4028,13 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   const TILE = 64;
   const PROJECTED_HEIGHT = 54;
   const narrowPortrait = window.matchMedia?.('(max-width:580px) and (orientation:portrait)');
-  const scenes = ['sakura', 'harbor', 'garden', 'market', 'reef', 'snow', 'ruins', 'orchard', 'lava'];
-  const images = new Map();
-  // Thumbnails copy their pixels synchronously. Only the active arena needs
-  // a full-size backing canvas after the gallery has been painted.
+  const scenes = window.BubbleAdventure?.mapIds || ['sakura'];
+  const assets = window.BubbleAssets;
+  const core = ['world-sakura', 'world-grass', 'world-decor'];
+  if (window.BubbleEmbeddedArt) core.push(...scenes.slice(1).map(name => 'world-' + name));
+  const ready = assets?.load(core);
+  // Keep one full-size backing canvas for the active arena.
   let backdrop, backdropKey;
-  let loaded = false;
-
-  function load(name) {
-    const path = 'assets/art/world-' + name + '.png';
-    const image = new Image();
-    images.set(name, image);
-    return new Promise((resolve, reject) => {
-      image.onload = resolve;
-      image.onerror = () => reject(new Error('无法加载场景素材 ' + path));
-      image.src = window.BubbleAssetURL?.(path) || path;
-    });
-  }
-
-  const ready = Promise.all([...scenes, 'grass', 'decor'].map(load)).then(() => {
-    loaded = true;
-  });
 
   function layout(gameOrMap = 'sakura') {
     const game = typeof gameOrMap === 'string' ? {map:gameOrMap} : gameOrMap;
@@ -3858,9 +4098,9 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   ];
 
   function perimeterPlate(map) {
-    const plate = images.get(map);
-    const decor = images.get('decor');
-    if (map !== 'sakura' || !decor) return plate;
+    const plate = assets.sheet('world-' + map).image;
+    if (map !== 'sakura') return plate;
+    const decor = assets.sheet('world-decor').image;
     const springPlate = document.createElement('canvas');
     springPlate.width = 1024;
     springPlate.height = 684;
@@ -3869,8 +4109,6 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     for (const [sx,sy,w,h,x,y] of decorations) {
       ctx.drawImage(decor, sx,sy,w,h, x,y,w,h);
     }
-    images.set(map, springPlate);
-    images.delete('decor');
     return springPlate;
   }
 
@@ -3926,16 +4164,16 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   }
 
   function sceneCanvas(camera) {
-    if (!loaded) return null;
     const {map, columns, rows, width, height, tileWidth, tileHeight} = camera;
     const key = map + '/' + columns + '/' + rows;
     if (backdropKey === key) return backdrop;
+    if (!assets.sheet('world-' + map).loaded) return null;
     const canvas = backdrop || (backdrop = document.createElement('canvas'));
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     const ctx = canvas.getContext('2d'), main = map === 'sakura';
     ctx.clearRect(0, 0, width, height);
-    const plate = images.get(map), tiles = main ? images.get('grass') : plate;
+    const tiles = assets.sheet(main ? 'world-grass' : 'world-' + map).image;
     ctx.imageSmoothingEnabled = false;
     const cols = columns - 2, fieldRows = rows - 2;
 
@@ -3968,8 +4206,8 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   };
   function drawMapThumb(canvas, key) {
     if (!canvas) return;
-    if (!loaded) { ready.then(() => drawMapThumb(canvas, key)).catch(() => {}); return; }
     const camera = layout(key === 'leviathan' ? 'reef' : key), painted = sceneCanvas(camera);
+    if (!painted) return;
     const [x,y,w,h] = landmarks[key] || landmarks[camera.map];
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
@@ -3988,17 +4226,14 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   'use strict';
   const CELL_WIDTH = 72;
   const CELL_HEIGHT = 96;
-  const species = ['sakura','harbor','garden','market','reef','snow','ruins','orchard','lava'];
-  const bossSpecies = species.filter(map => map !== 'reef').map(map => map + 'Boss');
-  let image, monsters, hermit, creatures, dragon, biomeBosses;
-  const ready = Promise.all([
-    window.loadBubblePNG('assets/art/actors.png'),
-    window.loadBubblePNG('assets/art/monsters.png'),
-    window.loadBubblePNG('assets/art/hermit.png'),
-    window.loadBubblePNG('assets/art/biome-creatures.png'),
-    window.loadBubblePNG('assets/art/sea-dragon.png'),
-    window.loadBubblePNG('assets/art/biome-bosses.png'),
-  ]).then(sheets => { [image, monsters, hermit, creatures, dragon, biomeBosses] = sheets; });
+  const species = window.BubbleAdventure.mapIds;
+  const bossSpecies = Object.keys(window.BubbleAdventure.bosses);
+  const {sheet} = window.BubbleAssets;
+  const ready = window.BubbleAssets.actors();
+  const image = sheet('actors').image, monsters = sheet('monsters').image;
+  const hermit = sheet('hermit').image, creatures = sheet('biome-creatures').image;
+  const dragon = sheet('sea-dragon').image, biomeBosses = sheet('biome-bosses').image;
+  let legacyLoad;
 
   const actions = Object.freeze({victory:3, place:8, trapped:9, defeat:10, rescue:11});
 
@@ -4014,7 +4249,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   // x and y are the top-left of the whole frame. The standing foot anchor
   // sits at local (36,94) throughout gait changes and animation poses.
   function draw(ctx, id, direction, stride, pose, x, y, width = CELL_WIDTH, height = CELL_HEIGHT) {
-    if (!image) return false;
+    if (!image.naturalWidth) return false;
     const column = chooseCel(direction,stride,pose);
     const row = Math.max(0, Math.min(3, id | 0));
     ctx.save();
@@ -4046,7 +4281,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   }
 
   function drawDragon(ctx, m, x, feet, time, reducedMotion) {
-    if (!dragon) return;
+    if (!dragon.naturalWidth) return;
     const stage = m.hp <= m.maxHp / 3 ? 2 : m.hp < m.maxHp ? 1 : 0;
     const preparing = m.phase === 'warn', striking = m.phase === 'strike';
     const beat = reducedMotion ? 0 : Math.sin(time * (preparing ? 14 : m.moving ? 8 : 3));
@@ -4066,7 +4301,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     }
     const bossSlot = bossSpecies.indexOf(monster.kind);
     if (bossSlot >= 0) {
-      if (!biomeBosses) return;
+      if (!biomeBosses.naturalWidth) return;
       const recovering = monster.phase === 'recover';
       const row = Math.floor(bossSlot / 4) + (recovering ? 2 : 0);
       ctx.save();
@@ -4083,7 +4318,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       return;
     }
     if (monster.kind === 'hermit') {
-      if (!hermit) return;
+      if (!hermit.naturalWidth) return;
       const stunned = monster.phase === 'stunned';
       const side = monster.dir === 'left' || monster.dir === 'right';
       const frame = stunned ? 3 : side ? 1 : monster.dir === 'up' ? 2 : 0;
@@ -4104,12 +4339,15 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
       return;
     }
     const slot = species.indexOf(monster.kind);
-    if (slot >= 0 && creatures) {
-      drawCreature(ctx, monster, slot, x, feet, time, reducedMotion);
+    if (slot >= 0) {
+      if (creatures.naturalWidth) drawCreature(ctx, monster, slot, x, feet, time, reducedMotion);
       return;
     }
     // Old checkpoints may still contain either of the two garden species.
-    if (!monsters) return;
+    if (!monsters.naturalWidth) {
+      legacyLoad ??= sheet('monsters').load().catch(() => {});
+      return;
+    }
     const step = !reducedMotion && monster.moving && Math.floor(time * 6 + monster.id) % 2;
     const side = monster.dir === 'left' || monster.dir === 'right';
     const column = side ? 1 : monster.dir === 'up' ? 2 : step ? 3 : 0;
@@ -4123,7 +4361,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
 
   function portrait(canvas, id) {
     if (!canvas) return;
-    if (!image) {
+    if (!image.naturalWidth) {
       ready.then(() => portrait(canvas, id)).catch(() => {});
       return;
     }
@@ -4149,25 +4387,14 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   const CELL = 128;
   const COLS = 4;
 
-  function loadSheet(path) {
-    const image = new Image();
-    const ready = new Promise((resolve, reject) => {
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('无法加载像素图集 ' + path));
-    });
-    image.src = window.BubbleAssetURL?.(path) || path;
-    return {image, ready};
-  }
-
-  const objects = loadSheet('assets/art/objects.png');
-  const biomes = loadSheet('assets/art/objects-biomes.png');
-  const water = loadSheet('assets/art/water.png');
-  const shadows = loadSheet('assets/art/objects-shadows.png');
-  const powers = loadSheet('assets/art/adventure-powers.png');
-  const tide = loadSheet('assets/art/tide-effects.png');
-  const skills = loadSheet('assets/art/biome-skills.png');
-  const bossSkills = loadSheet('assets/art/boss-skills.png');
-  const ready = Promise.all([objects, biomes, water, shadows, powers, tide, skills, bossSkills].map(sheet => sheet.ready));
+  const ready = window.BubbleAssets?.objects();
+  const sheet = window.BubbleAssets?.sheet || (name => ({
+    image: Object.assign(new Image(), {src:'assets/art/' + name + '.png'}),
+  }));
+  const objects = sheet('objects'), biomes = sheet('objects-biomes');
+  const water = sheet('water'), shadows = sheet('objects-shadows');
+  const powers = sheet('adventure-powers'), tide = sheet('tide-effects');
+  const skills = sheet('biome-skills'), bossSkills = sheet('boss-skills');
   const powerIds = {lure:0, echo:1, roll:2};
   // Each warning has its impact sprite directly below it.
   const skillFrames = {
@@ -4222,7 +4449,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
   function drawPowerIcon(canvas, id) {
     if (!canvas || !Object.hasOwn(powerIds, id)) return;
     if (!powers.image.naturalWidth) {
-      powers.ready.then(() => drawPowerIcon(canvas,id)).catch(() => {});
+      powers.image.addEventListener('load', () => drawPowerIcon(canvas,id), {once:true});
       return;
     }
     const ctx = canvas.getContext('2d'), size = Math.min(canvas.width, canvas.height);
@@ -4293,6 +4520,13 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
 
   // item() fills the supplied destination. The same source serves board and HUD.
   function item(ctx, type, x, y, size = 64, onGround = false, lift = 0) {
+    if (type === 'heart') {
+      // Leave a gap between the floating tip and the next row of scenery.
+      const inset = onGround ? Math.round(size * .05) : 0;
+      if (onGround) groundShadow(ctx, 7, x + size / 2, y + size - inset, size * .85, size * .26);
+      window.HudArt.draw(ctx, 'heart', x + inset, y - lift, size - 2 * inset);
+      return;
+    }
     if (!Object.hasOwn(badges, type)) return;
     if (onGround) groundShadow(ctx, 6, x + size / 2, y + size, size * 1.06, size * .28);
     sprite(ctx, objects, badges[type], x, y - lift, size, size);
@@ -4444,6 +4678,11 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     return monster.kind === 'leviathan' ? 104 : monster.summoned ? 66 : monster.maxHp > 1 ? 83 : 48;
   }
 
+  // Checkpoints share one pickup ID. Show its immediate healing effect in adventure.
+  function itemSprite(type, mode) {
+    return type === 'needle' && mode === 'adventure' ? 'heart' : type;
+  }
+
   function drawBoard(canvas, game, options = {}) {
     if (!game?.tiles?.length) return;
     const layout = worlds.layout(game);
@@ -4468,7 +4707,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     for (const item of game.items) {
       const bob = options.reducedMotion ? 0 : Math.round(Math.sin(time * 3 + item.x) * 1.4);
       const lift = dropLift(item, game.stats.elapsed, options.reducedMotion);
-      objects.item(ctx, item.type, X(item.x + 0.5) - 23, Y(item.y + 0.5) - 26, 46, true, lift - bob);
+      objects.item(ctx, itemSprite(item.type, game.mode), X(item.x + 0.5) - 23, Y(item.y + 0.5) - 26, 46, true, lift - bob);
     }
     // A pickup can share the exact tile the hermit will charge or an echo
     // will hit. Keep its warning visible above the opaque badge.
@@ -4489,7 +4728,7 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         objects.blast(ctx, cell, X(cell.x), Y(cell.y), tw, th, 0, opacity);
       }
     }
-    const objectsByRow = [];
+    const objectsByRow = [], lockedTiles = [];
     // Put the cast at foot level so players standing on the locked tile can see it.
     function queueSkill(kind, phase, cells, countdown) {
       for (const cell of cells) {
@@ -4504,7 +4743,10 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         if (m.kind === 'leviathan' && m.attack !== 'frostPincer') {
           for (const cell of m.attackTiles) {
             const locked = m.anchors?.some(a => a.x === cell.x && a.y === cell.y);
-            objects.tideTile(ctx, m.phase, X(cell.x), Y(cell.y), tw, th, m.phaseTime, options.reducedMotion, locked);
+            const mark = () => objects.tideTile(ctx, m.phase, X(cell.x), Y(cell.y), tw, th,
+              m.phaseTime, options.reducedMotion, locked);
+            if (locked) lockedTiles.push(mark);
+            else mark();
           }
         } else {
           const kind = m.attack === 'frostPincer' ? (m.secondPulse ? 'pincer' : 'feather') : m.kind;
@@ -4550,8 +4792,11 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
         objects.bubble(ctx, bomb, X(x + 0.5) - 28, Y(y + 0.92) - 56, 56, time, options.reducedMotion,
           dropLift(bomb, game.stats.elapsed, options.reducedMotion)) });
     }
+    const dragon = game.monsters?.find(m => m.kind === 'leviathan');
     for (const p of game.players) {
-      objectsByRow.push({ y: p.y, draw: () =>
+      // Its tall sprite can cover a whole player one row behind it.
+      const overlaps = dragon && Math.abs(dragon.x - p.x) < .9 && p.y <= dragon.y && dragon.y - p.y < 1.2;
+      objectsByRow.push({ y: overlaps ? dragon.y + .001 : p.y, draw: () =>
         actor(ctx, p, X(p.x), Y(p.y + window.BubbleGame.PLAYER_RADIUS), time, options, game) });
     }
     const healthBars = [];
@@ -4602,14 +4847,16 @@ window.BubbleEmbeddedArt={"assets/art/actors.png":"data:image/png;base64,iVBORw0
     }
     objectsByRow.sort((a,b) => a.y - b.y);
     for (const layer of objectsByRow) layer.draw();
+    // The center of a targeted attack must survive both character and splash occlusion.
+    for (const draw of lockedTiles) draw();
     // The gauge remains legible when a tile of cover stands in front of the boss.
     for (const {monster,x,feet} of healthBars) bossHealth(ctx, monster, x, feet);
     if (view) ctx.restore();
   }
 
-  function drawItemIcon(canvas, type) {
+  function drawItemIcon(canvas, type, mode) {
     canvas.width = canvas.height = 64;
-    objects.item(canvas.getContext('2d'), type, 0, 0, 64);
+    objects.item(canvas.getContext('2d'), itemSprite(type, mode), 0, 0, 64);
   }
 
   function drawMapThumb(canvas, key) {
@@ -4644,7 +4891,8 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
 
     function load(name) {
       if (!buffers.has(name)) {
-        const url = window.BubbleEmbeddedMusic?.[name] || 'assets/music/' + name + '.mp3';
+        const path = 'assets/music/' + name + '.mp3';
+        const url = window.BubbleEmbeddedMusic?.[name] || window.BubbleAssetURL?.(path) || path;
         buffers.set(name, fetch(url).then(response => {
           if (!response.ok) throw new Error('Music unavailable');
           return response.arrayBuffer();
@@ -4704,6 +4952,434 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
 
 </script>
     <script>
+/* Held directions and one-shot actions for the shared keyboard and touch controls. */
+(() => {
+  'use strict';
+
+  const teamKeys = {
+    ArrowUp: [0,0,-1], ArrowDown: [0,0,1], ArrowLeft: [0,-1,0], ArrowRight: [0,1,0],
+    KeyW: [0,0,-1], KeyS: [0,0,1], KeyA: [0,-1,0], KeyD: [0,1,0],
+  };
+  const duoKeys = {...teamKeys, ArrowUp: [1,0,-1], ArrowDown: [1,0,1], ArrowLeft: [1,-1,0], ArrowRight: [1,1,0]};
+  const offsets = {up:teamKeys.ArrowUp, down:teamKeys.ArrowDown, left:teamKeys.ArrowLeft, right:teamKeys.ArrowRight};
+  const namedDropKeys = {Space:'空格', Enter:'回车', NumpadEnter:'小键盘回车'};
+  const printableCodes = /^(Key[A-Z]|Digit\d|Numpad(?:\d|Add|Subtract|Multiply|Divide|Decimal|Comma|Equal)|Bracket(?:Left|Right)|Intl(?:Backslash|Ro|Yen)|Minus|Equal|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash)$/;
+
+  function dropKeyLabel(binding) {
+    if (!binding || typeof binding.code!=='string' || Object.hasOwn(duoKeys,binding.code)) return '';
+    if (Object.hasOwn(namedDropKeys,binding.code)) return namedDropKeys[binding.code];
+    if (!printableCodes.test(binding.code) || typeof binding.label!=='string' || !/^[^\s\p{C}]$/u.test(binding.label)) return '';
+    const label = /^[a-z]$/.test(binding.label) ? binding.label.toUpperCase() : binding.label;
+    return (binding.code.startsWith('Numpad') ? '小键盘 ' : '') + label;
+  }
+
+  const pressed = new Map();
+  const drops = new Set();
+  let padPointer = null, padButton = null, dropPointer = null, touchDrop, releaseNudge;
+
+  function clearInput() {
+    padPointer = null;
+    steerPad(null);
+    releaseDrop();
+    clearTimeout(releaseNudge);
+    pressed.clear();
+    drops.clear();
+  }
+
+  function playerInput(seat) {
+    const input = {dx:0,dy:0,drop:drops.delete(seat)};
+    // Most recently pressed direction wins. Releasing it resumes the previous one.
+    for (const [id,dx,dy] of pressed.values()) {
+      if (id===seat) { input.dx=dx; input.dy=dy; }
+    }
+    return input;
+  }
+
+  function keydown(event, shared, sharedActions) {
+    if (event.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
+    const movement = (shared ? duoKeys : teamKeys)[event.code];
+    const bomb = shared ? sharedActions.findIndex(binding=>binding.code===event.code) : (event.code==='Space' ? 0 : -1);
+    if (!movement && bomb<0) return;
+    if (bomb>=0 && event.target.closest?.('button,a')) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    if (movement) pressed.set(event.code,movement);
+    else drops.add(bomb);
+  }
+
+  function steerPad(button) {
+    if (padButton===button) return;
+    padButton?.classList.remove('held');
+    padButton = button;
+    pressed.delete('touch-direction');
+    if (button) {
+      button.classList.add('held');
+      pressed.set('touch-direction',offsets[button.dataset.move]);
+    }
+  }
+
+  function releaseDrop() {
+    dropPointer = null;
+    touchDrop?.classList.remove('held');
+  }
+
+  function connect(isPlaying) {
+    const dpad = document.getElementById('dpad');
+    touchDrop = document.getElementById('touch-drop');
+    window.addEventListener('keyup',event=>pressed.delete(event.code));
+    dpad.addEventListener('pointerdown',event=>{
+      if (!isPlaying() || padPointer!==null || event.button!==0) return;
+      event.preventDefault();
+      padPointer = event.pointerId;
+      dpad.setPointerCapture(padPointer);
+      steerPad(event.target.closest('[data-move]'));
+    });
+    dpad.addEventListener('pointermove',event=>{
+      if (event.pointerId!==padPointer) return;
+      // Follow the same thumb even when it crosses the neutral center or leaves the pad.
+      steerPad(document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-move]') || null);
+    });
+    touchDrop.addEventListener('pointerdown',event=>{
+      if (!isPlaying() || event.button!==0 || dropPointer!==null) return;
+      event.preventDefault();
+      dropPointer = event.pointerId;
+      touchDrop.setPointerCapture(dropPointer);
+      touchDrop.classList.add('held');
+      drops.add(0);
+    });
+    for (const type of ['lostpointercapture','pointerup','pointercancel']) {
+      dpad.addEventListener(type,event=>{
+        if (event.pointerId!==padPointer) return;
+        padPointer = null;
+        steerPad(null);
+      });
+      touchDrop.addEventListener(type,event=>{
+        if (event.pointerId===dropPointer) releaseDrop();
+      });
+    }
+    // Keyboard and assistive activations issue a click without a held pointer.
+    dpad.addEventListener('click',event=>{
+      const movement = offsets[event.target.dataset.move];
+      if (event.detail!==0 || !movement || !isPlaying()) return;
+      clearTimeout(releaseNudge);
+      pressed.set('direction-nudge',movement);
+      releaseNudge = setTimeout(()=>pressed.delete('direction-nudge'),150);
+    });
+    touchDrop.addEventListener('click',event=>{
+      if (event.detail===0 && isPlaying()) drops.add(0);
+    });
+  }
+
+  window.BubbleInput = {duoKeys,teamKeys,dropKeyLabel,clearInput,playerInput,keydown,connect};
+})();
+
+</script>
+    <script>
+/* Render seat identities, score and available items from the current local round. */
+'use strict';
+window.createBubbleHud = function({maps, teamNames, names, playerLabel, powerGuide, announce}) {
+  const $ = id => document.getElementById(id);
+  const icon = HudArt.icon;
+  let game, inspectedSeat, lastSecond, previous, itemGuide;
+  const battleItems = {
+    capacity: ['水泡 +1', '多放一个水泡，最多可同时放置 5 个。'],
+    power: ['炸弹', '拾取后，水柱向四个方向各延伸 1 格，最远 8 格。'],
+    speed: ['跑鞋', '提高本局的基础移动速度。'],
+    shield: ['盾牌', '保护 6 秒，抵挡水柱和冒险中的怪物。'],
+    needle: ['自救针', '受困时按放泡键，消耗一枚自救针脱身。'],
+  };
+  const adventureItems = {
+    ...battleItems,
+    needle: ['红心', '拾取后立即回复一颗心，最多三颗。满血时也会消耗，不可储存。'],
+  };
+  const bossTells={stalk:'引它撞墙',warn:'避开爪印',charge:'冲锋中',stunned:'击中软腹'};
+  const tideTells={cross:'避开十字水柱',ring:'躲开环潮',undertow:'留意脚下落潮'};
+  const skillTells={pincer:'横钳 · 上下避开',feather:'落羽 · 离开标记',slime:'黏液 · 绕开减速区'};
+
+  function reset(round) {
+    game=round;
+    const guide=game.adventure ? adventureItems : battleItems;
+    if(itemGuide!==guide) {
+      itemGuide=guide;
+      buildItemPanels();
+    }
+    previous=[];
+    lastSecond=inspectedSeat=null;
+    const practice=!game.adventure && game.timeLeft===null;
+    document.body.dataset.mode=game.mode;
+    document.body.classList.toggle('multi-inventory',game.players.length>=3);
+    $('adventure-stage').hidden=!game.adventure;
+    $('scoreboard').classList.toggle('practice',practice);
+    $('scoreboard').setAttribute('aria-label',game.adventure?'冒险进度':practice?'单人练习已用时间':'本局击败数和剩余时间');
+    $('roster').replaceChildren();
+    $('field-inventory').replaceChildren(...game.players.map(createPickupRow));
+    $('pickup-notice').textContent='';
+  }
+
+  function inspect(id) {
+    inspectedSeat=id;
+    updateRoster(false);
+    updatePocket();
+  }
+
+  function updateRoster(playing) {
+    const selected=inspectedSeat??0;
+    const roster=$('roster');
+    let changed=false;
+    const notices=[];
+    for(const [position,p] of game.players.entries()) {
+      const was=previous[position];
+      const free=BubbleGame.availableBubbles(game,p);
+      const trapped=!!p.trapped, shield=p.shield>0, active=p.id===selected;
+      if(was && was.alive===p.alive && was.trapped===trapped && was.shield===shield &&
+        was.active===active && was.items===p.items && was.hp===p.hp && was.kos===p.kos &&
+        was.free===free && was.needles===p.needles && was.power===p.power && was.speed===p.speed)continue;
+      changed=true;
+      // Pickup events are announced once. They never supply the inventory counters.
+      if(playing && !p.bot && was && was.items!==p.items) {
+        for(const type of BubbleGame.itemTypes) {
+          if(p.pickups[type]>was.pickups[type])notices.push(playerLabel(p.id)+' 拾取'+itemGuide[type][0]);
+        }
+      }
+      previous[position]={alive:p.alive,trapped,shield,active,items:p.items,hp:p.hp,kos:p.kos,
+        free,needles:p.needles,power:p.power,speed:p.speed,pickups:{...p.pickups}};
+      const status=!p.alive?(game.adventure?'倒下':'出局'):p.trapped?'受困':p.shield>0?'护盾':'';
+      const teamLabel=game.mode==='teams' ? teamNames[p.team] : '';
+      let el=roster.children[position];
+      if(!el) {
+        el=document.createElement('button');el.type='button';el.dataset.seat=p.id;
+        const av=document.createElement('canvas');av.width=96;av.height=96;av.className='avatar';av.setAttribute('aria-hidden','true');
+        const text=document.createElement('span'), seat=document.createElement('b'), name=document.createElement('small'), count=document.createElement('span');
+        seat.textContent='P'+(p.id+1);
+        name.textContent=names[p.id];
+        count.className='picked';
+        el.setAttribute('aria-controls','bag-dialog');text.append(seat,name);
+        const rack=document.createElement('span');
+        rack.className='rack';
+        rack.setAttribute('aria-hidden','true');
+        rack.append(...Object.keys(itemGuide).map(type=>pickupSlot(type,false)));
+        el.append(av,text,count,rack);
+        roster.append(el);
+        BubbleArt.drawPortrait(av,p.id,{face:true});
+      }
+      el.dataset.bot=String(p.bot);
+      el.className='player'+(!p.alive?' dead':p.trapped?' trapped':'');
+      el.setAttribute('aria-pressed',String(p.id===selected));
+      const detail=el.querySelector('.picked');
+      if(game.adventure) {
+        detail.className='picked life-hearts';
+        detail.dataset.status=status;
+        if(detail.childElementCount!==p.maxHp) {
+          detail.replaceChildren(...Array.from({length:p.maxHp}, ()=>{
+            const heart=document.createElement('canvas');
+            icon(heart,'heart');
+            return heart;
+          }));
+        }
+        Array.from(detail.children).forEach((heart,index)=>heart.classList.toggle('empty',index>=p.hp));
+        if(playing && detail.dataset.hp!==undefined && Number(detail.dataset.hp)!==p.hp) {
+          announce(names[p.id]+'剩余 '+p.hp+' 颗心');
+        }
+        detail.dataset.hp=p.hp;
+        detail.setAttribute('aria-hidden','true');
+      } else {
+        detail.className='picked';
+        delete detail.dataset.hp;
+        delete detail.dataset.status;
+        detail.removeAttribute('aria-hidden');
+        detail.textContent=[teamLabel,status || (p.bot?'电脑':'')].filter(Boolean).join('·') || '玩家';
+      }
+      const identity=[playerLabel(p.id)];
+      if(teamLabel)identity.push(teamLabel);
+      if(game.adventure)identity.push('生命 '+p.hp+' / '+p.maxHp);
+      if(p.bot)identity.push('电脑');
+      if(status)identity.push(status);
+      const row=$('field-inventory').children[position];
+      const inventory=availableItems(p,free);
+      const summary=renderSlots(el.querySelector('.rack'),inventory);
+      renderSlots(row,inventory);
+      el.title=identity.concat(summary,'查看道具口袋').join(' · ');
+      el.setAttribute('aria-label',el.title);
+      row.setAttribute('aria-label',el.title);
+    }
+    if(notices.length)$('pickup-notice').textContent=notices.join('。');
+    return changed;
+  }
+
+  function itemImage(type) {
+    const canvas=document.createElement('canvas');
+    canvas.width=canvas.height=24;canvas.setAttribute('aria-hidden','true');
+    BubbleArt.drawItemIcon(canvas,type,game.mode);
+    return canvas;
+  }
+
+  function pickupSlot(type, showName) {
+    const slot=document.createElement('span');
+    slot.className='pickup-slot';slot.dataset.item=type;
+    slot.append(itemImage(type));
+    if(showName){
+      const text=document.createElement('span');
+      text.className='pickup-name';text.textContent=itemGuide[type][0];
+      slot.append(text);
+    }
+    slot.append(document.createElement('b'));
+    return slot;
+  }
+
+  function createPickupRow(player) {
+    const row=document.createElement('button');
+    row.className='pickup-row';row.type='button';row.dataset.seat=player.id;row.dataset.bot=String(player.bot);
+    row.setAttribute('aria-controls','bag-dialog');
+    row.setAttribute('aria-haspopup','dialog');
+    const owner=document.createElement('span'), seat=document.createElement('b'), label=document.createElement('small');
+    owner.className='pickup-owner';seat.textContent='P'+(player.id+1);
+    label.textContent=names[player.id];
+    owner.append(seat,label);row.append(owner);
+    row.append(...Object.keys(itemGuide).map(type=>pickupSlot(type,true)));
+    return row;
+  }
+
+  // Numbers are spendable uses. Passive and timed effects only have an active state.
+  function availableItems(p,free) {
+    return {
+      capacity:free,
+      power:p.alive && p.power>BubbleGame.BASE_POWER,
+      speed:p.alive && p.speed>BubbleGame.BASE_SPEED,
+      shield:p.alive && p.shield>0,
+      needle:p.alive && !game.adventure ? p.needles : 0,
+    };
+  }
+
+  function renderSlots(container,inventory) {
+    const summary=[];
+    for(const slot of container.querySelectorAll('[data-item]')) {
+      const type=slot.dataset.item, name=itemGuide[type][0], value=inventory[type];
+      const counted=typeof value==='number';
+      const label=type==='capacity' ? '还可放 '+value+' 个水泡' :
+        type==='needle' ? (game.adventure?'红心拾取即用，不留存':'自救针可用 '+value+' 次') :
+        name+(value?'生效中':'未生效');
+      if(counted || value)summary.push(label);
+      if(slot.title===label)continue;
+      slot.title=label;
+      slot.dataset.owned=String(!!value);
+      if(counted)slot.dataset.count=String(value);
+      slot.lastElementChild.textContent=counted ? String(value) : value?'✓':'–';
+    }
+    return summary.join('，');
+  }
+
+  function updatePocket() {
+    const p=game.players.find(player=>player.id===inspectedSeat) || game.players[0];
+    const free=BubbleGame.availableBubbles(game,p);
+    $('inventory-label').textContent=playerLabel(p.id)+(p.bot?' · 电脑':' · 玩家');
+    renderSlots($('inventory'),availableItems(p,free));
+    const level=1+Math.round((p.speed-BubbleGame.BASE_SPEED)/BubbleGame.SPEED_STEP);
+    $('abilities').textContent='水泡容量 '+p.capacity+' · 射程 '+p.power+' 格 · 速度 Lv.'+level;
+    const active=[];
+    if(p.alive && p.shield>0)active.push('护盾剩余 '+Math.ceil(p.shield)+' 秒');
+    for(const power of p.powers || [])active.push(powerGuide[power][0]);
+    if(game.adventure)active.push('红心即捡即用，满血时也会消耗');
+    $('effect-state').hidden=!active.length;$('effect-state').textContent=active.join(' · ');
+  }
+
+  function updateScores() {
+    const adventure=game.adventure;
+    if(adventure) {
+      const boss=game.monsters.find(m=>m.id===adventure.bossId) ||
+        adventure.clear?.monsters.find(m=>m.id===adventure.bossId);
+      const guardian=BubbleAdventure.bosses[boss?.kind];
+      const location=maps[game.map][0];
+      const wave=adventure.final?'终章 · 深潮龙王':adventure.wave+'/'+adventure.totalWaves+' '+(guardian?.name || location);
+      let progress;
+      if(adventure.clear)progress=adventure.final?'龙王已击败':'本关完成';
+      else if(boss?.kind==='leviathan'){
+        const ally=game.monsters.find(m=>m.summoned);
+        const summoned=BubbleAdventure.bosses[ally?.kind];
+        let tell;
+        if(boss.phase==='warn' || boss.phase==='strike'){
+          if(boss.attack==='frostPincer')tell=boss.secondPulse?'霜羽横潮 · 上下躲':'霜羽横潮 · 离开标记';
+          else if(boss.attack==='ring' && boss.inwardRing)tell='环潮内收';
+          else tell=tideTells[boss.attack];
+        }else if(summoned){
+          tell=ally.phase==='warn' || ally.phase==='strike'?summoned.hint:summoned.name+' · 一击可破';
+        }else if(ally?.kind==='hermit'){
+          tell=ally.phase==='warn' || ally.phase==='charge'?'避开冲锋爪印':'寄居蟹 · 一击可破';
+        }else tell=boss.phase==='recover'?'趁收招反击':'准备迎击';
+        progress=boss.hp+'/'+boss.maxHp+' · '+tell;
+      }else if(guardian){
+        const tell=boss.phase==='recover'?'破绽 · 放泡反击':boss.phase==='stalk'?guardian.attack:guardian.hint;
+        progress=boss.hp+'/'+boss.maxHp+' · '+tell;
+      }else if(boss?.kind==='hermit'){
+        progress='寄居蟹 '+boss.hp+'/'+boss.maxHp+' · '+bossTells[boss.phase];
+      }else{
+        const minions=adventure.waveTarget-(adventure.mapBosses ? 1 : 0);
+        if(adventure.final)progress=game.result?.outcome==='win'?'龙王已击败':'准备迎击';
+        else if(adventure.draft)progress='本关完成 · 选择能力';
+        else if(adventure.mapBosses && adventure.waveKills===minions)progress='小怪已清完 · 首领登场';
+        else progress=skillTells[adventure.skill?.kind] ||
+          BubbleAdventure.habitats[game.map].name+' · '+adventure.waveKills+'/'+minions;
+      }
+      if($('wave-number').textContent!==wave)$('wave-number').textContent=wave;
+      if($('wave-kills').textContent!==progress)$('wave-kills').textContent=progress;
+      if($('arena-title').textContent!==wave)$('arena-title').textContent=wave;
+      return;
+    }
+    if(game.timeLeft===null)return;
+    const teamPlay=game.mode==='teams', own=game.players[0];
+    const leader=game.players.slice(1).reduce((best,p)=>p.kos>best.kos?p:best);
+    const sides=teamPlay ? [0,1].map(team=>game.players.filter(p=>p.team===team).reduce((sum,p)=>sum+p.kos,0)) :
+      [own.kos,leader.kos];
+    const labels=teamPlay?teamNames:[playerLabel(own.id),playerLabel(leader.id)];
+    for(const [i,id] of ['score-home','score-away'].entries()) {
+      const node=$(id);
+      if(node.dataset.label===labels[i] && node.dataset.score===String(sides[i]))continue;
+      const emblem=document.createElement('canvas'), score=document.createElement('b');
+      emblem.setAttribute('aria-hidden','true');
+      if(!teamPlay){
+        emblem.width=emblem.height=64;BubbleArt.drawPortrait(emblem,i?leader.id:own.id,{face:true});
+      }else icon(emblem,i?'away':'home');
+      score.textContent=sides[i];node.replaceChildren(emblem,score);
+      node.dataset.label=labels[i];node.dataset.score=sides[i];
+      node.title=labels[i]+'击败 '+sides[i]+' 人';node.setAttribute('aria-label',node.title);
+    }
+  }
+
+  function refresh(playing) {
+    const practice=game.timeLeft===null;
+    const seconds=practice?Math.floor(game.stats.elapsed):Math.max(0,Math.ceil(game.timeLeft));
+    if(seconds!==lastSecond){
+      lastSecond=seconds;
+      const time=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+      $('clock').textContent=time;
+      $('clock').parentElement.classList.toggle('urgent',!practice && seconds<=15);
+    }
+    if(updateRoster(playing) || game.adventure)updateScores();
+    const p=game.players[0];
+    const dropLabel=$('touch-drop').lastElementChild;
+    const action=p.trapped && p.needles?'用自救针':'放水泡';
+    if(dropLabel.textContent!==action){
+      dropLabel.textContent=action;
+      $('touch-drop').classList.toggle('use-needle',action==='用自救针');
+    }
+  }
+
+  function buildItemPanels() {
+    $('inventory').replaceChildren();
+    $('guide-items').replaceChildren();
+    for(const [type,[name,detail]] of Object.entries(itemGuide)) {
+      const item=document.createElement('div');item.className='inventory-item';item.dataset.item=type;item.title=detail;
+      const label=document.createElement('span');label.textContent=name;
+      item.append(itemImage(type),label,document.createElement('b'));$('inventory').append(item);
+      const entry=document.createElement('div'), title=document.createElement('b');
+      entry.className='guide-item';entry.dataset.item=type;title.textContent=name;
+      entry.append(itemImage(type),title,document.createTextNode(detail));$('guide-items').append(entry);
+    }
+  }
+  return {reset,refresh,inspect};
+};
+
+</script>
+    <script>
 (async () => {
   'use strict';
   const $ = id => document.getElementById(id);
@@ -4747,40 +5423,17 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   const teamNames=['红队','蓝队'];
   const names = ['卷卷', '一一', '泡泡', '嘿嘿'];
   const playerLabel = seat => 'P'+(seat+1)+' '+names[seat];
-  const itemGuide = {
-    capacity: ['水泡 +1', '多放一个水泡，最多可同时放置 5 个。'],
-    power: ['炸弹', '拾取后，水柱向四个方向各延伸 1 格，最远 8 格。'],
-    speed: ['跑鞋', '提高本局的基础移动速度。'],
-    shield: ['盾牌', '保护 6 秒，抵挡水柱和冒险中的怪物。'],
-    needle: ['自救针', '对战中受困时按放泡键脱身。冒险中拾取立即回复一颗心，上限三颗。满血时留在地上。'],
-  };
   const emoticons = {wave:'你好', heart:'比心', cheer:'加油', gg:'好局'};
   const powerGuide = {
     lure:['诱饵泡','叶子会吸引附近的小怪，让它们追着水泡走。'],
     echo:['回声泡','水柱退去后留下半透明水花，半秒后在原处再冲一次。'],
     roll:['滚滚泡','离开放泡格，再迎着自己的水泡走，把它踢向前方。'],
   };
-  const bossTells={stalk:'引它撞墙',warn:'避开爪印',charge:'冲锋中',stunned:'击中软腹'};
-  const tideTells={cross:'避开十字水柱',ring:'躲开环潮',undertow:'留意脚下落潮'};
-  const skillTells={pincer:'横钳 · 上下避开',feather:'落羽 · 离开标记',slime:'黏液 · 绕开减速区'};
   const emotes = new Map();
-  let inspectedSeat = null, volume = 65, reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let volume = 65, reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let lastEmoteAt = -Infinity;
-  const teamKeys = {
-    ArrowUp: [0,0,-1], ArrowDown: [0,0,1], ArrowLeft: [0,-1,0], ArrowRight: [0,1,0],
-    KeyW: [0,0,-1], KeyS: [0,0,1], KeyA: [0,-1,0], KeyD: [0,1,0],
-  };
-  const duoKeys = {...teamKeys, ArrowUp: [1,0,-1], ArrowDown: [1,0,1], ArrowLeft: [1,-1,0], ArrowRight: [1,1,0]};
+  const {duoKeys, teamKeys, dropKeyLabel, clearInput, playerInput} = BubbleInput;
   let sharedActions = [{code:'KeyF', label:'F'}, {code:'KeyM', label:'M'}];
-  const namedDropKeys = {Space:'空格', Enter:'回车', NumpadEnter:'小键盘回车'};
-  const printableCodes = /^(Key[A-Z]|Digit\d|Numpad(?:\d|Add|Subtract|Multiply|Divide|Decimal|Comma|Equal)|Bracket(?:Left|Right)|Intl(?:Backslash|Ro|Yen)|Minus|Equal|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash)$/;
-  function dropKeyLabel(binding) {
-    if (!binding || typeof binding.code!=='string' || Object.hasOwn(duoKeys,binding.code)) return '';
-    if (Object.hasOwn(namedDropKeys,binding.code)) return namedDropKeys[binding.code];
-    if (!printableCodes.test(binding.code) || typeof binding.label!=='string' || !/^[^\s\p{C}]$/u.test(binding.label)) return '';
-    const label = /^[a-z]$/.test(binding.label) ? binding.label.toUpperCase() : binding.label;
-    return (binding.code.startsWith('Numpad') ? '小键盘 ' : '') + label;
-  }
   function duoKeyHint() {
     return 'P1 · WASD + '+dropKeyLabel(sharedActions[0])+'　P2 · 方向键 + '+dropKeyLabel(sharedActions[1]);
   }
@@ -4791,28 +5444,23 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     const action=' '+bubbleKeyHint()+'。';
     return 'P1 用 WASD 移动、'+dropKeyLabel(sharedActions[0])+action+'P2 用方向键移动、'+dropKeyLabel(sharedActions[1])+action;
   }
-  const pressed = new Map();
-  const drops = new Set();
-  const dpad = $('dpad');
-  const touchDrop = $('touch-drop');
-  let padPointer = null, padButton = null;
-  let dropPointer = null;
   let phase = 'ready';
-  let mode = 'battle', humans = 1, bots = 3;
+  const lobbyConfig = map => ({map, mode:map==='leviathan'?'adventure':'battle', humans:1, bots:map==='leviathan'?0:3});
+  let config = lobbyConfig('sakura');
   let setupMode = 'battle';
-  let map = 'sakura', lastField = map;
+  let lastField = config.map;
+  let spectating = false;
   let game;
   const desktopPointer = matchMedia('(hover: hover) and (pointer: fine)');
   const mobileBrowser = /Android|iPad|iPhone|iPod|Mobile/i.test(navigator.userAgent) ||
     (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
   const canShareKeyboard = () => desktopPointer.matches && !mobileBrowser;
-  const sharedKeyboard = () => phase !== 'ready' && humans === 2;
+  const sharedKeyboard = () => phase !== 'ready' && config.humans === 2;
   const playerAtSeat = id => game.players.find(player => player.id === id);
   let audio, music;
   let soundEnabled = true;
   let resumeAfterPanels = false;
   let lastTime = 0, lastPaint = 0;
-  let rosterState = '', inventoryState = '';
   const effects = {
     start: [[420,.08], [580,.09], [810,.12]],
     drop: [[310,.065], [190,.05]], burst: [[155,.055], [98,.07]],
@@ -4837,7 +5485,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
 
   function syncMusic() {
-    const playing = phase === 'playing' && !game?.countdown && !game?.adventure?.draft && !document.hidden &&
+    const playing = phase === 'playing' && !assetDialog.open && !game?.countdown && !game?.adventure?.draft && !document.hidden &&
       soundEnabled && audio?.state === 'running';
     music?.(playing, game?.stats.elapsed || 0, soundEnabled ? volume : 0, game?.rushAt);
   }
@@ -4863,8 +5511,61 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
 
   const icon = window.HudArt.icon;
+  const assetDialog = $('asset-dialog');
+  let pendingLoad;
+  function cancelLoad() {
+    pendingLoad=null;
+    assetDialog.close();
+    if(phase!=='ready')returnLobby();
+    else scheduleFrame();
+  }
+  assetDialog.addEventListener('cancel',event=>{event.preventDefault();cancelLoad();});
+  $('asset-cancel').addEventListener('click',cancelLoad);
+  $('asset-retry').addEventListener('click',()=>pendingLoad?.());
+
+  function withAssets(map,mode,ready) {
+    if(BubbleAssets.has(map,mode)){ready();return;}
+    clearInput();
+    $('asset-cancel').textContent=phase==='playing'?'返回大厅':'取消';
+    const load=async()=>{
+      $('asset-status').textContent='正在载入'+maps[map][0]+'…';
+      $('asset-retry').hidden=true;
+      if(!assetDialog.open)assetDialog.showModal();
+      syncMusic();
+      try {
+        await BubbleAssets.ensure(map,mode);
+      } catch {
+        if(pendingLoad!==load)return;
+        $('asset-status').textContent=maps[map][0]+'的素材未能载入。';
+        $('asset-retry').hidden=false;
+        $('asset-retry').focus();
+        return;
+      }
+      // A cancelled selection must never replace a newer round.
+      if(pendingLoad!==load)return;
+      pendingLoad=null;
+      assetDialog.close();
+      lastTime=0;
+      ready();
+      scheduleFrame();
+    };
+    pendingLoad=load;
+    load();
+  }
+
+  function nextStage() {
+    const run=game.adventure;
+    if(!run?.route || run.final)return null;
+    return run.wave===run.totalWaves?'leviathan':run.route[run.wave];
+  }
+  function prefetchStage() {
+    const next=nextStage();
+    // An unavailable future map must not interrupt this fight. Retry at the transition.
+    if(next)BubbleAssets.ensure(next,'adventure').catch(()=>{});
+  }
 
   function mapThumbnail() {
+    const {map}=config;
     BubbleArt.drawMapThumb($('map-thumb'), map);
     BubbleArt.drawMapThumb($('map-open-thumb'), map);
     $('map-name').textContent = maps[map][0];
@@ -4875,7 +5576,8 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
 
   function buildGallery() {
-    for(const [key, [name]] of Object.entries(maps)) {
+    for(const key of [...BubbleAdventure.mapIds,'leviathan']) {
+      const [name]=maps[key];
       const button=document.createElement('button');
       button.type='button'; button.className='map-tile'; button.dataset.map=key;
       const art=document.createElement('canvas'); art.width=192; art.height=108; art.setAttribute('aria-hidden','true');
@@ -4886,230 +5588,46 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
       }
       const mark=document.createElement('span');mark.className='map-mark';mark.textContent='✓';mark.setAttribute('aria-hidden','true');
       button.append(art,title,mark); $('map-gallery').append(button);
-      BubbleArt.drawMapThumb(art,key);
       button.addEventListener('click',()=>selectMap(key));
     }
   }
+  let galleryReady=false;
+  async function drawGallery() {
+    if(galleryReady)return;
+    const tiles=[...$('map-gallery').children];
+    if(window.BubbleEmbeddedArt){
+      for(const tile of tiles)BubbleArt.drawMapThumb(tile.firstElementChild,tile.dataset.map);
+      galleryReady=true;
+      return;
+    }
+    const previews=BubbleAssets.sheet('map-previews');
+    try {
+      await previews.load();
+    } catch {
+      // Map names remain actionable, and reopening the chooser retries the previews.
+      $('map-count').textContent='预览暂不可用，仍可选图';
+      return;
+    }
+    for(const [i,tile] of tiles.entries()){
+      const art=tile.firstElementChild, {width:w,height:h}=art;
+      art.getContext('2d').drawImage(previews.image,(i%2)*w,Math.floor(i/2)*h,w,h,0,0,w,h);
+    }
+    galleryReady=true;
+  }
 
   function newGame() {
+    const {map,mode,humans,bots}=config;
     const seats = Array.from({length:humans}, (_, i) => i);
     const botSeats = Array.from({length:bots}, (_, i) => humans + i);
     game = BubbleGame.createGame({mode, map, seats, botSeats, sound:playSound});
-    inspectedSeat=null;
+    hud.reset(game);
+    spectating=false;
+    $('spectate').hidden=true;
     emotes.clear();
-    rosterState='';inventoryState='';
     mapThumbnail(); refreshHud(); paint(0);
   }
 
-  function updateRoster() {
-    const selected=inspectedSeat??0;
-    const state=game.players.map(p=>[p.id,p.alive,!!p.trapped,p.items,p.bot,p.shield>0,p.hp,
-      ...BubbleGame.itemTypes.map(type=>p.pickups?.[type] || 0)].join(':')).join('|')+'|'+selected;
-    if(state===rosterState)return;
-    rosterState=state;
-    const roster=$('roster');
-    while(roster.children.length>game.players.length)roster.lastElementChild.remove();
-    for(const [position,p] of game.players.entries()) {
-      const status=!p.alive?(game.adventure?'倒下':'出局'):p.trapped?'受困':p.shield>0?'护盾':'';
-      const teamLabel=mode==='teams' ? teamNames[p.team] : '';
-      let el=roster.children[position];
-      if(el?.dataset.seat!==String(p.id)) {
-        const previous=el;
-        el=document.createElement('button');el.type='button';el.dataset.seat=p.id;
-        const av=document.createElement('canvas');av.width=96;av.height=96;av.className='avatar';av.setAttribute('aria-hidden','true');
-        const text=document.createElement('span'), seat=document.createElement('b'), name=document.createElement('small'), count=document.createElement('span');
-        seat.textContent='P'+(p.id+1);
-        name.textContent=names[p.id];
-        count.className='picked';
-        el.setAttribute('aria-controls','bag-dialog');text.append(seat,name);
-        el.append(av,text,count);
-        if(previous)previous.replaceWith(el);else roster.append(el);
-        BubbleArt.drawPortrait(av,p.id,{face:true});
-      }
-      const display=[status,p.items,p.id===selected,p.bot,teamLabel,p.hp].join('|');
-      if(el.dataset.display===display)continue;
-      el.dataset.display=display;
-      el.dataset.bot=String(p.bot);
-      el.className='player'+(!p.alive?' dead':p.trapped?' trapped':'');
-      el.setAttribute('aria-pressed',String(p.id===selected));
-      const detail=el.lastElementChild;
-      if(game.adventure) {
-        detail.className='picked life-hearts';
-        detail.dataset.status=status;
-        if(detail.childElementCount!==p.maxHp) {
-          detail.replaceChildren(...Array.from({length:p.maxHp}, ()=>{
-            const heart=document.createElement('canvas');
-            icon(heart,'heart');
-            return heart;
-          }));
-        }
-        Array.from(detail.children).forEach((heart,index)=>heart.classList.toggle('empty',index>=p.hp));
-        if(phase==='playing' && detail.dataset.hp!==undefined && Number(detail.dataset.hp)!==p.hp) {
-          announce(names[p.id]+'剩余 '+p.hp+' 颗心');
-        }
-        detail.dataset.hp=p.hp;
-        detail.setAttribute('aria-hidden','true');
-      } else {
-        detail.className='picked';
-        delete detail.dataset.hp;
-        delete detail.dataset.status;
-        detail.removeAttribute('aria-hidden');
-        detail.textContent=[teamLabel,status || (p.bot?'电脑':'')].filter(Boolean).join('·') || '拾取 '+p.items;
-      }
-      const identity=[playerLabel(p.id)];
-      if(teamLabel)identity.push(teamLabel);
-      if(game.adventure)identity.push('生命 '+p.hp+' / '+p.maxHp);
-      if(p.bot)identity.push('电脑');
-      if(status)identity.push(status);
-      el.title=identity.concat('拾取 '+p.items+' 件','查看道具口袋').join(' · ');
-      el.setAttribute('aria-label',el.title);
-    }
-    updateFieldInventory();
-  }
-
-  function itemImage(type) {
-    const canvas=document.createElement('canvas');
-    canvas.width=canvas.height=24;canvas.setAttribute('aria-hidden','true');
-    BubbleArt.drawItemIcon(canvas,type);
-    return canvas;
-  }
-
-  function createPickupRow(player) {
-    const row=document.createElement('button');
-    row.className='pickup-row';row.type='button';row.dataset.seat=player.id;row.dataset.bot=String(player.bot);
-    row.setAttribute('aria-controls','bag-dialog');
-    row.setAttribute('aria-haspopup','dialog');
-    const owner=document.createElement('span'), seat=document.createElement('b'), label=document.createElement('small');
-    owner.className='pickup-owner';seat.textContent='P'+(player.id+1);
-    label.textContent=names[player.id];
-    owner.append(seat,label);row.append(owner);
-    for(const [type,[name]] of Object.entries(itemGuide)) {
-      const slot=document.createElement('span'), text=document.createElement('span');
-      slot.className='pickup-slot';slot.dataset.item=type;
-      text.className='pickup-name';text.textContent=name;
-      slot.append(itemImage(type),text,document.createElement('b'));row.append(slot);
-    }
-    return row;
-  }
-
-  function updateFieldInventory() {
-    const hud=$('field-inventory');
-    const participants=game.players;
-    const seats=participants.map(p=>[p.id,p.bot].join(':')).join(',');
-    if(hud.dataset.seats!==seats) {
-      document.body.classList.toggle('multi-inventory',participants.length>=3);
-      hud.replaceChildren(...participants.map(createPickupRow));
-      hud.dataset.seats=seats;
-    }
-    const collected=[];
-    for(const [i,player] of participants.entries()) {
-      const row=hud.children[i], summary=[];
-      const counts=BubbleGame.itemTypes.map(type=>player.pickups?.[type] || 0).join(',');
-      if(row.dataset.counts===counts)continue;
-      row.dataset.counts=counts;
-      for(const slot of row.querySelectorAll('.pickup-slot')) {
-        const type=slot.dataset.item, name=itemGuide[type][0], count=player.pickups?.[type] || 0;
-        if(count)summary.push(name+' '+count+' 件');
-        if(slot.dataset.count===String(count))continue;
-        if(phase==='playing' && !player.bot && count>Number(slot.dataset.count)) {
-          collected.push(playerLabel(player.id)+' 拾取'+name+'，累计 '+count+' 件');
-        }
-        slot.dataset.count=String(count);
-        slot.lastElementChild.textContent=String(count);
-        slot.title=name+' · 已拾取 '+count+' 件';
-      }
-      row.setAttribute('aria-label',playerLabel(player.id)+(player.bot?'（机器人）':'')+'的道具口袋，'+(summary.join('，') || '尚未拾取'));
-    }
-    if(collected.length)$('pickup-notice').textContent=collected.join('。');
-  }
-
-  function updatePocket() {
-    const p=playerAtSeat(inspectedSeat??0) || game.players[0];
-    const shield=Math.ceil(p.shield || 0);
-    const key=[p.id,p.bot,p.items,p.needles,shield,p.power,p.capacity,p.speed,...(p.powers || []),...Object.keys(itemGuide).map(type=>p.pickups?.[type]||0)].join('|');
-    if(key===inventoryState)return;
-    inventoryState=key;
-    $('inventory-label').textContent=playerLabel(p.id)+(p.bot?' · 机器人':' · 玩家');
-    $('bag-total').textContent='共拾取 '+p.items+' 件';
-    for(const tile of $('inventory').children) {
-      const count=p.pickups?.[tile.dataset.item]||0;
-      tile.lastElementChild.textContent=String(count);
-      tile.dataset.owned=String(count>0);
-    }
-    $('abilities').textContent='水泡容量 '+p.capacity+' · 射程 '+p.power+' · 速度 Lv.'+(1+Math.round((p.speed-3.55)/.42));
-    const active=[];
-    if(shield)active.push('护盾 '+shield+' 秒');
-    if(!game.adventure && p.needles)active.push('可用自救针 ×'+p.needles);
-    for(const power of p.powers || [])active.push(powerGuide[power][0]);
-    $('effect-state').hidden=!active.length;$('effect-state').textContent=active.join(' · ');
-  }
-
-  function updateScores() {
-    const scoreboard=$('scoreboard'), adventure=game.adventure, practice=!adventure && game.timeLeft===null;
-    const stage=$('adventure-stage');
-    stage.hidden=!adventure;
-    scoreboard.classList.toggle('practice',practice);
-    const label=adventure?'冒险进度':practice?'单人练习已用时间':'本局击败数和剩余时间';
-    if(scoreboard.getAttribute('aria-label')!==label)scoreboard.setAttribute('aria-label',label);
-    if(adventure) {
-      const boss=game.monsters.find(m=>m.id===adventure.bossId) ||
-        adventure.clear?.monsters.find(m=>m.id===adventure.bossId);
-      const guardian=BubbleAdventure.bosses[boss?.kind];
-      const location=maps[game.map][0];
-      const wave=adventure.final?'终章 · 深潮龙王':adventure.wave+'/'+adventure.totalWaves+' '+(guardian?.name || location);
-      let progress;
-      if(adventure.clear)progress=adventure.final?'龙王已击败':'本关完成';
-      else if(boss?.kind==='leviathan'){
-        const ally=game.monsters.find(m=>m.summoned);
-        const summoned=BubbleAdventure.bosses[ally?.kind];
-        let tell;
-        if(boss.phase==='warn' || boss.phase==='strike'){
-          if(boss.attack==='frostPincer')tell=boss.secondPulse?'霜羽横潮 · 上下躲':'霜羽横潮 · 离开标记';
-          else if(boss.attack==='ring' && boss.inwardRing)tell='环潮内收';
-          else tell=tideTells[boss.attack];
-        }else if(summoned){
-          tell=ally.phase==='warn' || ally.phase==='strike'?summoned.hint:summoned.name+' · 一击可破';
-        }else if(ally?.kind==='hermit'){
-          tell=ally.phase==='warn' || ally.phase==='charge'?'避开冲锋爪印':'寄居蟹 · 一击可破';
-        }else tell=boss.phase==='recover'?'趁收招反击':'准备迎击';
-        progress=boss.hp+'/'+boss.maxHp+' · '+tell;
-      }else if(guardian){
-        const tell=boss.phase==='recover'?'破绽 · 放泡反击':boss.phase==='stalk'?guardian.attack:guardian.hint;
-        progress=boss.hp+'/'+boss.maxHp+' · '+tell;
-      }else if(boss?.kind==='hermit'){
-        progress='寄居蟹 '+boss.hp+'/'+boss.maxHp+' · '+bossTells[boss.phase];
-      }else{
-        const minions=adventure.waveTarget-(adventure.mapBosses ? 1 : 0);
-        if(adventure.final)progress=game.result?.outcome==='win'?'龙王已击败':'准备迎击';
-        else if(adventure.draft)progress='本关完成 · 选择能力';
-        else if(adventure.mapBosses && adventure.waveKills===minions)progress='小怪已清完 · 首领登场';
-        else progress=skillTells[adventure.skill?.kind] ||
-          BubbleAdventure.habitats[game.map].name+' · '+adventure.waveKills+'/'+minions;
-      }
-      if($('wave-number').textContent!==wave)$('wave-number').textContent=wave;
-      if($('wave-kills').textContent!==progress)$('wave-kills').textContent=progress;
-      if($('arena-title').textContent!==wave)$('arena-title').textContent=wave;
-      return;
-    }
-    if(practice)return;
-    const teamPlay=mode==='teams', own=game.players[0];
-    const leader=game.players.slice(1).reduce((best,p)=>p.kos>best.kos?p:best);
-    const sides=teamPlay ? [0,1].map(team=>game.players.filter(p=>p.team===team).reduce((sum,p)=>sum+p.kos,0)) :
-      [own.kos,leader.kos];
-    const labels=teamPlay?teamNames:[playerLabel(own.id),playerLabel(leader.id)];
-    for(const [i,id] of ['score-home','score-away'].entries()) {
-      const node=$(id);
-      if(node.dataset.label===labels[i] && node.dataset.score===String(sides[i]))continue;
-      const emblem=document.createElement('canvas'), score=document.createElement('b');
-      emblem.setAttribute('aria-hidden','true');
-      if(!teamPlay){
-        emblem.width=emblem.height=64;BubbleArt.drawPortrait(emblem,i?leader.id:own.id,{face:true});
-      }else icon(emblem,i?'away':'home');
-      score.textContent=sides[i];node.replaceChildren(emblem,score);
-      node.dataset.label=labels[i];node.dataset.score=sides[i];
-      node.title=labels[i]+'击败 '+sides[i]+' 人';node.setAttribute('aria-label',node.title);
-    }
-  }
+  const hud = createBubbleHud({maps, teamNames, names, playerLabel, powerGuide, announce});
 
   let introText='';
   function updateRoundIntro() {
@@ -5135,21 +5653,12 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
 
   function refreshHud() {
     syncMusic();
-    if(document.body.dataset.mode!==mode)document.body.dataset.mode=mode;
     updateRoundIntro();
-    const practice=game.timeLeft===null;
-    const seconds=practice?Math.floor(game.stats.elapsed):Math.max(0,Math.ceil(game.timeLeft));
-    const time=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
-    if($('clock').textContent!==time) $('clock').textContent=time;
-    $('clock').parentElement.classList.toggle('urgent',!practice && seconds<=15);
-    updateRoster();updateScores();
-    if ($('bag-dialog').open) updatePocket();
-    const p=game.players[0];
-    const dropLabel=$('touch-drop').lastElementChild;
-    const action=p.trapped && p.needles?'用自救针':'放水泡';
-    if(dropLabel.textContent!==action){
-      dropLabel.textContent=action;
-      $('touch-drop').classList.toggle('use-needle',action==='用自救针');
+    hud.refresh(phase==='playing');
+    if(phase==='playing' && !spectating && !game.adventure && !game.result && config.bots &&
+      $('spectate').hidden && !game.players.some(p=>!p.bot && p.alive)) {
+      $('spectate').hidden=false;
+      announce('玩家已出局，可以再来一局或继续观战。');
     }
   }
 
@@ -5165,20 +5674,6 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     if(document.body.style.getPropertyValue('--board-ratio')!==ratio)document.body.style.setProperty('--board-ratio',ratio);
   }
   function announce(text){$('announce').textContent=text;}
-  function clearInput(){
-    padPointer=null;
-    padButton?.classList.remove('held');
-    padButton=null;
-    releaseDrop();
-    pressed.clear();drops.clear();
-  }
-  function playerInput(seat) {
-    const input={dx:0,dy:0,drop:drops.delete(seat)};
-    for(const [id,dx,dy] of pressed.values()){
-      if(id===seat){input.dx=dx;input.dy=dy;}
-    }
-    return input;
-  }
   function changePhase(value) {
     clearInput(); phase=value;document.body.dataset.phase=phase;updateRoundIntro();syncMusic();
     $('board').setAttribute('aria-label',sharedKeyboard()?'本地双人场地。'+duoInstructions():'游戏场地，方向键移动，空格'+bubbleKeyHint()+'。');
@@ -5189,18 +5684,21 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
       for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
       window.scrollTo(0,0);
     }
-    $('board-overlay').hidden=phase==='ready'||phase==='playing';
+    const modal=phase==='paused'||phase==='ended';
+    $('lobby').inert=modal;
+    $('board-overlay').hidden=!modal;
+    if(modal)$('spectate').hidden=true;
     const resumeLabel='继续'+activity, restartLabel=adventure?'再次冒险':practice?'再练一次':'再来一局';
     $('field-pause').title='暂停'+activity;
     $('field-pause').setAttribute('aria-label',$('field-pause').title);
     $('practice-restart').hidden=phase!=='paused';
     $('practice-restart').textContent='重新开始'+activity;
-    if(phase==='paused'||phase==='ended') {
+    if(modal) {
       const outcome=game.result?.outcome, own=game.players[0];
       let title, summary;
       if(phase==='paused') {
         title=activity+'暂停';
-        summary='按 Esc 或点下方按钮继续。';
+        summary=canShareKeyboard()?'按 Esc 或点下方按钮继续。':'点下方按钮继续。';
       } else if(adventure) {
         title=outcome==='win'?'冒险通关！':'冒险结束';
         const stage=adventure.final?'最终决战':'第 '+adventure.wave+' 关 · '+maps[game.map][0];
@@ -5208,31 +5706,39 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
         summary=stage+' · 共击退 '+kills+' 只怪物';
       } else if(practice) {
         title='练习结束';
-        summary='用时 '+Math.ceil(game.stats.elapsed)+' 秒 · 拾取 '+own.items+' 件 · 破坏 '+own.crates+' 个障碍';
+        summary='用时 '+Math.ceil(game.stats.elapsed)+' 秒 · 破坏 '+own.crates+' 个障碍';
       } else {
         const winner=game.result.winner;
         const victor=game.players.find(player=>player.team===winner);
         if(winner===null)title='平局！';
-        else if(mode==='teams')title=teamNames[winner]+'获胜！';
+        else if(game.mode==='teams')title=teamNames[winner]+'获胜！';
         else title=playerLabel(victor.id)+' 获胜！';
-        summary=game.players.map(p=>playerLabel(p.id)+' 击败 '+p.kos+' 人').join(' · ');
+        summary=game.players.map(p=>{
+          const score=document.createElement('span');
+          score.textContent=playerLabel(p.id)+' 击败 '+p.kos+' 人';
+          return score;
+        });
       }
       $('overlay-title').textContent=title;
-      $('overlay-text').textContent=summary;
+      $('overlay-text').classList.toggle('scores',Array.isArray(summary));
+      $('overlay-text').replaceChildren(...(Array.isArray(summary)?summary:[summary]));
       $('overlay-primary').textContent=phase==='paused'?resumeLabel:restartLabel;
       icon($('overlay-icon'),phase==='paused'?'pause':outcome==='win'?'cup':'logo');
       announce($('overlay-title').textContent);
     }
+    scheduleFrame();
   }
 
   function startGame() {
     unlockAudio();
     newGame();changePhase('playing');lastTime=0;
+    prefetchStage();
     const activity=game.adventure?.direct?'深潮龙王挑战':game.adventure?'冒险':game.timeLeft===null?'练习':'对战';
     const players=sharedKeyboard()?playerLabel(0)+' 和 '+playerLabel(1):playerLabel(0);
     playSound('start');announce(activity+'开始。本局玩家是 '+players+'。');
     $('board').focus({preventScroll:true});
     if(window.innerWidth<=740)$('arena').scrollIntoView({block:'start'});
+    if(document.hidden)pause();
   }
 
   function resume() {
@@ -5245,7 +5751,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     changePhase('paused');$('overlay-primary').focus({preventScroll:true});
   }
   function returnLobby() {
-    mode=map==='leviathan'?'adventure':'battle';humans=1;bots=3;
+    config=lobbyConfig(config.map);
     changePhase('ready');newGame();
     document.querySelector('[data-play-mode="'+setupMode+'"]').focus({preventScroll:true});
   }
@@ -5282,6 +5788,8 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
       playSound('item',seat);
       if(game.adventure.draft){showDraft();return;}
       powerDialog.close();clearInput();lastTime=0;refreshHud();
+      prefetchStage();
+      scheduleFrame();
       announce('进入第 '+game.adventure.wave+' 关，'+maps[game.map][0]);
     });
     return button;
@@ -5306,7 +5814,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
   powerDialog.addEventListener('keydown',event=>{
     if(event.metaKey || event.ctrlKey || event.altKey || event.isComposing)return;
-    if(event.repeat && (event.code==='Enter' || event.code==='Space')){event.preventDefault();return;}
+    if(event.repeat && (event.key==='Enter' || event.code==='Space')){event.preventDefault();return;}
     const seat=game.adventure?.draft?.pending[0];
     if(seat===undefined)return;
     if(sharedKeyboard() && event.code===sharedActions[1-seat].code){event.preventDefault();return;}
@@ -5322,25 +5830,45 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     event.preventDefault();powerDialog.close();pause();
   });
 
+  let framePending=false;
+  function scheduleFrame() {
+    if(framePending || powerDialog.open || assetDialog.open)return;
+    if(phase!=='playing' && (phase!=='ready' || reducedMotion))return;
+    framePending=true;
+    window.requestAnimationFrame(frame);
+  }
+
   function frame(stamp) {
+    framePending=false;
     // The local simulation subdivides elapsed time. Keep the clock and fuses
     // on time at low frame rates, while bounding catch-up after a device stalls.
     const dt=lastTime ? Math.min(1,(stamp-lastTime)/1000) : 1/60;
     lastTime=stamp;
-    if(phase==='playing' && !powerDialog.open) {
-      if(!game.adventure?.draft)game.update(dt,[playerInput(0),playerInput(1)]);
+    if(phase==='playing' && !powerDialog.open && !assetDialog.open) {
+      const run=game.adventure, wave=run?.wave;
+      const next=run?.clear || run?.draft ? nextStage() : null;
+      if(next && !BubbleAssets.has(next,'adventure')){
+        withAssets(next,'adventure',syncMusic);
+        return;
+      }
+      if(!run?.draft)game.update(dt,[playerInput(0),playerInput(1)]);
+      if(run && run.wave!==wave)prefetchStage();
       refreshHud();
-      if(game.result){changePhase('ended');$('overlay-primary').focus({preventScroll:true});}
+      if(game.result){
+        changePhase('ended');paint(game.stats.elapsed);
+        $('overlay-primary').focus({preventScroll:true});
+      }
       else if(game.adventure?.draft && !powerDialog.open)showDraft();
     }
     const paintInterval=phase==='playing'?1000/60:160;
     const intervals=Math.floor((stamp-lastPaint+.5)/paintInterval);
-    if (!powerDialog.open && (phase==='playing' || phase==='ended' || phase==='ready') && intervals>0) {
+    const animating=phase==='playing' || (phase==='ready' && !reducedMotion);
+    if (!powerDialog.open && !assetDialog.open && animating && intervals>0) {
       // Carry the remainder so a 75/90/144 Hz display still draws 60 frames a second.
       lastPaint+=intervals*paintInterval;
-      paint(phase==='playing'?game.stats.elapsed:phase==='ready'?stamp/1000:game.stats.elapsed);
+      paint(phase==='ready'?stamp/1000:game.stats.elapsed);
     }
-    window.requestAnimationFrame(frame);
+    scheduleFrame();
   }
 
   function toggleSound(event) {
@@ -5360,18 +5888,19 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
 
   function previewMap(key) {
-    if(key===map)return;
-    map=key;
+    if(key===config.map)return;
+    config=lobbyConfig(key);
     if(key!=='leviathan')lastField=key;
-    mode=key==='leviathan'?'adventure':'battle';
     newGame();
   }
 
   function selectMap(key) {
-    $('map-dialog').close();
-    previewMap(key);
-    if(key==='leviathan' && !$('play-dialog').open)openSetup('adventure');
-    else if($('play-dialog').open)updateSetup();
+    withAssets(key,lobbyConfig(key).mode,()=>{
+      $('map-dialog').close();
+      previewMap(key);
+      if(key==='leviathan' && !$('play-dialog').open)openSetup('adventure');
+      else if($('play-dialog').open)updateSetup();
+    });
   }
 
   for(const button of document.querySelectorAll('[data-close]')) {
@@ -5379,7 +5908,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   }
   for(const dialog of document.querySelectorAll('dialog')){
     dialog.addEventListener('click',event=>{
-      if(event.target!==dialog || dialog===powerDialog)return;
+      if(event.target!==dialog || dialog===powerDialog || dialog===assetDialog)return;
       const {left,right,top,bottom}=dialog.getBoundingClientRect();
       if(event.clientX<left || event.clientX>right || event.clientY<top || event.clientY>bottom)dialog.close();
     });
@@ -5396,7 +5925,13 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     if(!Object.hasOwn(emoticons,id) || !playerAtSeat(seat))return;
     emotes.set(seat,{id,until:performance.now()+2300});
     announce(names[seat]+'：'+emoticons[id]);
-    if(phase==='paused')paint(game.stats.elapsed);
+    if(phase!=='playing')paint(game.stats.elapsed);
+    const entry=emotes.get(seat);
+    setTimeout(()=>{
+      if(emotes.get(seat)!==entry)return;
+      emotes.delete(seat);
+      if(phase!=='playing')paint(game.stats.elapsed);
+    },2300);
   }
   document.querySelectorAll('[data-icon]').forEach(c=>icon(c,c.dataset.icon));
 
@@ -5467,6 +6002,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   $('reduce-motion').addEventListener('change',()=>{
     reducedMotion=$('reduce-motion').checked;remember('reduce-motion',reducedMotion);
     paint(game.stats.elapsed);
+    scheduleFrame();
   });
   const closeEmotes=()=>{$('emote-menu').hidden=true;$('emote-toggle').setAttribute('aria-expanded','false');};
   const focusAfterEmotes=()=>$(phase==='playing'?'board':'emote-toggle').focus({preventScroll:true});
@@ -5493,19 +6029,11 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   function inspectPickups(e) {
     const player=e.target.closest('button[data-seat]');
     if(!player)return;
-    inspectedSeat=Number(player.dataset.seat);updateRoster();updatePocket();
+    hud.inspect(Number(player.dataset.seat));
     openPanel('bag-dialog');
   }
   $('roster').addEventListener('click',inspectPickups);
   $('field-inventory').addEventListener('click',inspectPickups);
-  for(const [type,[name,detail]] of Object.entries(itemGuide)) {
-    const item=document.createElement('div');item.className='inventory-item';item.dataset.item=type;item.title=detail;
-    const label=document.createElement('span');label.textContent=name;
-    item.append(itemImage(type),label,document.createElement('b'));$('inventory').append(item);
-    const entry=document.createElement('div'), title=document.createElement('b');
-    entry.className='guide-item';title.textContent=name;
-    entry.append(itemImage(type),title,document.createTextNode(detail));$('guide-items').append(entry);
-  }
   renderSound();$('sound-toggle').addEventListener('click',toggleSound);
   if(!(document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen)) $('fullscreen').hidden=true;
   $('fullscreen').addEventListener('click',async(event)=>{
@@ -5521,22 +6049,25 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     const dialog=$('map-dialog');
     const showBoss=id==='map-open' || setupMode==='adventure';
     dialog.querySelector('[data-map="leviathan"]').hidden=!showBoss;
-    const fieldCount=Object.keys(maps).length-1;
+    const fieldCount=BubbleAdventure.mapIds.length;
     $('map-count').textContent=fieldCount+' 张地图'+(showBoss?' · 1 场首领战':'');
     // Keep setup underneath so closing the chooser restores the caller.
     event.currentTarget.focus({preventScroll:true});
     dialog.showModal();
+    drawGallery();
     dialog.querySelector('.map-tile[aria-pressed="true"]:enabled')?.focus();
   });
   const setup=$('play-setup');
   const chosenHumans=()=>canShareKeyboard()?Number(setup.elements['play-humans'].value):1;
   function updateSetup() {
+    const {map}=config;
     const keyboard=canShareKeyboard();
     if(!keyboard)setup.elements['play-humans'].value='1';
     $('play-human-options').hidden=!keyboard;
     $('duo-bindings').hidden=!keyboard;
     const count=chosenHumans();
     const botChoice=$('play-bots');
+    botChoice.options[0].textContent=count===1?'单人练习':'不添加';
     for(const option of botChoice.options)option.disabled=Number(option.value)>4-count;
     if(Number(botChoice.value)>4-count)botChoice.value=String(4-count);
     $('play-bot-options').hidden=setupMode!=='battle';
@@ -5547,7 +6078,8 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
     let hint;
     if(boss)hint='每人带三颗心和三种水泡能力，直接进入最终决战。';
     else if(setupMode==='adventure'){
-      const guardian=map==='reef'?'花盆寄居蟹':BubbleAdventure.bosses[map+'Boss'].name;
+      const kind=BubbleAdventure.bossKind(map);
+      const guardian=kind==='hermit'?'花盆寄居蟹':BubbleAdventure.bosses[kind].name;
       hint='每人三颗心。清完小怪后挑战'+guardian+'。首领战中每 8 秒会有小怪增援，击败首领即可过关。';
     }
     else if(setupMode==='teams')hint=count===2?'你们两人一队，对阵两名电脑。':'你和一名电脑组队，对阵另外两名电脑。';
@@ -5562,7 +6094,7 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   function openSetup(value) {
     const button=document.querySelector('[data-play-mode="'+value+'"]');
     setupMode=value;
-    if(value!=='adventure' && map==='leviathan')previewMap(lastField);
+    if(value!=='adventure' && config.map==='leviathan')previewMap(lastField);
     $('play-title').textContent=button.textContent;
     updateSetup();
     button.focus({preventScroll:true});
@@ -5574,10 +6106,19 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   setup.addEventListener('submit',event=>{
     event.preventDefault();
     if(phase!=='ready')return;
-    humans=chosenHumans();
-    mode=setupMode;
-    bots=mode==='adventure'?0:mode==='teams'?4-humans:Number($('play-bots').value);
-    startGame();
+    const humans=chosenHumans(), mode=setupMode, map=config.map;
+    const bots=mode==='adventure'?0:mode==='teams'?4-humans:Number($('play-bots').value);
+    unlockAudio();
+    withAssets(map,mode,()=>{
+      config={map,mode,humans,bots};
+      startGame();
+    });
+  });
+  $('spectate-restart').addEventListener('click',startGame);
+  $('spectate-watch').addEventListener('click',()=>{
+    spectating=true;
+    $('spectate').hidden=true;
+    $('board').focus({preventScroll:true});
   });
   $('field-pause').addEventListener('click',pause);
   $('practice-restart').addEventListener('click',()=>{if(phase==='paused')startGame();});
@@ -5593,90 +6134,38 @@ window.BubbleEmbeddedMusic={"garden":"data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0U
   document.querySelectorAll('[data-help]').forEach(b=>b.addEventListener('click',openHelp));
 
   window.addEventListener('keydown',e=>{
+    if(e.repeat && (e.key==='Enter' || e.code==='Space') && e.target.closest?.('button')){
+      e.preventDefault();return;
+    }
+    if(e.code==='Tab' && !$('board-overlay').hidden && !document.querySelector('dialog[open]')){
+      const first=$('overlay-primary'), last=$('back-lobby');
+      if(e.target===(e.shiftKey?first:last)){
+        e.preventDefault();
+        (e.shiftKey?last:first).focus();
+      }
+      return;
+    }
     if(e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || document.querySelector('dialog[open]'))return;
     if(!$('emote-menu').hidden && e.code==='Escape'){e.preventDefault();closeEmotes();focusAfterEmotes();return;}
     if(e.code==='Escape' && (phase==='playing'||phase==='paused')){e.preventDefault();if(!e.repeat){if(phase==='playing')pause();else resume();}return;}
     if(phase!=='playing')return;
-    if(e.target.closest?.('input,textarea,select,[contenteditable="true"]'))return;
-    const shared=sharedKeyboard();
-    const movement=(shared?duoKeys:teamKeys)[e.code];
-    const bomb=shared?sharedActions.findIndex(binding=>binding.code===e.code):(e.code==='Space'?0:-1);
-    if(!movement && bomb<0)return;
-    if(bomb>=0 && e.target.closest?.('button,a'))return;
-    e.preventDefault();if(e.repeat)return;
-    if(movement)pressed.set(e.code,movement);else drops.add(bomb);
+    BubbleInput.keydown(e, sharedKeyboard(), sharedActions);
   });
-  window.addEventListener('keyup',e=>pressed.delete(e.code));
-  window.addEventListener('blur',()=>{stopCapture();clearInput();if(phase==='playing')pause();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput();if(phase==='playing')pause();}syncMusic();});
+  function loseFocus(){
+    stopCapture();clearInput();
+    if(phase==='playing')pause();
+  }
+  window.addEventListener('blur',loseFocus);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)loseFocus();syncMusic();});
+  window.addEventListener('resize',()=>paint(game.stats.elapsed));
   for (const event of ['pointerdown','keydown']) document.addEventListener(event,()=>{
     if(phase==='playing' && audio?.state!=='running')unlockAudio();
   }, {capture:true, passive:true});
-  const offsets={up:[0,0,-1],down:[0,0,1],left:[0,-1,0],right:[0,1,0]};
-  function steerPad(button) {
-    if(padButton===button)return;
-    padButton?.classList.remove('held');
-    padButton=button;
-    pressed.delete('touch-direction');
-    if(button){
-      button.classList.add('held');
-      pressed.set('touch-direction',offsets[button.dataset.move]);
-    }
-  }
-  dpad.addEventListener('pointerdown',event=>{
-    if(phase!=='playing' || padPointer!==null || event.button!==0)return;
-    event.preventDefault();
-    padPointer=event.pointerId;
-    dpad.setPointerCapture(padPointer);
-    steerPad(event.target.closest('[data-move]'));
-  });
-  dpad.addEventListener('pointermove',event=>{
-    if(event.pointerId!==padPointer)return;
-    // Capture keeps this thumb bound to movement, including on the neutral center and outside the pad.
-    steerPad(document.elementFromPoint(event.clientX,event.clientY)?.closest('[data-move]') || null);
-  });
-  for(const type of ['lostpointercapture','pointerup','pointercancel'])dpad.addEventListener(type,event=>{
-    if(event.pointerId!==padPointer)return;
-    padPointer=null;
-    steerPad(null);
-  });
-  // Native keyboard and assistive activations issue a click without a held pointer.
-  let releaseNudge;
-  dpad.addEventListener('click',event=>{
-    const movement=offsets[event.target.dataset.move];
-    if(event.detail!==0 || !movement || phase!=='playing')return;
-    clearTimeout(releaseNudge);
-    pressed.set('direction-nudge',movement);
-    releaseNudge=setTimeout(()=>pressed.delete('direction-nudge'),150);
-  });
-  function releaseDrop(){
-    dropPointer=null;
-    touchDrop.classList.remove('held');
-  }
-  function tapDrop(){
-    if(phase!=='playing')return;
-    drops.add(0);
-  }
-  touchDrop.addEventListener('pointerdown',event=>{
-    if(phase!=='playing' || event.button!==0 || dropPointer!==null)return;
-    event.preventDefault();
-    dropPointer=event.pointerId;
-    touchDrop.setPointerCapture(dropPointer);
-    touchDrop.classList.add('held');
-    tapDrop();
-  });
-  for(const type of ['lostpointercapture','pointerup','pointercancel'])touchDrop.addEventListener(type,event=>{
-    if(event.pointerId===dropPointer)releaseDrop();
-  });
-  touchDrop.addEventListener('click',event=>{
-    if(event.detail===0)tapDrop();
-  });
+  BubbleInput.connect(() => phase==='playing' && !document.querySelector('dialog[open]'));
   buildGallery();
   updateSetup();newGame();changePhase('ready');
-  $('lobby').inert=false;
   loading.hidden=true;
   try { localStorage.setItem('bubble-arcade-loaded','1'); } catch {}
-  requestAnimationFrame(frame);
 })().catch(error => {
   const loading = document.getElementById('loading-art');
   if (!loading.hidden) loading.dispatchEvent(new CustomEvent('booterror', {detail:'游戏程序未能启动，请重新载入。'}));

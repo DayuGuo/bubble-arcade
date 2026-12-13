@@ -147,6 +147,38 @@ async function play(browser, url, mode) {
     await step(1);
     assert.deepEqual(await humanStates(),[[false,0],[false,0]],'P1 uses their own rescue key');
     assert.deepEqual(await owners(),[],'Rescue does not also place a bubble');
+    if(custom){
+      const phase=()=>page.locator('body').getAttribute('data-phase');
+      const focus=()=>page.evaluate(()=>document.activeElement.id);
+      for(const key of ['Enter','NumpadEnter','Space']){
+        await page.keyboard.down(key);
+        await page.keyboard.press('Escape');
+        await page.keyboard.down(key);
+        await page.keyboard.up(key);
+        assert.equal(await phase(),'paused',key+' repeat cannot resume a paused match');
+        assert.equal(await focus(),'overlay-primary');
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await focus(),'back-lobby');
+        await page.keyboard.press('Tab');
+        assert.equal(await focus(),'overlay-primary');
+        await page.keyboard.press(key);
+        assert.equal(await focus(),'board');
+        await page.evaluate(()=>{keyboardGame.countdown=0;keyboardGame.timeLeft=.01;});
+        await page.keyboard.down(key);
+        await step(2);
+        await page.keyboard.down(key);
+        await page.keyboard.up(key);
+        assert.equal(await phase(),'ended',key+' repeat cannot skip the result');
+        assert.equal(await focus(),'overlay-primary');
+        await page.keyboard.press(key);
+        assert.equal(await phase(),'playing');
+      }
+      if(mode==='duo'){
+        await page.evaluate(()=>{keyboardGame.countdown=0;keyboardGame.players[0].alive=false;});
+        await step(1);
+        assert(await page.locator('#spectate').isHidden(),'P2 is still in the match');
+      }
+    }
     assert.equal(await page.evaluate(()=>typeof window.BubbleNet),'undefined');
     assert.deepEqual(posts,[],'A shared keyboard round sends no room actions');
     assert.deepEqual(errors,[]);

@@ -1,6 +1,7 @@
 (function (root) {
   'use strict';
 
+  const adventureRules = root.BubbleAdventure || require('./adventure.js');
   const ROUND_TIME = 120;
   const FUSE = 2.45;
   const SPLASH_TIME = 0.43;
@@ -20,6 +21,7 @@
   ];
   const ITEM_TYPES = Object.freeze(['capacity', 'power', 'speed', 'shield', 'needle']);
   const SHIELD_TIME = 6;
+  const BASE_POWER = 2, BASE_SPEED = 3.55, SPEED_STEP = .42;
   const TRAP_TIME = 4.5;
 
   // Each row describes the left half, including the centre. Mirror it so both
@@ -76,28 +78,39 @@
   const manhattan = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
   const isCrate = tile => tile === '+' || tile === 'X';
 
-  function createGame(options = {}) {
+  function availableBubbles(game, player) {
+    if (!player.alive) return 0;
+    let free = player.capacity;
+    for (const bubble of game.bombs) if (bubble.owner === player.id) free--;
+    return Math.max(0, free);
+  }
+
+  function restoreSnapshot(snapshot) {
     // Make a restored round independent of its original checkpoint.
-    const saved = options.snapshot ? JSON.parse(JSON.stringify(options.snapshot)) : null;
-    if (saved) {
-      // Restore only states supported by the current simulation.
-      saved.items = saved.items.filter(item => item.type !== 'lightning');
-      for (const p of saved.players) {
-        if (p.trapped) p.moving = false;
-        delete p.boost;
-        const removed = p.pickups?.lightning || 0;
-        if (removed) {
-          p.items -= removed;
-          if (p.id === 0) saved.stats.items -= removed;
-        }
+    const saved = JSON.parse(JSON.stringify(snapshot));
+    saved.tiles = saved.tiles.map(row => typeof row === 'string' ? [...row] : row);
+    saved.items = saved.items.filter(item => item.type !== 'lightning');
+    for (const p of saved.players) {
+      if (p.trapped) p.moving = false;
+      delete p.boost;
+      const removed = p.pickups?.lightning || 0;
+      if (removed) {
+        p.items -= removed;
+        if (p.id === 0) saved.stats.items -= removed;
       }
     }
+    if (saved.mode === 'adventure') adventureRules.migrateCheckpoint(saved);
+    return saved;
+  }
+
+  function createGame(options = {}) {
+    const saved = options.snapshot ? restoreSnapshot(options.snapshot) : null;
     const config = saved || options;
     const mode = ['adventure', 'teams'].includes(config.mode) ? config.mode : 'battle';
     const directFinal = mode === 'adventure' && config.map === 'leviathan';
     const map = directFinal ? 'reef' : Object.hasOwn(MAP_HALVES, config.map) ? config.map : 'sakura';
     const sound = typeof options.sound === 'function' ? options.sound : () => {};
-    const adventure = mode === 'adventure' ? root.BubbleAdventure || require('./adventure.js') : null;
+    const adventure = mode === 'adventure' ? adventureRules : null;
     const botSeats = Array.isArray(options.botSeats) ? options.botSeats : [];
     const humanSeats = options.seats || [0];
     let seats;
@@ -122,7 +135,7 @@
       t ^= t + Math.imul(t ^ t >>> 7, t | 61);
       return ((t ^ t >>> 14) >>> 0) / 0x100000000;
     });
-    const tiles = saved ? saved.tiles.map(row => [...row]) : adventure ? adventure.makeField(random,map,directFinal) :
+    const tiles = saved ? saved.tiles : adventure ? adventure.makeField(random,map,directFinal) :
       MAP_HALVES[map].map(half => [...half, ...half.slice(0, -1).split('').reverse()]);
     const height = tiles.length, width = tiles[0].length;
     Object.assign(game, {width,height,tiles});
@@ -133,17 +146,12 @@
     const players = seats.map((id, index) => {
       const [x, y] = corners[id];
       const previous = saved?.players[index];
-      // Older expeditions stocked needles for lethal hits. Redeem them once on restore.
-      if (adventure && previous?.needles > 0) {
-        if (previous.alive) previous.hp = Math.min(adventure.maxHearts, previous.hp + previous.needles);
-        previous.needles = 0;
-      }
       return {
         id, x: x + 0.5, y: y + 0.5, dir: 'down',
         team: freeForAll ? id : Math.floor(id / 2),
         bot: !adventure && id > 0 && (botSeats.includes(id) || (mode === 'teams' && !humanSeats.includes(id))),
         ...(adventure ? {hp:adventure.maxHearts, maxHp:adventure.maxHearts, powers:directFinal ? [...POWERS] : []} : {}),
-        alive: true, trapped: 0, immune: 0, speed: 3.55, power: 2, capacity: 1,
+        alive: true, trapped: 0, immune: 0, speed: BASE_SPEED, power: BASE_POWER, capacity: 1,
         shield: 0, needles: 0, action: null, actionTime: 0,
         target: null, think: saved ? 0 : 0.20 + random() * 0.35, cooldown: 0,
         moving: false, push: null, trappedBy: null, kos: 0, rescues: 0, crates: 0, items: 0,
@@ -195,8 +203,7 @@
 
     function placeBomb(p) {
       const { x, y } = at(p);
-      if (p.trapped || !p.alive || bombBlocks(x, y) ||
-          game.bombs.filter(b => b.owner === p.id).length >= p.capacity) return false;
+      if (p.trapped || bombBlocks(x, y) || !availableBubbles(game, p)) return false;
       // Adventure chains bubbles when a wave arrives. Its lingering water can
       // still hurt players, but it has already passed a newly planted bubble.
       const instant = !encounter && game.blasts.some(b => b.x === x && b.y === y);
@@ -499,7 +506,7 @@
         .map(other => ({...at(other), trapped: other.trapped}));
       const trapped = players.filter(other => other.id !== p.id && other.alive && other.trapped)
         .map(other => ({...at(other), team: other.team}));
-      const canPlace = !p.cooldown && game.bombs.filter(b => b.owner === p.id).length < p.capacity;
+      const canPlace = !p.cooldown && availableBubbles(game, p) > 0;
       const enemyInRange = enemies.some(other => !other.trapped && inRange(current, other, p.power));
       if (canPlace && (enemyInRange || nearbyCrate(current)) && !trapped.some(t => manhattan(current, t) <= 2)) {
         const future = threatMap({ ...current, power: p.power, timer: FUSE });
@@ -574,7 +581,7 @@
       switch (type) {
         case 'capacity': p.capacity = Math.min(5, p.capacity + 1); break;
         case 'power': p.power = Math.min(8, p.power + 1); break;
-        case 'speed': p.speed = Math.min(5.6, p.speed + 0.42); break;
+        case 'speed': p.speed = Math.min(5.6, p.speed + SPEED_STEP); break;
         case 'shield': p.shield = SHIELD_TIME; break;
         case 'needle':
           if (encounter) p.hp = Math.min(p.maxHp, p.hp + 1);
@@ -621,10 +628,13 @@
           }
         } else {
           const pos = at(p);
-          const leaveNeedle = encounter && p.hp >= p.maxHp;
-          const index = game.items.findIndex(item => item.x === pos.x && item.y === pos.y &&
-            !(leaveNeedle && item.type === 'needle'));
+          const index = game.items.findIndex(item => item.x === pos.x && item.y === pos.y);
           if (index < 0) continue;
+          if (encounter && game.items[index].type === 'needle' && p.hp >= p.maxHp) {
+            // On a shared tile the injured partner gets first choice, regardless of seat order.
+            if (players.some(other => other.alive && other.hp < other.maxHp &&
+              Math.floor(other.x) === pos.x && Math.floor(other.y) === pos.y)) continue;
+          }
           const { type } = game.items.splice(index, 1)[0];
           collect(p, type);
         }
@@ -755,9 +765,9 @@
     return player.team === game.result.winner ? 'win' : 'lose';
   }
 
-  const api = { createGame, outcomeFor, itemTypes: ITEM_TYPES, mapIds: Object.freeze(Object.keys(MAP_HALVES)),
+  const api = { createGame, outcomeFor, availableBubbles, itemTypes: ITEM_TYPES, mapIds: adventureRules.mapIds,
     WIDTH: MAP_HALVES.sakura[0].length * 2 - 1, HEIGHT: MAP_HALVES.sakura.length, ROUND_TIME, FIRST_DROP,
-    PLAYER_RADIUS: RADIUS, ECHO_WARNING_TIME };
+    PLAYER_RADIUS: RADIUS, ECHO_WARNING_TIME, BASE_POWER, BASE_SPEED, SPEED_STEP };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleGame = api;
 })(typeof window !== 'undefined' ? window : globalThis);

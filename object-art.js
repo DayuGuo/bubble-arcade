@@ -5,25 +5,14 @@
   const CELL = 128;
   const COLS = 4;
 
-  function loadSheet(path) {
-    const image = new Image();
-    const ready = new Promise((resolve, reject) => {
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('无法加载像素图集 ' + path));
-    });
-    image.src = window.BubbleAssetURL?.(path) || path;
-    return {image, ready};
-  }
-
-  const objects = loadSheet('assets/art/objects.png');
-  const biomes = loadSheet('assets/art/objects-biomes.png');
-  const water = loadSheet('assets/art/water.png');
-  const shadows = loadSheet('assets/art/objects-shadows.png');
-  const powers = loadSheet('assets/art/adventure-powers.png');
-  const tide = loadSheet('assets/art/tide-effects.png');
-  const skills = loadSheet('assets/art/biome-skills.png');
-  const bossSkills = loadSheet('assets/art/boss-skills.png');
-  const ready = Promise.all([objects, biomes, water, shadows, powers, tide, skills, bossSkills].map(sheet => sheet.ready));
+  const ready = window.BubbleAssets?.objects();
+  const sheet = window.BubbleAssets?.sheet || (name => ({
+    image: Object.assign(new Image(), {src:'assets/art/' + name + '.png'}),
+  }));
+  const objects = sheet('objects'), biomes = sheet('objects-biomes');
+  const water = sheet('water'), shadows = sheet('objects-shadows');
+  const powers = sheet('adventure-powers'), tide = sheet('tide-effects');
+  const skills = sheet('biome-skills'), bossSkills = sheet('boss-skills');
   const powerIds = {lure:0, echo:1, roll:2};
   // Each warning has its impact sprite directly below it.
   const skillFrames = {
@@ -78,7 +67,7 @@
   function drawPowerIcon(canvas, id) {
     if (!canvas || !Object.hasOwn(powerIds, id)) return;
     if (!powers.image.naturalWidth) {
-      powers.ready.then(() => drawPowerIcon(canvas,id)).catch(() => {});
+      powers.image.addEventListener('load', () => drawPowerIcon(canvas,id), {once:true});
       return;
     }
     const ctx = canvas.getContext('2d'), size = Math.min(canvas.width, canvas.height);
@@ -149,6 +138,13 @@
 
   // item() fills the supplied destination. The same source serves board and HUD.
   function item(ctx, type, x, y, size = 64, onGround = false, lift = 0) {
+    if (type === 'heart') {
+      // Leave a gap between the floating tip and the next row of scenery.
+      const inset = onGround ? Math.round(size * .05) : 0;
+      if (onGround) groundShadow(ctx, 7, x + size / 2, y + size - inset, size * .85, size * .26);
+      window.HudArt.draw(ctx, 'heart', x + inset, y - lift, size - 2 * inset);
+      return;
+    }
     if (!Object.hasOwn(badges, type)) return;
     if (onGround) groundShadow(ctx, 6, x + size / 2, y + size, size * 1.06, size * .28);
     sprite(ctx, objects, badges[type], x, y - lift, size, size);

@@ -41,6 +41,7 @@ async function run() {
       };
     });
     await page.locator('[data-play-mode="battle"]').click();
+    assert.equal(await page.locator('#play-bots option[value="0"]').textContent(),'单人练习');
     await page.locator('#play-bots').selectOption('0');
     await page.locator('#play-start').click();
     await checkNames(1);
@@ -62,15 +63,27 @@ async function run() {
       return image.naturalWidth>0;
     }), 'The offline action artwork is embedded and decodes');
     const bubbleIcon=await action.screenshot();
+    async function checkAvailable(capacity,needle) {
+      const values=await page.locator('.rack,.pickup-row').evaluateAll(rows=>
+        rows.map(row=>['capacity','needle'].map(type=>{
+          const slot=row.querySelector('[data-item="'+type+'"]');
+          return [slot.dataset.count,slot.querySelector('b').textContent];
+        })));
+      const expected=[capacity,needle].map(n=>[String(n),String(n)]);
+      assert.deepEqual(values,[expected,expected],'Available bubble slots and needles on phone and desktop');
+    }
+    await checkAvailable(1,1);
     await page.getByRole('button',{name:'放水泡',exact:true}).tap();
     await page.evaluate(stamp => {
       for (let i = 1; i <= 20; i++) window.advanceGameFrame(stamp + i * 100);
     }, start);
     assert.equal(await page.locator('#clock').textContent(), '00:02', 'Clock at 10 FPS');
+    await checkAvailable(0,1);
     await page.evaluate(stamp => {
       for (let i = 21; i <= 27; i++) window.advanceGameFrame(stamp + i * 100);
     }, start);
     assert(await page.evaluate(()=>practiceRound.players[0].trapped>0), 'Bubble fuse at 10 FPS');
+    await checkAvailable(1,1);
     await checkNames(1);
     const rescue=page.getByRole('button',{name:'用自救针',exact:true});
     assert(await rescue.isVisible());
@@ -81,8 +94,30 @@ async function run() {
       const {trapped,needles}=practiceRound.players[0];
       return [trapped,needles,practiceRound.bombs.length];
     }),[0,0,0], 'A tap uses one needle without placing a bubble');
+    await checkAvailable(1,0);
     assert(await page.getByRole('button',{name:'放水泡',exact:true}).isVisible());
     assert(bubbleIcon.equals(await action.screenshot()), 'The bubble symbol returns after rescue');
+    // Let the immunity expire, then trap the player again with a second bubble.
+    await page.evaluate(stamp=>{
+      practiceRound.update(1.2);
+      window.advanceGameFrame(stamp+2900);
+    },start);
+    await page.locator('#touch-drop').tap();
+    await page.evaluate(stamp=>{
+      window.advanceGameFrame(stamp+3000);
+      practiceRound.update(2.6);
+      window.advanceGameFrame(stamp+3100);
+    },start);
+    assert(await page.evaluate(()=>practiceRound.players[0].trapped>0));
+    await page.locator('#touch-drop').tap();
+    await page.evaluate(stamp=>window.advanceGameFrame(stamp+3200),start);
+    assert(await page.evaluate(()=>practiceRound.players[0].trapped>0),'An empty inventory cannot free the player');
+    await checkAvailable(1,0);
+    await page.locator('#roster .player').tap();
+    assert.equal(await page.locator('#inventory [data-item="needle"] b').textContent(),'0');
+    assert.equal(await page.locator('#inventory [data-item="capacity"] b').textContent(),'1');
+    await page.locator('[data-close="bag-dialog"]').tap();
+    await page.locator('body[data-phase="playing"]').waitFor();
     await page.locator('#field-pause').click();
     await page.locator('#practice-restart').click();
     const counts = await page.evaluate(stamp => {
@@ -94,7 +129,7 @@ async function run() {
         for (let i = 0; i < hz; i++) window.advanceGameFrame(stamp += 1000 / hz);
         return paints;
       });
-    }, start + 2800);
+    }, start + 3200);
     for (const count of counts) assert.ok(Math.abs(count - 60) <= 1, 'High refresh paint count: ' + count);
     for (const count of [1,2,3]) {
       await page.locator('#field-pause').click();
@@ -108,6 +143,33 @@ async function run() {
       assert.equal(await page.locator('.pickup-row').count(),count+1);
       assert.equal(await page.evaluate(()=>typeof window.BubbleNet),'undefined');
     }
+    // The match continues after the last human is eliminated. Neither a trap
+    // nor a pause counts as an elimination.
+    await page.evaluate(stamp=>{
+      practiceRound.countdown=0;
+      practiceRound.players[0].trapped=2;
+      window.advanceGameFrame(stamp+7000);
+    },start);
+    const prompt=page.locator('#spectate');
+    assert(await prompt.isHidden());
+    await page.evaluate(stamp=>{
+      practiceRound.players[0].alive=false;
+      window.advanceGameFrame(stamp+7100);
+    },start);
+    assert(await prompt.isVisible());
+    await page.locator('#spectate-restart').tap();
+    await checkNames(4);
+    assert(await page.evaluate(()=>practiceRound.players.every(p=>p.alive)));
+    await page.evaluate(stamp=>{
+      practiceRound.countdown=0;
+      practiceRound.players[0].alive=false;
+      window.advanceGameFrame(stamp+7200);
+    },start);
+    await page.locator('#spectate-watch').tap();
+    const elapsed=await page.evaluate(()=>practiceRound.stats.elapsed);
+    await page.evaluate(stamp=>window.advanceGameFrame(stamp+7500),start);
+    assert(await prompt.isHidden());
+    assert(await page.evaluate(()=>practiceRound.stats.elapsed)>elapsed);
     await page.evaluate(stamp=>{
       practiceRound.countdown=0;
       for(const p of practiceRound.players)p.alive=p.id===3;
@@ -115,7 +177,20 @@ async function run() {
     },start);
     const winner=await page.locator('#overlay-title').innerText();
     assert(winner.includes('P4') && winner.includes('嘿嘿'));
+    const idlePaints=stamp=>page.evaluate(t=>{
+      let paints=0;
+      const draw=BubbleArt.drawBoard;
+      BubbleArt.drawBoard=(...args)=>{paints++;draw(...args);};
+      for(let i=1;i<=180;i++)window.advanceGameFrame(t+i*1000/60);
+      BubbleArt.drawBoard=draw;
+      return paints;
+    },stamp);
+    assert.equal(await idlePaints(start+9000),0,'Static result should not redraw');
     await page.locator('#back-lobby').click();
+    await page.locator('#preferences').click();
+    await page.locator('#reduce-motion').check();
+    await page.locator('[data-close="pref-dialog"]').click();
+    assert.equal(await idlePaints(start+12000),0,'Reduced-motion lobby should not redraw');
     await page.getByRole('button',{name:'组队 2v2',exact:true}).click();
     assert(await page.locator('#play-bots').isHidden());
     await page.locator('#play-start').click();
@@ -127,7 +202,7 @@ async function run() {
     await page.evaluate(stamp=>{
       practiceRound.countdown=0;
       practiceRound.timeLeft=.01;
-      window.advanceGameFrame(stamp+10000);
+      window.advanceGameFrame(stamp+16000);
     },start);
     assert.equal(await page.locator('#overlay-title').innerText(),'平局！');
     const scores=await page.locator('#overlay-text').innerText();

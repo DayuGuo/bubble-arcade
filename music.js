@@ -13,7 +13,8 @@
 
     function load(name) {
       if (!buffers.has(name)) {
-        const url = window.BubbleEmbeddedMusic?.[name] || 'assets/music/' + name + '.mp3';
+        const path = 'assets/music/' + name + '.mp3';
+        const url = window.BubbleEmbeddedMusic?.[name] || window.BubbleAssetURL?.(path) || path;
         buffers.set(name, fetch(url).then(response => {
           if (!response.ok) throw new Error('Music unavailable');
           return response.arrayBuffer();

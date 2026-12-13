@@ -124,6 +124,30 @@ async function run() {
     await assertDragon(guest,1);
     await guest.waitForFunction(()=>dialogRound.stats.elapsed>.5);
     await screenshot(guest,'dragon-phone');
+    // At this exact position the old foreground sprite completely hid the
+    // warning. Compare rendered pixels in the targeted cell, not the HUD.
+    const overlap=await guest.evaluate(()=>{
+      const round=BubbleGame.createGame({mode:'adventure',map:'leviathan',countdown:0,seed:20});
+      for(let i=0;i<111;i++)round.update(1/60,[i<40?{dx:1}:i<90?{dy:-1}:{}]);
+      const boss=round.monsters[0], target=boss.anchors[0], cells=boss.attackTiles;
+      const field=WorldArt.layout(round), view=WorldArt.adventureView(round,field);
+      const canvas=document.createElement('canvas');
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      function pixels(reducedMotion,tiles){
+        boss.attackTiles=tiles;
+        BubbleArt.drawBoard(canvas,round,{time:round.stats.elapsed,reducedMotion});
+        return ctx.getImageData(field.left+target.x*field.tileWidth-view.x,
+          field.top+target.y*field.tileHeight-view.y,field.tileWidth,field.tileHeight).data;
+      }
+      const visible=[false,true].map(reduced=>{
+        const before=pixels(reduced,[]), after=pixels(reduced,cells);
+        return after.filter((value,i)=>Math.abs(before[i]-value)>30).length>100;
+      });
+      const hp=round.players[0].hp;
+      for(let i=0;i<75;i++)round.update(1/60);
+      return [visible,hp,round.players[0].hp];
+    });
+    assert.deepEqual(overlap,[[true,true],3,2]);
     assert.deepEqual(errors,[]);
     console.log(engine.name()+': map selection, direct solo/co-op boss and restart, battle map fallback, nested dialogs and focus');
   } finally {

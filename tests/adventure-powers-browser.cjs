@@ -50,9 +50,15 @@ async function exercise(browser, url, duo) {
     assert.equal(await setup.locator('h2').innerText(),'冒险模式');
     await setup.locator('#play-map-open').click();
     await page.locator('#map-dialog [data-map="garden"]').click();
+    await page.locator('#map-dialog').waitFor({state:'hidden'});
     if(duo)await setup.locator('label:has(input[name="play-humans"][value="2"])').click();
     await setup.locator('#play-start').click();
+    await setup.waitFor({state:'hidden'});
     assert.match(await page.locator('#wave-number').innerText(),/1\/9 薄荷花园/);
+    // The test fast-forwards multiple minutes in one task. Give real image
+    // requests a chance to finish as they would during each stage.
+    const prefetched=key=>page.waitForFunction(map=>BubbleAssets.has(map,'adventure'),key,{polling:20});
+    await prefetched('market');
     await finishMinions();
     assert(await dialog.isVisible());
     const elapsed=await page.evaluate(()=>round.stats.elapsed);
@@ -81,6 +87,7 @@ async function exercise(browser, url, duo) {
     assert.deepEqual(await page.evaluate(()=>round.players.map(p=>p.powers)),duo?[['echo'],['lure']]:[['echo']]);
     assert.equal(await page.evaluate(()=>round.adventure.wave),2);
     assert.match(await page.locator('#wave-number').innerText(),/2\/9 日落集市/);
+    await prefetched('reef');
     await finishMinions();
     assert(await dialog.locator('[data-power="echo"]').isDisabled());
     if(duo) {
@@ -91,6 +98,7 @@ async function exercise(browser, url, duo) {
     } else await dialog.locator('[data-power="roll"]').tap();
     assert.equal(await page.evaluate(()=>round.adventure.wave),3);
     assert.match(await page.locator('#wave-number').innerText(),/3\/9 珊瑚浅滩/);
+    await prefetched('snow');
     await finishMinions();
 
     // Stage each tell by the garden wall, then use the actual player controls,

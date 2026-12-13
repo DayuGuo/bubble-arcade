@@ -42,8 +42,12 @@
           failed('游戏界面样式未能载入，请重新载入。');
         }
         splash.addEventListener('booterror', event => failed(event.detail));
+        // Browser extensions and site analytics can also throw during startup.
+        const gameFiles = new Set(['atlas','adventure','game','hero','world-art','actors-art',
+          'object-art','draw','music','input','hud','app'].map(name => new URL(name+'.js',document.baseURI).href));
         window.addEventListener('error', event => {
-          if (!splash.hidden && (event.target instanceof HTMLScriptElement || event instanceof ErrorEvent)) {
+          const src = event.target instanceof HTMLScriptElement ? event.target.src : event.filename;
+          if (!splash.hidden && src && gameFiles.has(src.split(/[?#]/)[0])) {
             failed('游戏程序未能启动，请重新载入。');
           }
         }, true);
@@ -57,6 +61,10 @@
         <div class="scene">
           <div class="board-viewport">
             <canvas id="board" width="1024" height="684" tabindex="0" aria-label="游戏场地，方向键移动，空格放水泡或用自救针。"></canvas>
+            <div id="spectate" role="group" aria-label="玩家已出局" hidden>
+              <button type="button" id="spectate-restart">再来一局</button>
+              <button type="button" id="spectate-watch">继续观战</button>
+            </div>
             <div id="round-intro" class="round-intro" hidden>
               <div>
                 <canvas id="round-digit" width="128" height="72" aria-hidden="true"></canvas>
@@ -99,7 +107,7 @@
             <canvas id="map-open-thumb" width="64" height="44" aria-hidden="true"></canvas>
             <span>切换地图</span>
           </button>
-          <div class="roster-area"><div class="roster" id="roster" aria-label="出场角色，选择角色查看拾取记录"></div></div>
+          <div class="roster-area"><div class="roster" id="roster" aria-label="出场角色，选择角色查看可用道具"></div></div>
           <div class="ready-actions" role="group" aria-label="选择游戏模式">
             <button class="rim-button" data-play-mode="battle" type="button" aria-haspopup="dialog" aria-controls="play-dialog">自由混战</button>
             <button class="rim-button" data-play-mode="teams" type="button" aria-haspopup="dialog" aria-controls="play-dialog">组队 2v2</button>
@@ -108,18 +116,8 @@
           <button class="match-pause" id="field-pause" type="button" title="暂停对战" aria-label="暂停对战" hidden>
             <canvas data-icon="pause" aria-hidden="true"></canvas>
           </button>
-          <div id="board-overlay" class="overlay" hidden>
-            <div class="overlay-card">
-              <canvas id="overlay-icon" data-icon="pause" width="22" height="22" aria-hidden="true"></canvas>
-              <h3 id="overlay-title">对局暂停</h3>
-              <p id="overlay-text"></p>
-              <button class="button-primary" id="overlay-primary" type="button">继续对战</button>
-              <button class="text-btn" id="practice-restart" type="button" hidden>重新开局</button>
-              <button class="text-btn" id="back-lobby" type="button">返回大厅</button>
-            </div>
-          </div>
         </div>
-        <section id="field-inventory" class="field-inventory" aria-label="各玩家本局已拾取的道具"></section>
+        <section id="field-inventory" class="field-inventory" aria-label="各玩家的可用次数和生效中的道具"></section>
         <div id="pickup-notice" class="sr-only" role="status"></div>
         <h2 class="sr-only" id="arena-title">春日庭院</h2>
       </section>
@@ -136,6 +134,21 @@
         </button>
       </div>
     </main>
+    <div id="board-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="overlay-title" aria-describedby="overlay-text" hidden>
+      <div class="overlay-card">
+        <canvas id="overlay-icon" data-icon="pause" width="22" height="22" aria-hidden="true"></canvas>
+        <h3 id="overlay-title">对局暂停</h3>
+        <p id="overlay-text"></p>
+        <button class="button-primary" id="overlay-primary" type="button">继续对战</button>
+        <button class="text-btn" id="practice-restart" type="button" hidden>重新开局</button>
+        <button class="text-btn" id="back-lobby" type="button">返回大厅</button>
+      </div>
+    </div>
+    <dialog id="asset-dialog" aria-labelledby="asset-status">
+      <p id="asset-status" role="status"></p>
+      <button class="button-primary" type="button" id="asset-retry" hidden>重新载入</button>
+      <button class="text-btn" type="button" id="asset-cancel">取消</button>
+    </dialog>
     <dialog id="play-dialog" aria-labelledby="play-title">
       <header class="dialog-head">
         <h2 id="play-title">自由混战</h2>
@@ -194,8 +207,8 @@
           <button class="close-dialog" data-close="bag-dialog" type="button" aria-label="关闭道具口袋">×</button>
         </header>
         <div class="bag-body">
-          <div class="bag-summary"><span id="inventory-label"></span><strong id="bag-total"></strong></div>
-          <div id="inventory" aria-label="各道具累计拾取数量"></div>
+          <div class="bag-summary"><span id="inventory-label"></span><strong>数字为可用次数 · ✓ 生效中</strong></div>
+          <div id="inventory" aria-label="道具可用次数和当前效果"></div>
           <p id="abilities"></p>
           <p id="effect-state" hidden></p>
         </div>
@@ -214,12 +227,13 @@
         <h3>混战与组队</h3>
         <p>被水柱击中后，角色会困在原地。有自救针时按放泡键脱身，队友碰到你也能救援。对手碰到或受困时间耗尽，角色就会出局。消灭其他队伍即可获胜。两分钟结束时，存活人数最多的一方获胜，并列则平局。</p>
         <h3>五种道具</h3>
+        <p>水泡旁的数字表示还能放几个，对战中自救针旁的数字表示还能用几次。冒险中的红心即捡即用。炸弹、跑鞋和盾牌生效时会打勾。点角色卡可以查看详细效果。</p>
         <div class="guide-items" id="guide-items"></div>
         <p>自由混战和组队对战开局满 30 秒（倒计时 1:30）时，音乐切换，第一批空投落地。此后每 5 秒空投一批水泡和道具，每批 3 至 4 件。金框道具可以捡，落下的蓝色水泡会沿十字方向爆开。单人练习在第 60 秒开始空投，之后每 10 秒一批。</p>
         <h3>冒险模式</h3>
         <p>清完一关的小怪，地图首领就会登场。从它登场起，每 8 秒会有一只本地小怪赶来增援，单人场上最多两只，双人最多三只。趁首领收招时放泡，打倒它，剩下的小怪就会撤退。</p>
         <p>打赢九位地图首领后迎战龙王，也可以在选图时点「深潮龙王」直接挑战。</p>
-        <p>每人带三颗心，碰到怪物或自己的水柱会受伤。可以安全穿过队友的水柱。受伤时拾取粉色自救针，立刻回复一颗心。满血时针会留在地上。倒下后，队友过关就能让你带一颗心归队。</p>
+        <p>每人带三颗心，碰到怪物或自己的水柱会受伤。可以安全穿过队友的水柱。捡到红心立即回复一颗心，满血时也会消耗，不会储存。倒下后，队友过关就能让你带一颗心归队。</p>
         <p>前三关结束后，每人各选一种水泡能力。看到锚壳蟹亮出双钳，往上或下躲。雪鸮落羽瞄准脚下，看准标记走开。薄荷蜗牛的黏液会让你慢下来。珊瑚浅滩的花盆寄居蟹沿爪印冲锋，引它撞墙后用水柱击中软腹。</p>
         <p>深潮龙王有九格血，打到六格和三格时会各召唤一位地图首领。召唤物只需一道水柱就能击散。看见「霜羽横潮」就离开落羽标记，上下移动躲开横扫。最后三格血时，环潮会从外向内收。</p>
       </div>
@@ -271,6 +285,8 @@
     <script src="object-art.js"></script>
     <script src="draw.js"></script>
     <script src="music.js"></script>
+    <script src="input.js"></script>
+    <script src="hud.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -32,6 +32,99 @@ async function checkSystemButtons(page) {
   assert(await settings.isHidden());
 }
 
+// A phone has one tappable card per seat. Check the contents as well as the
+// page bounds, since a clipped counter could otherwise go unnoticed.
+function inspectPortrait(seats) {
+  const issues=[];
+  const box=el=>el.getBoundingClientRect();
+  const cards=[...document.querySelectorAll('#roster .player')];
+  if(cards.length!==seats || box(document.querySelector('#field-inventory')).width)issues.push('duplicate/missing seats');
+  if(document.documentElement.scrollHeight>innerHeight || document.documentElement.scrollWidth>innerWidth)issues.push('overflow');
+  if(box(document.querySelector('[data-move=down]')).bottom>innerHeight-11)issues.push('down key');
+  const tools=[...document.querySelectorAll('#field-pause,.system-btn')].map(box);
+  const score=box(document.querySelector('#scoreboard'));
+  if(tools.length!==4 || tools.some(r=>r.width<44 || r.height<44 || r.top<0 || r.bottom>50 ||
+     (r.right>score.left && r.left<score.right)))issues.push('top bar');
+  for(const card of cards) {
+    const r=box(card);
+    const counters=card.querySelectorAll('.rack .pickup-slot b');
+    if(counters.length!==5)issues.push('missing inventory');
+    for(const child of card.querySelectorAll('canvas,small,b,.picked')) {
+      const c=box(child);
+      if(!c.width || c.left<r.left || c.right>r.right || c.top<r.top || c.bottom>r.bottom)issues.push('clipped '+child.tagName);
+    }
+  }
+  return issues;
+}
+
+async function checkSeats(page,viewport) {
+  const field=page.locator('#board');
+  const leave=async()=>{
+    const before=await field.boundingBox();
+    await page.locator('#field-pause').tap();
+    assert.deepEqual(await field.boundingBox(),before,'Pausing keeps the field in place');
+    await page.locator('#back-lobby').tap();
+  };
+  assert.deepEqual(await page.evaluate(inspectPortrait,1),[]);
+  if(viewport.width!==320 && viewport.width!==390)return;
+  for(const [mode,seats] of [['battle',2],['battle',3],['adventure',1],['teams',4]]) {
+    await leave();
+    await page.locator('[data-play-mode='+mode+']').tap();
+    if(mode==='battle')await page.locator('#play-bots').selectOption(String(seats-1));
+    await page.locator('#play-start').tap();
+    await page.waitForFunction(()=>document.body.dataset.phase==='playing');
+    const card=page.locator('#roster .player').last();
+    await page.evaluate(()=>{
+      const p=phoneGame.players.at(-1);
+      // History is intentionally different from the usable amounts.
+      for(const type of BubbleGame.itemTypes)p.pickups[type]=10;
+      p.items=50;
+      Object.assign(p,{capacity:5,power:8,speed:5.6,shield:6});
+      if(!phoneGame.adventure)p.needles=12;
+    });
+    const expected=['5','✓','✓','✓',mode==='adventure'?'0':'12'];
+    await card.locator('.rack [data-item="capacity"][data-count="5"]').waitFor();
+    assert.deepEqual(await card.locator('.rack b').allInnerTexts(),expected);
+    assert.deepEqual(await page.evaluate(inspectPortrait,seats),[],viewport.width+' '+mode+' '+seats);
+    if(mode==='adventure')assert.equal(await card.locator('.life-hearts canvas:visible').count(),3);
+    if(seats===2 && viewport.width===320) {
+      assert((await field.boundingBox()).height>=263);
+      await page.setViewportSize({width:viewport.height,height:viewport.width});
+      const panel=await page.locator('#field-inventory').boundingBox();
+      for(const row of await page.locator('.pickup-row:visible').all()) {
+        const r=await row.boundingBox();
+        assert(r.x>=panel.x && r.x+r.width<=panel.x+panel.width,'Landscape inventory stays clear of touch controls');
+      }
+      assert.deepEqual(await page.locator('.pickup-row:visible').last().locator('.pickup-slot b').allInnerTexts(),expected);
+      await page.setViewportSize(viewport);
+    }
+    if(process.env.SCREENSHOT_DIR)await page.screenshot({path:path.join(process.env.SCREENSHOT_DIR,
+      page.context().browser().browserType().name()+'-'+viewport.width+'-'+mode+seats+'.png')});
+    await card.locator('.rack canvas').first().tap();
+    assert.match(await page.locator('#inventory-label').innerText(),new RegExp('P'+seats));
+    assert.deepEqual(await page.locator('#inventory b').allInnerTexts(),expected);
+    assert.match(await page.locator('#effect-state').innerText(),/护盾剩余/);
+    await page.locator('#bag-dialog .close-dialog').tap();
+    await page.waitForFunction(()=>document.body.dataset.phase==='playing');
+    await page.evaluate(()=>{phoneGame.players.at(-1).shield=0;});
+    await card.locator('.rack [data-item="shield"][data-owned="false"]').waitFor();
+    assert.deepEqual(await card.locator('.rack b').allInnerTexts(),[...expected.slice(0,3),'–',expected[4]]);
+  }
+  const before=await field.boundingBox();
+  await page.evaluate(()=>{phoneGame.countdown=0;phoneGame.timeLeft=.01;});
+  await page.waitForFunction(()=>document.body.dataset.phase==='ended');
+  assert.deepEqual(await field.boundingBox(),before,'The result keeps the field in place');
+  for(const size of [viewport,{width:viewport.height,height:viewport.width}]) {
+    await page.setViewportSize(size);
+    const panel=await page.locator('.overlay-card').boundingBox();
+    assert(panel.y>=0 && panel.y+panel.height<=size.height,'Result actions fit');
+    const rows=await page.locator('#overlay-text.scores span').evaluateAll(items=>
+      items.map(item=>item.clientHeight/parseFloat(getComputedStyle(item).lineHeight)));
+    assert.equal(rows.length,4);
+    assert(rows.every(lines=>lines<1.1),'Each score stays on one line');
+  }
+}
+
 async function checkPhone(browser, viewport, origin) {
   const page = await browser.newPage({viewport, isMobile:true, hasTouch:true});
   page.setDefaultTimeout(8000);
@@ -59,6 +152,7 @@ async function checkPhone(browser, viewport, origin) {
     await page.getByRole('button',{name:'自由混战',exact:true}).tap();
     await page.locator('#play-bots').selectOption('0');
     await page.locator('#play-start').tap();
+    await page.waitForFunction(()=>document.body.dataset.phase==='playing');
     assert(await page.locator('#dpad').evaluate(async pad=>{
       const image=new Image();
       image.src=getComputedStyle(pad).backgroundImage.slice(5,-2);
@@ -120,6 +214,7 @@ async function checkPhone(browser, viewport, origin) {
       await page.locator('#touch-drop').tap();
       await page.waitForFunction(()=>phoneGame.bombs.length===1);
     }
+    if(viewport.height>viewport.width)await checkSeats(page,viewport);
   } finally { await page.close(); }
 }
 

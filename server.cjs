@@ -1,13 +1,9 @@
 'use strict';
 
 const http = require('node:http');
-const {readFileSync} = require('node:fs');
-const {join} = require('node:path');
 const {loadStatic} = require('./static.cjs');
 
-const html = readFileSync(join(__dirname, 'index.html'), 'utf8');
-const scripts = Array.from(html.matchAll(/<script src="([\w.-]+\.js)"><\/script>/g), match => match[1]);
-const serve = loadStatic(__dirname, ['index.html', 'style.css', ...scripts]);
+const serve = loadStatic(__dirname);
 
 const server = http.createServer(async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') {

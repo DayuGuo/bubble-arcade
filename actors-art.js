@@ -3,17 +3,14 @@
   'use strict';
   const CELL_WIDTH = 72;
   const CELL_HEIGHT = 96;
-  const species = ['sakura','harbor','garden','market','reef','snow','ruins','orchard','lava'];
-  const bossSpecies = species.filter(map => map !== 'reef').map(map => map + 'Boss');
-  let image, monsters, hermit, creatures, dragon, biomeBosses;
-  const ready = Promise.all([
-    window.loadBubblePNG('assets/art/actors.png'),
-    window.loadBubblePNG('assets/art/monsters.png'),
-    window.loadBubblePNG('assets/art/hermit.png'),
-    window.loadBubblePNG('assets/art/biome-creatures.png'),
-    window.loadBubblePNG('assets/art/sea-dragon.png'),
-    window.loadBubblePNG('assets/art/biome-bosses.png'),
-  ]).then(sheets => { [image, monsters, hermit, creatures, dragon, biomeBosses] = sheets; });
+  const species = window.BubbleAdventure.mapIds;
+  const bossSpecies = Object.keys(window.BubbleAdventure.bosses);
+  const {sheet} = window.BubbleAssets;
+  const ready = window.BubbleAssets.actors();
+  const image = sheet('actors').image, monsters = sheet('monsters').image;
+  const hermit = sheet('hermit').image, creatures = sheet('biome-creatures').image;
+  const dragon = sheet('sea-dragon').image, biomeBosses = sheet('biome-bosses').image;
+  let legacyLoad;
 
   const actions = Object.freeze({victory:3, place:8, trapped:9, defeat:10, rescue:11});
 
@@ -29,7 +26,7 @@
   // x and y are the top-left of the whole frame. The standing foot anchor
   // sits at local (36,94) throughout gait changes and animation poses.
   function draw(ctx, id, direction, stride, pose, x, y, width = CELL_WIDTH, height = CELL_HEIGHT) {
-    if (!image) return false;
+    if (!image.naturalWidth) return false;
     const column = chooseCel(direction,stride,pose);
     const row = Math.max(0, Math.min(3, id | 0));
     ctx.save();
@@ -61,7 +58,7 @@
   }
 
   function drawDragon(ctx, m, x, feet, time, reducedMotion) {
-    if (!dragon) return;
+    if (!dragon.naturalWidth) return;
     const stage = m.hp <= m.maxHp / 3 ? 2 : m.hp < m.maxHp ? 1 : 0;
     const preparing = m.phase === 'warn', striking = m.phase === 'strike';
     const beat = reducedMotion ? 0 : Math.sin(time * (preparing ? 14 : m.moving ? 8 : 3));
@@ -81,7 +78,7 @@
     }
     const bossSlot = bossSpecies.indexOf(monster.kind);
     if (bossSlot >= 0) {
-      if (!biomeBosses) return;
+      if (!biomeBosses.naturalWidth) return;
       const recovering = monster.phase === 'recover';
       const row = Math.floor(bossSlot / 4) + (recovering ? 2 : 0);
       ctx.save();
@@ -98,7 +95,7 @@
       return;
     }
     if (monster.kind === 'hermit') {
-      if (!hermit) return;
+      if (!hermit.naturalWidth) return;
       const stunned = monster.phase === 'stunned';
       const side = monster.dir === 'left' || monster.dir === 'right';
       const frame = stunned ? 3 : side ? 1 : monster.dir === 'up' ? 2 : 0;
@@ -119,12 +116,15 @@
       return;
     }
     const slot = species.indexOf(monster.kind);
-    if (slot >= 0 && creatures) {
-      drawCreature(ctx, monster, slot, x, feet, time, reducedMotion);
+    if (slot >= 0) {
+      if (creatures.naturalWidth) drawCreature(ctx, monster, slot, x, feet, time, reducedMotion);
       return;
     }
     // Old checkpoints may still contain either of the two garden species.
-    if (!monsters) return;
+    if (!monsters.naturalWidth) {
+      legacyLoad ??= sheet('monsters').load().catch(() => {});
+      return;
+    }
     const step = !reducedMotion && monster.moving && Math.floor(time * 6 + monster.id) % 2;
     const side = monster.dir === 'left' || monster.dir === 'right';
     const column = side ? 1 : monster.dir === 'up' ? 2 : step ? 3 : 0;
@@ -138,7 +138,7 @@
 
   function portrait(canvas, id) {
     if (!canvas) return;
-    if (!image) {
+    if (!image.naturalWidth) {
       ready.then(() => portrait(canvas, id)).catch(() => {});
       return;
     }

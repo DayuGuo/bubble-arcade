@@ -78,13 +78,38 @@ test('the charge follows its preview while the player sidesteps; one actual bubb
   assert.equal(game.adventure.waveKills,game.adventure.waveTarget-1);
 });
 
-test('both reef and summoned hermits mark a shared starting tile and charge into an open lane at a corner',()=>{
-  const reef = enterBossFight().game;
+function summonedFight() {
   const final = createGame({mode:'adventure',map:'leviathan',seed:7,countdown:0});
   const [dragon] = final.monsters;
   Object.assign(dragon,{hp:6,phase:'recover',phaseTime:10});
   final.update(step);
-  for (const game of [reef,final]) {
+  return final;
+}
+
+test('one step beyond a marked lane dodges either hermit while marked cells require actual contact',()=>{
+  for (const game of [enterBossFight().game,summonedFight()]) {
+    const crab=game.monsters.find(m=>m.kind==='hermit'), [p]=game.players;
+    const axis=crab.summoned?'y':'x', cross=crab.summoned?'x':'y';
+    Object.assign(crab,{x:1.5,y:1.5,phase:'stalk',phaseTime:0});
+    Object.assign(p,{x:1.5,y:1.5,[axis]:4.5,immune:0});
+    game.update(step);
+    assert.equal(crab.phase,'warn');
+    assert.ok(crab.trail.every(t=>t[cross]===1));
+    const inside=createGame({snapshot:game});
+    inside.players[0][cross]=1.99;
+    inside.update(1.3);
+    assert.equal(inside.players[0].hp,3,'the charge has not reached the player yet');
+    inside.update(.45);
+    assert.equal(inside.players[0].hp,2,'the edge of the marked lane is dangerous');
+    game.update(.15,{0:{['d'+cross]:1}});
+    assert.ok(p[cross]>2 && p[cross]<2.1);
+    game.update(1.65);
+    assert.equal(p.hp,3,'the adjacent tile is safe');
+  }
+});
+
+test('both reef and summoned hermits mark a shared starting tile and charge into an open lane at a corner',()=>{
+  for (const game of [enterBossFight().game,summonedFight()]) {
     const crab=game.monsters.find(m=>m.kind==='hermit'), [p]=game.players;
     Object.assign(crab,{x:1.66,y:1.5,dir:'left',phase:'stalk',phaseTime:0});
     Object.assign(p,{x:1.35,y:1.5,immune:0});

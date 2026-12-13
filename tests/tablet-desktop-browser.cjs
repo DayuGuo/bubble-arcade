@@ -6,7 +6,7 @@ const {once} = require('node:events');
 const {join} = require('node:path');
 const browsers = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 
-const tablet = [[600,960],[768,1024],[820,1180],[1024,768],[1180,820],[1366,1024],[620,650],[640,601],[503,780]];
+const tablet = [[600,960],[768,1024],[820,1180],[1024,768],[1180,820],[1366,1024],[620,650],[640,601],[503,780],[320,568],[568,320]];
 const desktop = [[800,550],[640,720],[640,470],[625,415],[537,665],[1024,680],[1440,900]];
 
 // Check the actual projected playfield, allowing the outer decorative scenery to crop.
@@ -40,7 +40,12 @@ function inspectLayout(phase) {
   }
   const touch=matchMedia('(any-pointer:coarse)').matches;
   if(!!document.querySelector('.dpad').getBoundingClientRect().width!==touch)problems.push('wrong input layout');
-  if(phase==='four' && document.querySelectorAll('.pickup-row').length!==4)problems.push('missing inventories');
+  const compact=touch && innerWidth<=580 && innerWidth<=innerHeight;
+  const inventories=[...document.querySelectorAll('.pickup-row,.rack')].filter(el=>el.getBoundingClientRect().width);
+  if(inventories.length!==(phase==='four'?4:1) ||
+     inventories.some(el=>el.classList.contains('rack')!==compact || el.querySelectorAll('.pickup-slot').length!==5)) {
+    problems.push('wrong inventory layout');
+  }
   return problems;
 }
 
@@ -63,6 +68,15 @@ async function sweep(browser, origin, touch) {
         assert.deepEqual(await page.evaluate(inspectLayout,phase),[],(touch?'Touch ':'Desktop ')+width+'×'+height+' '+phase);
         if(process.env.SCREENSHOT_DIR && phase==='four' && [600,1024,1440].includes(width)) {
           await page.screenshot({path:join(process.env.SCREENSHOT_DIR,browser.browserType().name()+'-'+width+'x'+height+'-four.png')});
+        }
+        if(phase==='four' && [600,1024,568,1440].includes(width)) {
+          const field=page.locator('#board');
+          const before=await field.boundingBox();
+          await page.locator('#field-pause').click();
+          assert.deepEqual(await field.boundingBox(),before,'The paused field moved at '+width+'×'+height);
+          const panel=await page.locator('.overlay-card').boundingBox();
+          assert(panel.y>=0 && panel.y+panel.height<=height,'Paused actions fit at '+width+'×'+height);
+          await page.locator('#overlay-primary').click();
         }
       }
     } finally { await page.close(); }

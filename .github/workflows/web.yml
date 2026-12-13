@@ -14,12 +14,15 @@ jobs:
           python3 -m unittest discover -s tests
           python3 package_game.py
           git diff --exit-code -- 泡泡大作战.html
-      - name: Install Chromium
+      - name: Install Chromium and WebKit
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright-core@1.64.1
-          "$RUNNER_TEMP/browser/node_modules/.bin/playwright-core" install --with-deps chromium
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright-core" install --with-deps chromium webkit
       - name: Play on desktop, touch and offline
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/browser/node_modules/playwright-core
         run: |
           for test in tests/*-browser.cjs; do node "$test" chromium; done
+          for test in local-keyboard touch-controls adventure map-chooser loading; do
+            node "tests/$test-browser.cjs" webkit
+          done

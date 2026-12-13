@@ -23,6 +23,8 @@
     orchardBoss:{name:'桃核野猪',attack:'飞核扇',hint:'站进扇形空隙'},
     lavaBoss:{name:'炉心蝾螈',attack:'双重炉火',hint:'侧移躲两道火线'},
   });
+  const mapIds = Object.freeze(Object.keys(habitats));
+  const bossKind = map => map === 'reef' ? 'hermit' : map+'Boss';
   const steps = [[1, 0], [0, 1], [-1, 0], [0, -1]];
   const maxHearts = 3;
   const dragonHearts = 9;
@@ -53,11 +55,37 @@
     return tiles;
   }
 
+  function migrateCheckpoint(game) {
+    // Older expeditions stocked needles for lethal hits. Redeem them once.
+    for (const p of game.players) {
+      delete p.spareNeedle;
+      if (p.needles > 0) {
+        if (p.alive) p.hp = Math.min(maxHearts,p.hp+p.needles);
+        p.needles = 0;
+      }
+    }
+    const run = game.adventure;
+    if (!run?.route) return;
+    // Nine-map saves used to reserve a boss slot only at the reef. Upgrade
+    // unplayed stages once, respecting a reward a player has already earned.
+    if (!run.mapBosses) {
+      if (!run.final && !game.result) {
+        const firstUncleared = run.wave - (run.draft ? 0 : 1);
+        run.target += run.route.slice(firstUncleared).filter(map => map !== 'reef').length;
+        if (!run.draft && game.map !== 'reef') run.waveTarget++;
+      }
+      run.mapBosses = true;
+    }
+    if (!run.final && run.bossId != null) {
+      const boss = game.monsters?.find(m=>m.id === run.bossId);
+      if (boss) boss.escortIn ??= escortInterval;
+    }
+  }
+
   function startEncounter(game, random, sound, canEnter, move, eliminate, loot, seedItems, directFinal = false) {
     const {width, height, players} = game;
-    const maps = Object.keys(habitats);
-    const firstMap = maps.indexOf(game.map);
-    const route = maps.slice(firstMap).concat(maps.slice(0,firstMap));
+    const firstMap = mapIds.indexOf(game.map);
+    const route = mapIds.slice(firstMap).concat(mapIds.slice(0,firstMap));
     const stageSize = map => habitats[map].count + players.length; // One extra minion in co-op, then a boss.
     const fresh = !game.adventure;
     const run = game.adventure ||= {
@@ -67,16 +95,6 @@
     };
     // Existing three-wave checkpoints finish with their original encounters and rewards.
     const legacy = !run.route;
-    // Nine-map saves used to reserve a boss slot only at the reef. Upgrade
-    // unplayed stages once, respecting a reward a player has already earned.
-    if (!legacy && !run.mapBosses) {
-      if (!run.final && !game.result) {
-        const firstUncleared = run.wave - (run.draft ? 0 : 1);
-        run.target += run.route.slice(firstUncleared).filter(map => map !== 'reef').length;
-        if (!run.draft && game.map !== 'reef') run.waveTarget++;
-      }
-      run.mapBosses = true;
-    }
     game.monsters ||= [];
     const cell = (x, y) => y * width + x;
     const distances = new Int16Array(width * height);
@@ -156,7 +174,7 @@
       if (k === null) return false;
       let kind = game.map;
       if (run.final) kind = 'leviathan';
-      else if (stageBoss) kind = legacy || game.map === 'reef' ? 'hermit' : game.map+'Boss';
+      else if (stageBoss) kind = legacy ? 'hermit' : bossKind(game.map);
       else if (legacy) kind = run.wave > 1 && run.spawned % 3 === 1 ? 'ember' : 'moss';
       const monster = {id:run.nextId++, x:k % width + .5, y:Math.floor(k / width) + .5,
         kind, dir:'down', moving:false, target:null};
@@ -180,8 +198,7 @@
     }
 
     function advanceEscorts(boss, dt) {
-      // Older nine-map checkpoints can already be halfway through this fight.
-      boss.escortIn = (boss.escortIn ?? escortInterval) - dt;
+      boss.escortIn -= dt;
       if (boss.escortIn > 1e-8) return;
       boss.escortIn = escortInterval;
       const limit = 1 + players.filter(p=>p.alive).length;
@@ -412,7 +429,10 @@
       const distance = Math.min(remaining,dt*6.5);
       crab[axis] += sign*distance;
       crab.moving = distance>0;
-      for (const p of players) if (Math.hypot(p.x-crab.x,p.y-crab.y)<.64) hurt(p);
+      // The printed lane defines the width. Only the moving crab can deal damage.
+      for (const p of players) {
+        if (Math.abs(p[axis]-crab[axis]) < .64 && containsPlayer(crab.trail,p)) hurt(p);
+      }
       if (distance < remaining) return null;
       const hitWall = game.tiles[end.y+dy]?.[end.x+dx] !== '.';
       Object.assign(crab,{phase:hitWall?'stunned':'stalk',phaseTime:hitWall?3.4:.7,
@@ -636,7 +656,7 @@
       return null;
     }
 
-    function defeat(m, blast) {
+    function defeat(m, blast, boss) {
       const attacker = players.find(p=>p.id === blast.owner);
       if (attacker) {
         attacker.kos++;
@@ -653,7 +673,9 @@
       run.waveKills++;
       run.kills++;
       if (!game.items.some(i => i.x === x && i.y === y) && random() < .35) {
-        game.items.push({x,y,type:loot[Math.floor(random()*loot.length)]});
+        // Keep both seeded rolls for the next map. A boss kill freezes pickups immediately.
+        const type = loot[Math.floor(random()*loot.length)];
+        if (!boss) game.items.push({x,y,type});
       }
     }
 
@@ -759,10 +781,11 @@
           if (!blast) for (const p of players) if (Math.hypot(p.x-m.x,p.y-m.y)<reach) hurt(p);
         }
         if (blast) {
-          defeat(m,blast);
+          const boss = m.kind === 'leviathan' || (m.id != null && m.id === run.bossId);
+          defeat(m,blast,boss);
           game.monsters.splice(i,1);
           if (!m.summoned && !m.escort) (defeated ||= []).push({...m,moving:false});
-          if (m.kind === 'leviathan' || (m.id != null && m.id === run.bossId)) {
+          if (boss) {
             game.monsters.length = 0;
             break;
           }
@@ -807,7 +830,7 @@
     return {update,hurt,nextWave,animateClear,movementScale,invalidateRoutes() { lastBlockers = null; }};
   }
 
-  const api = {makeField,startEncounter,maxHearts,dragonHearts,habitats,bosses,clearDefeatTime};
+  const api = {makeField,startEncounter,migrateCheckpoint,maxHearts,dragonHearts,mapIds,bossKind,habitats,bosses,clearDefeatTime};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BubbleAdventure = api;
 })(typeof window !== 'undefined' ? window : globalThis);

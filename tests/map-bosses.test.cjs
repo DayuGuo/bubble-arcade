@@ -43,6 +43,23 @@ function steer(p,[x,y]) {
   return {};
 }
 
+test('ordinary loot still drops but a guardian or dragon never leaves an unreachable item on clear',()=>{
+  for (const map of [null,...mapIds,'leviathan']) {
+    const original=map && map!=='leviathan' ? encounter(map).game :
+      createGame({mode:'adventure',map:map || 'sakura',seed:43,countdown:0});
+    let rolls=0;
+    const game=createGame({snapshot:original,random:()=>{ rolls++; return 0; }});
+    const [target]=game.monsters, [x,y]=xy(target);
+    if (map) Object.assign(target,{hp:1,phase:map==='reef'?'stunned':'recover',phaseTime:1});
+    game.items.length=0;
+    game.blasts.push({x,y,owner:0,ttl:.2});
+    game.update(tick);
+    assert.equal(rolls,2,'preserve the seeded drop and item rolls for the next map');
+    assert.deepEqual(game.items,map ? [] : [{x,y,type:'capacity'}],map);
+    assert.equal(!!game.adventure.clear,!!map);
+  }
+});
+
 test('all nine map guardians call a native escort after eight seconds',()=>{
   for (const map of mapIds) {
     const {game,boss}=encounter(map,[0],false);

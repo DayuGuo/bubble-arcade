@@ -12,6 +12,20 @@ async function capture(page, name) {
   if (screenshotDir) await page.screenshot({path:path.join(screenshotDir, name + '.png')});
 }
 
+async function healingIcon(page, name) {
+  const guide = page.locator('#guide-items .guide-item').filter({has:page.locator('b',{hasText:name})});
+  assert.deepEqual(await guide.locator('b').allTextContents(),[name]);
+  const icon = await guide.locator('canvas').evaluate(canvas=>canvas.toDataURL());
+  assert.equal(await page.locator('#inventory [data-item="needle"] span').textContent(),name);
+  const seats = await page.locator('#roster .player').count();
+  assert.deepEqual(await page.locator('.pickup-row [data-item="needle"] .pickup-name').allTextContents(),Array(seats).fill(name));
+  const slots = page.locator(':is(#roster .rack, .pickup-row, #inventory) [data-item="needle"] canvas');
+  assert.equal(await slots.count(),2*seats+1);
+  assert(await slots.evaluateAll((nodes,expected)=>nodes.every(c=>c.toDataURL()===expected),icon),
+    'Every seat and the bag should match the guide icon for '+name);
+  return icon;
+}
+
 async function play(browser, url, pair, touch) {
   const offline = url.startsWith('file:');
   const page = await browser.newPage({
@@ -44,6 +58,7 @@ async function play(browser, url, pair, touch) {
     assert(await setup.locator('#play-bots').isHidden());
     if (pair) await capture(page, 'play-options');
     await setup.locator('#play-start').click();
+    await setup.waitFor({state:'hidden'});
     assert(await page.locator('#adventure-stage').isVisible());
     const playerNames=pair?['卷卷','一一']:['卷卷'];
     assert.deepEqual(await page.locator('#roster .player small').allInnerTexts(),playerNames);
@@ -51,19 +66,48 @@ async function play(browser, url, pair, touch) {
     assert.equal(await hearts.count(), pair ? 6 : 3);
     assert.equal(await page.locator('#roster .life-hearts .empty').count(), 0);
     await advance(93);
-    // Drop a needle under a wounded player. Check both the visible hearts
-    // and the pickup counter, then continue through the normal input path.
+    // A heart is consumed on contact, including when all hearts are full.
     const picker=pair ? 1 : 0;
+    const card=page.locator('#roster .player[data-seat="'+picker+'"]');
+    const slots=page.locator('.pickup-row[data-seat="'+picker+'"] [data-item="needle"], '+
+      '#roster .player[data-seat="'+picker+'"] .rack [data-item="needle"]');
     await page.evaluate(id => { round.players[id].hp=2; }, picker);
     await advance(1);
     assert.equal(await page.locator('#roster .life-hearts .empty').count(), 1);
-    await page.evaluate(id => {
+    for(const hp of [2,3]){
+      await page.evaluate(id=>{
+        const p=round.players[id];
+        round.items.unshift({x:Math.floor(p.x),y:Math.floor(p.y),type:'needle'});
+      },picker);
+      await advance(1);
+      assert.deepEqual(await page.evaluate(id=>{
+        const p=round.players[id];
+        const onFloor=round.items.some(item=>item.type==='needle' &&
+          item.x===Math.floor(p.x) && item.y===Math.floor(p.y));
+        return [p.hp,p.needles,onFloor];
+      },picker),[3,0,false],'Picking up a needle at '+hp+' hearts');
+      assert.equal(await card.locator('.life-hearts .empty').count(),0);
+      assert.deepEqual(await slots.evaluateAll(nodes=>nodes.map(el=>[el.dataset.count,el.querySelector('b').textContent])),
+        [['0','0'],['0','0']]);
+    }
+    await card.click();
+    const heart = await healingIcon(page,'红心');
+    assert.equal(heart,await page.evaluate(()=>{
+      const icon=document.createElement('canvas');
+      icon.width=icon.height=64;
+      HudArt.draw(icon.getContext('2d'),'heart',0,0,64);
+      return icon.toDataURL();
+    }),'The healing pickup should use the life meter artwork');
+    assert.equal(await page.locator('#inventory [data-item="needle"] b').textContent(),'0');
+    await page.locator('[data-close="bag-dialog"]').click();
+    await page.locator('body[data-phase="playing"]').waitFor();
+    await page.evaluate(id=>{
       const p=round.players[id];
-      round.items.unshift({x:Math.floor(p.x),y:Math.floor(p.y),type:'needle'});
-    }, picker);
-    await advance(1);
-    assert.equal(await page.locator('#roster .life-hearts .empty').count(), 0);
-    assert.equal(await page.locator('.pickup-row[data-seat="'+picker+'"] [data-item="needle"]').getAttribute('data-count'), '1');
+      round.blasts.push({x:Math.floor(p.x),y:Math.floor(p.y),owner:id,ttl:.06,edges:0});
+    },picker);
+    await advance(3);
+    assert.equal(await page.evaluate(id=>round.players[id].hp,picker),2,'No stored heal after a full-health pickup');
+    assert.equal(await card.locator('.life-hearts .empty').count(),1);
     const start = await page.evaluate(() => round.players.map(p => [p.x,p.y]));
     if (pair) {
       await page.keyboard.down('KeyS');
@@ -102,6 +146,14 @@ async function play(browser, url, pair, touch) {
     await page.locator('#overlay-primary').click();
     assert.equal(await page.locator('#roster .life-hearts .empty').count(), 0);
     assert(await page.locator('#board-overlay').isHidden());
+    await page.locator('#field-pause').click();
+    await page.locator('#back-lobby').click();
+    await page.locator('[data-play-mode="battle"]').click();
+    await setup.locator('#play-start').click();
+    await setup.waitFor({state:'hidden'});
+    await page.locator('#roster .player').first().click();
+    const needle = await healingIcon(page,'自救针');
+    assert(heart!==needle,'Switching to battle should restore the needle artwork');
     assert.deepEqual(errors, []);
     assert.deepEqual(traffic, []);
   } finally {
